@@ -7,7 +7,7 @@
 [![Claude Code plugin](https://img.shields.io/badge/Claude%20Code-plugin-D97757)](https://docs.claude.com/en/docs/claude-code/plugins)
 [![Version](https://img.shields.io/badge/version-2.8.0-blue)](./CHANGELOG.md)
 [![License: MIT](https://img.shields.io/badge/license-MIT-green)](./LICENSE)
-[![Tests](https://img.shields.io/badge/tests-1178%20passing-brightgreen)](#development)
+[![Tests](https://img.shields.io/badge/tests-1219%20passing-brightgreen)](#development)
 [![Built with Professor](https://img.shields.io/badge/built%20with-Professor-8A2BE2)](https://github.com/rezzminator/professor)
 
 </div>
@@ -124,7 +124,7 @@ flowchart LR
 3. **Install.** A handoff stored from the notice point on installs: the main chat's at the end of its turn, and a sub-agent's at Claude Code's next compaction ask. Everything before the call is replaced by the facts the plugin recorded and the handoff, and the messages after the call are kept, as many as fit.
 4. **Ceiling.** A chat that reaches 60% of its window with no handoff (80% for a sub-agent) is compacted automatically, keeping the recorded facts, its newest messages and a note that no handoff was written.
 
-The main chat also writes its handoff when its whole work is finished, before its final report. A finished chat otherwise sits on a large context until you reply, the prompt cache expires meanwhile, and your reply, whatever it says, re-sends all of it at full price. Once its context is past 100k (`FORWARD_COMPACTION_MAIN_FINISH_START`) and has grown one nudge step above its floor, the main chat reads that rule once, and its first three nudges repeat it. A sub-agent is never asked: its context ends with its report.
+The main chat also writes its handoff when its whole work is finished, before its final report. A finished chat otherwise sits on a large context until you reply, the prompt cache expires meanwhile, and your reply, whatever it says, re-sends all of it at full price. Once its context is past 100k (`FORWARD_COMPACTION_MAIN_FINISH_START`) and has grown one nudge step above its floor, the main chat reads that rule once, and its first three nudges repeat it. A sub-agent is never asked on its own: one whose brief asks for it writes its handoff before its final report, which is still written on everything it read, so a later message that resumes it meets a small context.
 
 ### What the model wakes up with
 

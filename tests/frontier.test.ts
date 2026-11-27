@@ -30,13 +30,14 @@ describe('the forward_compaction tool as registered', () => {
     expect(FORWARD_TOOL_DESCRIPTION).toBe('Compacts your context — call it when a forward-compaction notice asks; a call on a small context only updates your frontier. A compaction drops what you have read; the frontier stays: numbered lists, so send only changes: add texts, remove or edit by number; what you leave out stays. One fact or step per item. MANDATORY: keep it clean: each call removes what is finished, lifted or wrong, edits what changed. Always stores. Example: forward_compaction({"next": "Run the gate", "done": {"add": ["Parser merged, 41 tests pass"]}, "remaining": {"remove": [3]}}). Exact old detail later → look_back.');
   });
 
-  it('closes the schema: two texts, six lists each with add, remove and edit, storage, load_files and model, none required', () => {
+  it('closes the schema: two texts, six lists each with add, remove and edit, storage, load_files, model and reply_next, none required', () => {
     expect(FORWARD_INPUT_SCHEMA).toMatchObject({ type: 'object', additionalProperties: false });
     expect(FORWARD_INPUT_SCHEMA).not.toHaveProperty('required');
-    expect(Object.keys(FORWARD_INPUT_SCHEMA.properties)).toEqual(['objective', 'next', 'decisions', 'done', 'remaining', 'blocked', 'findings', 'orders', 'storage', 'load_files', 'model']);
+    expect(Object.keys(FORWARD_INPUT_SCHEMA.properties)).toEqual(['objective', 'next', 'decisions', 'done', 'remaining', 'blocked', 'findings', 'orders', 'storage', 'load_files', 'model', 'reply_next']);
     expect(FORWARD_INPUT_SCHEMA.properties.objective.description).toBe('What the work is for and what done means. Send it on your first call, then only when it changes. Once it is reached, the call that sends the next one reviews every order.');
     expect(FORWARD_INPUT_SCHEMA.properties.next.description).toBe('Every call: the first concrete action after the wake.');
     expect(FORWARD_INPUT_SCHEMA.properties.model).toEqual({ type: 'string', description: 'The model the main chat continues on; only when the user asked for it in their own words, never on your own judgment.' });
+    expect(FORWARD_INPUT_SCHEMA.properties.reply_next).toEqual({ type: 'boolean', description: 'True when your next message ends your turn, with no tool call before it: the main chat\'s reply to the user (a final report, a question, a wait on agents) or a sub-agent\'s message to its parent (its final report, a wait on its own agents). That message is then written on everything you have read, and the frontier installs after it: the main chat\'s when the turn ends, a sub-agent\'s before its next run, if a later message resumes it. next then names what follows that message, never the message itself.' });
     expect(Object.fromEntries(LISTS.map((name) => [name, FORWARD_INPUT_SCHEMA.properties[name].description]))).toEqual({
       orders: `Every rule of the user's that binds the rest of the work (a prohibition, a limit, a rule), in the user's words; several may share one item. An instruction for one part of the work is no order: it goes to remaining. A rule the user changes is edited. You lift a rule given only for an objective now reached; every other rule only the user lifts. A lifted rule leaves entirely, never kept as a LIFTED note: remove its item, or edit the item down to its other rules. Example: [2] reads 'Never push. Tests go in tests/. One CHANGELOG line per fix.' and the user drops the CHANGELOG rule. Wrong: {"edit": [{"id": 2, "text": "Never push. Tests go in tests/. LIFTED: one CHANGELOG line per fix."}]}. Right: {"edit": [{"id": 2, "text": "Never push. Tests go in tests/."}]}.`,
       decisions: "Every ruling the user gave on how something gets done, in the user's words, each with its undo when one exists. A question the user put on hold goes to blocked.",
@@ -130,6 +131,19 @@ describe('parseCall passes each change on as sent and names every argument it re
   ])('tells whether a broken field ended its call: %s', (_name, input, broken, ended) => {
     const call = parseCall(input);
     expect([call.broken ?? [], call.endedBroken ?? false]).toEqual([broken, ended]);
+  });
+
+  it.each([
+    ['true', { reply_next: true }, true, []],
+    ['false', { reply_next: false }, false, []],
+    ['the text of true', { reply_next: 'true' }, true, ['reply_next arrived as the text "true": read as true.']],
+    ['the text of false, padded and capitalised', { reply_next: ' False ' }, false, ['reply_next arrived as the text " False ": read as false.']],
+    ['a number', { reply_next: 1 }, false, ['reply_next must be true or false; got number: read as false.']],
+    ['null', { reply_next: null }, false, ['reply_next must be true or false; got null: read as false.']],
+    ['written inside the text before it after its markup closed that text early', { next: 'go</next>\n<parameter name="reply_next">true' }, true, ['reply_next arrived inside next, after "</next>": your call\'s markup closed next early; taken back out as its own field.', 'reply_next arrived as the text "true": read as true.']],
+  ])('reads reply_next sent as %s, never as a finding', (_name, input, on, notes) => {
+    const call = parseCall(input);
+    expect([call.replyNext ?? false, call.notes, call.extra]).toEqual([on, notes, {}]);
   });
 
   it('reads storage and load_files sent as the text of their JSON, and leaves one of the wrong shape to its own note', () => {
@@ -233,7 +247,20 @@ describe('receipt says what was stored and when it installs, per party (R16)', (
   const MAIN_WAITS = " It installs at the end of this turn, or at Claude Code's second compaction ask from here if that comes first. The newest messages after this call that fit are kept verbatim behind it, the rest named as not carried, so finish the step in hand; you need not stop.";
   const EARLY = ' A broken field can end a call early: if the lines above lack something you meant to send, send it before it installs.';
   const BEHIND = ' The newest messages after this call that fit are kept verbatim behind it, the rest named as not carried.';
+  const REPORT = ' It installs before your next run, if a later message resumes you: your next message, your report to your parent, is written on everything you have read. A tool call before that report lets it install before a later request instead, and what you have read is gone then. The newest messages after this call that fit are kept verbatim behind it, the rest named as not carried.';
+  const REPLY = ' It installs when the turn ends: your next message, your reply to the user, is written on everything you have read. A tool call before that reply lets it install before a later request instead, and what you have read is gone then. The newest messages after this call that fit are kept verbatim behind it, the rest named as not carried.';
   it.each([
+    [{ party: 'main' as const, files: 0, tokens: 70_000, askPoint: 67_000, replyNext: true }, `Frontier stored.${REPLY}`],
+    [{ party: 'main' as const, files: 1, tokens: 50_000, askPoint: 67_000, replyNext: true, replaced: true }, `Frontier stored with 1 file to load.${REPLY} This call applied on top of your earlier one since the last wake.`],
+    [{ party: 'main' as const, files: 0, tokens: 70_000, askPoint: 67_000, replyNext: true, missing: ['next'] }, `Frontier stored, without next: send it before it installs, or the wake names it missing.${REPLY}`],
+    [{ party: 'main' as const, files: 0, tokens: 70_000, askPoint: 67_000, replyNext: false }, `Frontier stored.${INSIDE}`],
+    [{ party: 'main' as const, files: 0, tokens: 86_000, askPoint: 67_000, replyNext: true, compacts: false }, `Frontier updated.${NOTHING}`],
+    [{ party: 'subagent' as const, files: 0, tokens: 70_000, askPoint: 67_000, replyNext: true }, `Frontier stored.${REPORT}`],
+    [{ party: 'subagent' as const, files: 2, tokens: 67_000, askPoint: 67_000, replyNext: true, replaced: true }, `Frontier stored with 2 files to load.${REPORT} This call applied on top of your earlier one since the last wake.`],
+    [{ party: 'subagent' as const, files: 0, tokens: 66_999, askPoint: 67_000, replyNext: true }, `Frontier stored.${BELOW}`],
+    [{ party: 'subagent' as const, files: 0, askPoint: 67_000, replyNext: true }, `Frontier stored.${BELOW}`],
+    [{ party: 'subagent' as const, files: 0, tokens: 120_000, askPoint: 67_000, replyNext: true, compacts: false }, `Frontier updated.${NOTHING}`],
+    [{ party: 'subagent' as const, files: 0, tokens: 70_000, askPoint: 67_000, replyNext: false }, `Frontier stored.${DUE}`],
     [{ party: 'subagent' as const, files: 0, tokens: 41_200, askPoint: 67_000 }, `Frontier stored.${BELOW}`],
     [{ party: 'subagent' as const, files: 0, askPoint: 67_000 }, `Frontier stored.${BELOW}`],
     [{ party: 'subagent' as const, files: 2, tokens: 66_999, askPoint: 67_000 }, `Frontier stored with 2 files to load.${BELOW}`],

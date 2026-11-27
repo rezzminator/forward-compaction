@@ -1,20 +1,20 @@
 import type { EngineInterface, On, PluginOptions, Register, SessionCompactInput, SessionCompactResult, ToolCallResult, TurnStartInput, TurnStepInput, TurnStepResult, TurnCompleteInput, PromptSubmitInput, SessionAppendInput, SkillPromptInput, AgentSpawnInput, AgentSpawnResult } from 'claude-code';
 import { bounded, unlessAborted } from '../src/bounded';
-import { applyCall, experimental, isAbsolutePath, parseCall, loadFileNote, readLoadFiles, callWaits, receipt, LOAD_FILE_MAX_CHARS, toolInput, type FileCheck, type LoadFile } from '../src/frontier';
+import { applyCall, experimental, isAbsolutePath, parseCall, loadFileNote, readLoadFiles, receipt, LOAD_FILE_MAX_CHARS, toolInput, type FileCheck, type LoadFile } from '../src/frontier';
 import { descriptionOf, pinnedBy } from '../src/carry';
 import { doneLines, doneSizes, emptyHeld, frontierSize, sizeLines, TEXTS } from '../src/lists';
 import { absent, DONE_EARLIER_FILES, loadParty, partyRoot, notSaved, NO_FOLDER, unreadMeans, type FileProblem, type Fs } from '../src/disk';
 import { storageApply, storageHeld } from '../src/storage';
 import { keptOrders } from '../src/orders';
 import { answersOf, workOf, type CallAnswer } from '../src/work';
-import { newLedger, markStart, addEntry, deliveryOf, enteredOf, holdSubmitted, runStartOf, resolveSpawn, attributeSkill, shellsOf, factsFor, promptsKept, restorePrompts, skillsKept, restoreSkills, isUserOrigin, keyOf, originKind, type Ledger, type PartyKey, type Submitted } from '../src/ledger';
+import { newLedger, markStart, addEntry, deliveryOf, enteredOf, holdSubmitted, runStartOf, dropRunStart, resolveSpawn, attributeSkill, shellsOf, factsFor, promptsKept, restorePrompts, skillsKept, restoreSkills, isUserOrigin, keyOf, originKind, type Ledger, type PartyKey, type Submitted } from '../src/ledger';
 import { splitAtCall } from '../src/kept';
 import { buildWake, forkWake, mechanicalWake, landedLine, landedShort, recentFiles, type AgentRow, type Landing } from '../src/wake';
 import { briefFiles, readBriefFiles } from '../src/brief-files';
-import { wakeHead, wakeHeld, wakeRow } from '../src/wake-row';
+import { replyRow, wakeHead, wakeHeld, wakeRow, ReplyDraws } from '../src/wake-row';
 import { callKey, callResultRow, callRow, type CallMeasure } from '../src/call-row';
 import { planFrom, planRead, PLAN_ROWS, type WakePlan } from '../src/plan';
-import { decide, installWarnings, turnEndDoor, readingTokens, knownTrigger } from '../src/decide';
+import { callWaits, replyNextHolds, decide, installWarnings, turnEndDoor, readingTokens, knownTrigger } from '../src/decide';
 import { callCompacts, DEFAULT_TOOL, k, noticeFor, nudgeLevel, nudgeStart } from '../src/nudge';
 import { forkEndLine, forkIdle, forkPrompt, forkReply, forkRow, forkStartLine, forkTrailing, type ForkFailure, type ForkRowInput } from '../src/fork';
 import { heldShown, Parties, type Judging } from '../src/parties';
@@ -70,7 +70,7 @@ type State = {
   mainModel?: string; mainWindow?: number; // Main's model as its last step named it (a sub-agent on that model id is measured against main's window), and its window as `$.session.usage()` last reported it: main's max context unless FORWARD_COMPACTION_MAIN_MAX_CONTEXT is set.
   windows: ModelWindows; // Every other sub-agent model's window, as the Models API stated it this session.
   apiAsk?: AskPoint; breakdown?: UsageBreakdown; // Claude Code's ask point and the breakdown it was read from, at session start and each main-window read.
-  calls: Map<string, CallMeasure>; landed: Map<string, string>; // What Claude Code measured of each forward_compaction call's request, by `callKey`, and each installed wake's measured sizes, by its row's text: what their rows draw.
+  calls: Map<string, CallMeasure>; landed: Map<string, string>; replies: ReplyDraws; // What Claude Code measured of each forward_compaction call's request, by `callKey`, and each installed wake's measured sizes, by its row's text: what their rows draw; the assistant texts drawn and kept at a turn-end install, so a kept reply draws once (wake-row.ts `ReplyDraws`).
   installedSince: Set<string>; // Parties this plugin compacted since their last reading: a fall in that reading is no unseen compaction.
 };
 
@@ -557,14 +557,14 @@ async function applyForward(st: State, $: EngineInterface, e: Record<string, unk
     const loadFiles = call.loadFiles === undefined ? party.stored?.loadFiles ?? [] : carried; // a call that sends no load_files keeps the earlier call's
     const tokens = party.reading, m = marks(st, key); // the reading that stands now, after every wait above: the call's own request is often measured during them, and a reading taken before them judged a woken party's first call as one with no reading, which compacts
     const compacts = callCompacts(st.parties, key, tokens, m, st.config.ignoreModels, st.config.subagentCallCompacts); // below where its notice goes a call changes the held frontier and compacts nothing
-    const waits = writer === 'model' && compacts && callWaits(applied.missing, call.endedBroken === true); // a call that ended at a broken field, or one without its objective or next, installs one request later, so the rest can still arrive
-    const replaced = st.parties.store(key, { loadFiles, toolUseId, storedAtTokens: tokens, since: st.ledger.nextSeq, compacts, ...(waits ? { waits } : {}) });
+    const waits = writer === 'model' && compacts && callWaits(applied.missing, call.endedBroken === true), replyNext = writer === 'model' && compacts && call.replyNext === true && replyNextHolds(key === 'main', tokens, m?.askPoint); // a call that ended at a broken field, or one without its objective or next, installs one request later, so the rest can still arrive; a call that set reply_next too, a sub-agent's at or past its ask point, so the message that ends the party's turn is written on its whole context
+    const replaced = st.parties.store(key, { loadFiles, toolUseId, storedAtTokens: tokens, since: st.ledger.nextSeq, compacts, ...(waits ? { waits } : {}), ...(replyNext ? { replyNext } : {}) });
     const size = frontierSize(party.held), sizes = sizeLines(size, st.config.frontierWarnChars), missing = applied.missing, done = files?.doneWake(party.held, st.config.doneMaxChars); // done split only once done-earlier.md holds its earlier items: else the wake shows the whole list
-    record(st, $, { event: 'stored', party: key, ...(writer === 'fork' ? { writer } : {}), compacts, ...(waits ? { waits } : {}), argChars: JSON.stringify(input).length, lists: applied.counts, frontier: { chars: size.chars, items: size.items }, done: doneSizes(party.held.lists.done, done), storage: storage.count, warned: sizes.length > 1, files: loadFiles.length, notes: applied.notes.length + storage.notes.length + checked.length, tokens: tokens ?? null, ...(problems.length > 0 ? { writeFailed: problems.map((p) => p.file) } : {}), ...(replaced !== undefined ? { replaced: replaced.storedAtTokens ?? null } : {}), ...(missing.length > 0 ? { incomplete: missing } : {}) });
+    record(st, $, { event: 'stored', party: key, ...(writer === 'fork' ? { writer } : {}), compacts, ...(waits ? { waits } : {}), ...(replyNext ? { replyNext } : {}), argChars: JSON.stringify(input).length, lists: applied.counts, frontier: { chars: size.chars, items: size.items }, done: doneSizes(party.held.lists.done, done), storage: storage.count, warned: sizes.length > 1, files: loadFiles.length, notes: applied.notes.length + storage.notes.length + checked.length, tokens: tokens ?? null, ...(problems.length > 0 ? { writeFailed: problems.map((p) => p.file) } : {}), ...(replaced !== undefined ? { replaced: replaced.storedAtTokens ?? null } : {}), ...(missing.length > 0 ? { incomplete: missing } : {}) });
     const ask = { party: key === 'main' ? 'main' : 'subagent', asked: call.model, compacts: writer === 'fork' || compacts, ...(st.mainModel !== undefined ? { given: st.mainModel } : {}) } as const, first = call.model === undefined ? undefined : switchAsk(st.parties.get('main').held?.modelSwitch, ask); // the call's model: main's switch, from its next request or after this compaction
     const asked = first !== undefined && 'trial' in first ? switchAsk(st.parties.get('main').held?.modelSwitch, { ...ask, tried: await switchTry($, first.trial) }) : first; // after the frontier is stored: a name is set only once Claude Code answered a trial request naming it
     if (asked !== undefined) await switchApply(st, $, asked, 'applyForward');
-    const door = key === 'main' ? receipt({ party: 'main', files: loadFiles.length, tokens, askPoint: m?.askPoint, replaced: replaced !== undefined, missing, endedBroken: call.endedBroken === true, compacts }) : receipt({ party: 'subagent', files: loadFiles.length, tokens, askPoint: m!.askPoint, replaced: replaced !== undefined, missing, endedBroken: call.endedBroken === true, compacts });
+    const door = key === 'main' ? receipt({ party: 'main', files: loadFiles.length, tokens, askPoint: m?.askPoint, replaced: replaced !== undefined, missing, endedBroken: call.endedBroken === true, compacts, replyNext }) : receipt({ party: 'subagent', files: loadFiles.length, tokens, askPoint: m!.askPoint, replaced: replaced !== undefined, missing, endedBroken: call.endedBroken === true, compacts, replyNext });
     return [...applied.lines, ...storage.lines, ...applied.notes, ...storage.notes, ...checked, ...problems.filter((p) => !DONE_EARLIER_FILES.includes(p.file)).map((p) => notSaved(p, files!.root)), ...sizes, ...doneLines(done), storageHeld(storage.entries), door, ...(asked !== undefined ? [asked.result] : [])].join('\n'); // done-earlier.md or its record not written loses nothing: the wake shows the whole done list
   } catch (error) {
     say(st, $, `forward-compaction: storing ${key}'s frontier failed: ${message(error)}`, 'error', { event: 'store-error', where: 'answerForward', party: key, error: message(error) });
@@ -675,7 +675,7 @@ async function compactAsk(st: State, $: EngineInterface, e: SessionCompactInput,
   const tokens = party.reading; // measured only; none since an install, or yet, is unknown
   const m = marks(st, key);
   const matched = st.parties.ignored(key, st.config.ignoreModels);
-  let action = decide({ trigger, party: kind, mainFork: kind === 'main' && st.config.mainFork, idle: trigger === 'manual' && forkIdle(e.messages), stored: held?.compacts === true, waits: held?.waits === true, tokens, ceiling: m?.ceiling, reactive: st.parties.reactive(key), ceilingNative: st.config.ceilingNative, label, ignored: matched !== undefined, windowUnknown: st.parties.windowUnknown(key, judging(st).mainKnown) });
+  let action = decide({ trigger, party: kind, mainFork: kind === 'main' && st.config.mainFork, idle: trigger === 'manual' && forkIdle(e.messages), stored: held?.compacts === true, waits: held?.waits === true, replyNext: held?.replyNext === true, tokens, ceiling: m?.ceiling, reactive: st.parties.reactive(key), ceilingNative: st.config.ceilingNative, label, ignored: matched !== undefined, windowUnknown: st.parties.windowUnknown(key, judging(st).mainKnown) });
   const row: Row = { event: 'compact', party: key, trigger, decision: action.decision, why: action.why, tokens: tokens ?? null, ceiling: m?.ceiling ?? null, askPoint: m?.askPoint ?? null, ...(matched !== undefined ? { matched } : {}) };
   const fork = action.action === 'fork' ? await forkFrontier(st, $, e, tokens) : undefined, forked = fork?.outcome === 'applied' ? fork : undefined;
   if (fork !== undefined && forked === undefined) (action = decide({ trigger, party: kind, label }), row.decision = action.decision, row.why = action.why, row.fork = fork.outcome); // a failed fork never holds the user's /compact: Claude Code's own summary runs, the stored frontier dropped as with the option off
@@ -689,7 +689,7 @@ async function compactAsk(st: State, $: EngineInterface, e: SessionCompactInput,
   }
   if (action.action === 'skip') {
     // A precompute is no ask for a frontier: only a held one makes the next ask reactive (D8).
-    if (action.why !== 'precompute') st.parties.asked(key, 'skip'); if (action.why === 'unfinished') st.parties.waited(key); // the one ask a call that waits is given has passed: the next installs it
+    if (action.why !== 'precompute') st.parties.asked(key, 'skip'); if (action.why === 'unfinished' || action.why === 'reply-next') st.parties.waited(key); // the one ask a call that waits or set reply_next is given has passed: the next installs it
     record(st, $, { ...row, reason: action.reason });
     return { skip: action.reason };
   }
@@ -704,7 +704,7 @@ async function compactAsk(st: State, $: EngineInterface, e: SessionCompactInput,
     : mechanicalWake({ ...shared, briefFiles: briefDocs, tool: st.toolNames.forward_compaction, recent: await readLoadFiles(fsOf($).read, recentFiles(own.work.files).filter((path) => !named.includes(path)).map((path) => ({ path })), LOAD_FILE_MAX_CHARS), reason: action.why === 'ceiling' ? { kind: 'ceiling', ceiling: m!.ceiling } : { kind: 'reactive' } });
   dbg(st, $, 'wake', { party: key, kind: forked !== undefined ? 'fork' : action.action, ratio: shared.charsPerToken ?? null, askPoint: shared.askPoint, sizes: wake.sizes, headChars: wake.headChars, briefFiles: named, carried: wake.carried, notCarried: wake.notCarried, start: wake.start, kept: wake.kept, dropped: wake.dropped, skills: wake.skills, storage: wake.storage });
   installed(st, $, key, install ? { kind: 'frontier', label, before: tokens, row: wakeHead(wake.messages), chars: shared.frontier.length, facts: wake.facts, kept: wake.kept, dropped: wake.dropped } : { kind: 'mechanical', label, before: tokens, row: wakeHead(wake.messages), tokens, ceiling: m?.ceiling ?? 0 }, signal); await writeDue(st, $, key, 'compactAsk'); // the round count the install moved
-  if (install) for (const w of installWarnings(label, stored!.toolUseId, missing, forked !== undefined || splitAtCall(e.messages, stored!.toolUseId) !== undefined)) say(st, $, w.line, 'warning', { ...w.row, where: 'compactAsk', party: key });
+  if (install && trigger === 'plugin') { const kept = st.replies.keep(wake.messages); dbg(st, $, 'reply-kept', { party: key, kept }); } if (install) for (const w of installWarnings(label, stored!.toolUseId, missing, forked !== undefined || splitAtCall(e.messages, stored!.toolUseId) !== undefined)) say(st, $, w.line, 'warning', { ...w.row, where: 'compactAsk', party: key });
   record(st, $, { ...row, ...(forked !== undefined ? { decision: 'install', why: 'fork' } : {}), facts: wake.facts, kept: wake.kept, dropped: wake.dropped, skills: wake.skills, frontier: { chars: size.chars, items: size.items }, storage: wake.storage, ...(install && missing.length > 0 ? { incomplete: missing } : {}) });
   return passCompaction(st, $, key, 'compactAsk', async () => ({ messages: wake.messages, ...(tokens !== undefined ? { tokensBefore: tokens } : {}) }), signal); // tokensAfter: the next reading measures it (M2); a switch waiting for this compaction is armed as it is handed back
 }
@@ -786,10 +786,10 @@ async function readStep(st: State, $: EngineInterface, e: TurnStepInput, r: Turn
   if (chars !== undefined) st.parties.rebase(key, { chars, tokens }); else st.parties.baseMissed(key);
 }
 
-/** P1 (R32): main's answered turn with a frontier stored compacts once. A sub-agent's turn end is one run, never its finish (a child's notification resumes it): its party stays, only a waiting landing is said. */
+/** P1 (R32): main's answered turn with a frontier stored compacts once. A sub-agent's turn end is one run, never its finish (a child's notification resumes it): its party and its stored frontier stay, a reply_next hold ends, the message it held for being sent, and only a waiting landing is said. */
 async function turnEnds(st: State, $: EngineInterface, e: TurnCompleteInput): Promise<void> {
   const key = keyOf(e.agentId);
-  if (key !== 'main') return land(st, $, key, st.parties.takeLanding(key));
+  if (key !== 'main') return (st.parties.replied(key), land(st, $, key, st.parties.takeLanding(key)));
   const party = st.parties.get('main');
   const door = turnEndDoor({ main: true, reason: e.reason, stored: party.stored?.compacts === true, installedThisTurn: party.installedThisTurn });
   dbg(st, $, 'turn-end', { party: 'main', reason: e.reason, ...door });
@@ -865,7 +865,7 @@ async function noteRun(st: State, $: EngineInterface, e: TurnStartInput): Promis
   const key = keyOf(e.agentId);
   const first = key !== 'main' && st.parties.get(key).requests === 0; // the first run begins with the brief, recorded at agent.spawn
   st.parties.newTurn(key);
-  const fact = key === 'main' || first ? undefined : runStartOf(st.ledger, key, e.text, await $.clock.now());
+  const at = key === 'main' || first ? undefined : await $.clock.now(), fact = at === undefined ? undefined : runStartOf(st.ledger, key, e.text, at); // the ledger is read after the wait: the resume's agent.spawn can land during it
   if (fact !== undefined) (st.ledger = addEntry(st.ledger, fact), await keepKept(st, $, key));
 }
 
@@ -894,7 +894,7 @@ async function noteSpawn(st: State, $: EngineInterface, e: AgentSpawnInput, r: A
   const followed = (f: SwitchFollow | undefined): void => void (f !== undefined && switchDecide(st, $, 'agent.spawn', (held) => switchFollowed(held, id, f, e.parentAgentId))); if (follow instanceof Promise) void follow.then(followed); else followed(follow); // before its first request: the spawn resolves its model, so its loop starts after this hook; a follow taken as main's restore lands is held before a request that waited for that restore goes on
   const key: PartyKey = `agent:${id}`;
   const fact = e.resume !== undefined ? (e.prompt === '' ? undefined : { kind: 'received' as const, party: key, at: await $.clock.now(), origin: 'resume', text: e.prompt }) : { kind: 'brief' as const, party: key, at: await $.clock.now(), text: e.prompt, description: e.description, subagentType: e.subagentType, spawnedBy: st.inFlight.get(e.tool_use_id)?.party ?? 'unknown' };
-  st.ledger = resolveSpawn(fact === undefined ? st.ledger : addEntry(st.ledger, fact), e.tool_use_id, id);
+  st.ledger = resolveSpawn(fact === undefined ? st.ledger : addEntry(e.resume !== undefined ? dropRunStart(st.ledger, key, e.prompt) : st.ledger, fact), e.tool_use_id, id);
   st.knownAgents.set(id, e.subagentType);
   st.parties.describe(key, { label: `${e.subagentType} ${id.slice(0, 6)}`, type: e.subagentType }); await judge(st, $, key);
   await keepKept(st, $, key); // its brief, and its preloaded skills filed under the spawn until now
@@ -914,7 +914,7 @@ export const register: Register = (on: On, options: PluginOptions) => {
     warned: new Set(), logFailures: new Set(),
     pending: [], rowsWriting: 0, levelRowsWriting: 0, levelLinks: 0, levelBatched: 0, skips: new SkipFold(), levelSkips: new SkipFold(), writing: Promise.resolve(),
     parties: new Parties(), ledger: newLedger(), restored: new Map(),
-    inFlight: new Map(), submitted: [], pendingSpawns: new Set(), knownAgents: new Map(), unswitched: new Set(), installedSince: new Set(), calls: new Map(), landed: new Map(), windows: new ModelWindows(),
+    inFlight: new Map(), submitted: [], pendingSpawns: new Set(), knownAgents: new Map(), unswitched: new Set(), installedSince: new Set(), calls: new Map(), landed: new Map(), replies: new ReplyDraws(), windows: new ModelWindows(),
   };
 
   on('session.start', async ($, e, next) => {
@@ -961,11 +961,11 @@ export const register: Register = (on: On, options: PluginOptions) => {
     if (sent !== e && keyOf(e.agentId) === 'main') await guard(st, $, 'model switch', () => switchApply(st, $, switchAnswered(st.parties.get('main').held?.modelSwitch, e.model, r?.usage?.model ?? undefined), 'turn.step'));
     return r;
   });
-
-  // Outside the expanded view a message the wake built folds to one dim line (wake-row.ts `wakeRow`) and a forward_compaction call draws what it did (call-row.ts `callRow`); every other row is the engine's.
+  // Outside the expanded view a message the wake built folds to one dim line (wake-row.ts `wakeRow`), a forward_compaction call draws what it did (call-row.ts `callRow`) and a reply a turn-end install kept draws once (wake-row.ts `replyRow`); every other row is the engine's.
   on('ui.render', { component: 'UserMessage' }, ($, e, next) => wakeRow(e.props, st.landed.get(e.props.text)) ?? next(e));
   on('ui.render', { component: 'ToolUse' }, ($, e, next) => callRow(e.props, st.calls.get(callKey(e.props.input))) ?? next(e));
   on('ui.render', { component: 'ToolResult' }, ($, e, next) => callResultRow(e.props) ?? next(e));
+  on('ui.render', { component: 'AssistantMessage' }, ($, e, next) => replyRow(st.replies, e.requestId, e.props) ?? next(e));
 
   on('turn.start', async ($, e, next) => {
     await ensureTools(st, $, next.signal), await guard(st, $, 'turn.start', () => noteRun(st, $, e), e); // a tool that failed to register is tried again once due

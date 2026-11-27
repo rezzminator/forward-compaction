@@ -263,7 +263,7 @@ let unrecorded: string[] = [];
 /** The recorded events the plugin registers under a matcher, each recorded under that same matcher: what the engine narrows to is what the recording holds. */
 export const MATCHED: Partial<Record<(typeof RECORDED)[number], Record<string, string | readonly string[]>>> = { 'session.append': { door: ['delivery', 'prompt', 'command'] } };
 /** The plugin's draw hooks reach the engine as registered and are never recorded: a draw decides nothing a replay holds, and tests/wake-row.test.ts and tests/call-row.test.ts hold what they draw. */
-export const DRAWN = { event: 'ui.render', matchers: [{ component: 'UserMessage' }, { component: 'ToolUse' }, { component: 'ToolResult' }] } as const;
+export const DRAWN = { event: 'ui.render', matchers: [{ component: 'UserMessage' }, { component: 'ToolUse' }, { component: 'ToolResult' }, { component: 'AssistantMessage' }] } as const;
 const draws = new Map<string, (...args: any[]) => any>();
 
 export const register: Register = (on: On, options) => {
@@ -298,5 +298,6 @@ export const register: Register = (on: On, options) => {
   on('ui.render', { component: 'UserMessage' }, (_$, e, next) => (draws.get('UserMessage') ?? passOn)(undefined, e, next)); // a draw reads no `$`
   on('ui.render', { component: 'ToolUse' }, (_$, e, next) => (draws.get('ToolUse') ?? passOn)(undefined, e, next));
   on('ui.render', { component: 'ToolResult' }, (_$, e, next) => (draws.get('ToolResult') ?? passOn)(undefined, e, next));
+  on('ui.render', { component: 'AssistantMessage' }, (_$, e, next) => (draws.get('AssistantMessage') ?? passOn)(undefined, e, next));
   return result;
 };

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   promptsKept, restorePrompts, PROMPTS_KEPT, skillsKept, restoreSkills,
-  PERSON_ORIGINS, SUBMITTED_HELD, addEntry, attributeSkill, deliveryOf, enteredOf, factsFor, holdSubmitted, isUserOrigin, markStart, newLedger, resolveSpawn, runStartOf, shellsOf,
+  PERSON_ORIGINS, SUBMITTED_HELD, addEntry, attributeSkill, deliveryOf, enteredOf, factsFor, dropRunStart, holdSubmitted, isUserOrigin, markStart, newLedger, resolveSpawn, runStartOf, shellsOf,
   type EntryInput, type Ledger, type PartyKey, type Submitted,
 } from '../plugins/forward-compaction/src/ledger.ts';
 
@@ -180,18 +180,38 @@ describe('enteredOf', () => {
   });
 });
 
+// Claude Code's reminder around a coordinator's message that starts a sub-agent's run.
+const WOKE = 'woke';
+const REMINDER = `The coordinator sent a message while you were working:\n${WOKE}\n\nAddress this before completing your current task.`;
+const got = (origin: string, text: string): EntryInput => ({ kind: 'received', party: 'agent:a1', origin, text, at: 1 });
+
 describe('runStartOf', () => {
-  const got = (origin: string, text: string): EntryInput => ({ kind: 'received', party: 'agent:a1', origin, text, at: 1 });
   const fact = { kind: 'received', party: 'agent:a1', origin: 'run-start', text: 'woke', at: 7 };
   it.each([
     ['the message that woke the run', [], 'woke', fact],
     ['a run begun with no text', [], '', undefined],
     ['the resuming message agent.spawn recorded already', [got('resume', 'woke')], 'woke', undefined],
+    ["the resuming message agent.spawn recorded already, inside Claude Code's reminder", [got('resume', 'woke')], REMINDER, undefined],
+    ["another resume's text, inside Claude Code's reminder", [got('resume', 'other')], REMINDER, { ...fact, text: REMINDER }],
     ['the same text delivered before by another door', [got('coordinator', 'woke')], 'woke', fact],
     ['a resume older than the newest delivery', [got('resume', 'woke'), got('task-notification', 'done')], 'woke', fact],
     ['another party\'s resume', [{ ...got('resume', 'woke'), party: 'agent:a2' } as EntryInput], 'woke', fact],
   ])('%s', (_name, entries, text, want) => {
     expect(runStartOf(build(...entries), 'agent:a1', text, 7)).toEqual(want);
+  });
+});
+
+describe('dropRunStart', () => {
+  const other = { ...got('run-start', 'woke'), party: 'agent:a2' } as EntryInput;
+  it.each([
+    ['the run-start that is the resuming message', [got('run-start', 'woke')], []],
+    ["the run-start that carries it inside Claude Code's reminder", [got('run-start', REMINDER)], []],
+    ['a run-start of another message', [got('run-start', 'other')], [got('run-start', 'other')]],
+    ['a run-start older than the newest delivery', [got('run-start', 'woke'), got('task-notification', 'done')], [got('run-start', 'woke'), got('task-notification', 'done')]],
+    ['the same text delivered by another door', [got('coordinator', 'woke')], [got('coordinator', 'woke')]],
+    ["another party's run-start", [other], [other]],
+  ])('%s', (_name, entries, want) => {
+    expect(dropRunStart(build(...entries), 'agent:a1', 'woke').entries.map(({ seq: _seq, ...entry }) => entry)).toEqual(want);
   });
 });
 

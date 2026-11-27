@@ -515,13 +515,14 @@ describe('the recorder', () => {
   it('records a matched hook under the plugin\'s own matcher, and hands the draw hook to the engine unrecorded', async () => {
     const registered: { pattern: string; matcher?: unknown; hook: (...args: any[]) => any }[] = [];
     recorder(((pattern: string, ...rest: any[]) => void registered.push({ pattern, ...(rest.length === 2 ? { matcher: rest[0] } : {}), hook: rest.at(-1) })) as any, {} as any);
-    expect(registered.map((r) => r.pattern)).toEqual([...RECORDED, 'ui.render', 'ui.render', 'ui.render']);
-    expect(registered.filter((r) => r.matcher !== undefined).map((r) => [r.pattern, r.matcher])).toEqual([['session.append', { door: ['delivery', 'prompt', 'command'] }], ['ui.render', { component: 'UserMessage' }], ['ui.render', { component: 'ToolUse' }], ['ui.render', { component: 'ToolResult' }]]);
-    const draw = registered.at(-3)!, result = registered.at(-1)!;
+    expect(registered.map((r) => r.pattern)).toEqual([...RECORDED, 'ui.render', 'ui.render', 'ui.render', 'ui.render']);
+    expect(registered.filter((r) => r.matcher !== undefined).map((r) => [r.pattern, r.matcher])).toEqual([['session.append', { door: ['delivery', 'prompt', 'command'] }], ['ui.render', { component: 'UserMessage' }], ['ui.render', { component: 'ToolUse' }], ['ui.render', { component: 'ToolResult' }], ['ui.render', { component: 'AssistantMessage' }]]);
+    const draw = registered.at(-4)!, result = registered.at(-2)!, reply = registered.at(-1)!;
     expect(await result.hook({}, { surface: 'terminal', component: 'ToolResult', requestId: 't1', props: { tool: 'mcp__forward-compaction__forward_compaction', output: 'Frontier updated. Nothing compacts', isErrored: false } }, async () => 'engine')).toEqual({ type: 'Box', props: { display: 'none' } });
     const row = (isExpanded: boolean) => ({ surface: 'terminal', component: 'UserMessage', requestId: 'm1', props: { text: '[forward-compaction: facts] Your context was compacted', origin: { kind: 'unclassified' }, isExpanded } });
     expect(await draw.hook({}, row(false), async () => 'engine')).toEqual({ type: 'Box', props: { display: 'none' } });
     expect(await draw.hook({}, row(true), async () => 'engine')).toBe('engine');
+    expect(await reply.hook({}, { surface: 'terminal', component: 'AssistantMessage', requestId: 'a1', props: { text: 'The report.', isFirstOfReply: true } }, async () => 'engine')).toBe('engine');
   });
 
   it('wraps every event and $ path the adapter uses, every variable it reads and every state key it uses, spelled as Claude Code requires', () => {

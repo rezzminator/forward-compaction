@@ -133,8 +133,10 @@ and no ceiling, and an automatic ask from it with nothing stored is held as
    compact is compacted mechanically at its ceiling.
 
    The finish rule: the main chat also compacts when its whole work is
-   finished, before its final report, with `remaining` "none" and `next`
-   "write the final report". A finished chat otherwise holds a large context
+   finished, before its final report, with `reply_next` true, `remaining`
+   "none" and `next` naming what follows the report. The report is then
+   written on the whole context, and the frontier installs at the turn end
+   (see Installing). A finished chat otherwise holds a large context
    until the user replies, and a reply after the prompt cache expired
    re-sends all of it. The main chat reads the rule in its first three
    nudges, and before any nudge in one line of its own, the finish notice:
@@ -143,8 +145,13 @@ and no ceiling, and an automatic ask from it with nothing stored is held as
    floor (`finishReached`), with no nudge sent yet and no stored call that
    compacts. A fresh or reloaded chat is held to the same rule from its first
    reading.
-   A sub-agent is never asked: its context ends with its report. The plugin
-   detects no finish and holds no turn end: the model decides.
+   A sub-agent gets no finish notice and no finish rule: its first three
+   nudges say when it may skip (`SKIP_RULES`), and the plugin detects no
+   finish and holds no turn end. A sub-agent whose brief asks for it calls
+   before its final report with `reply_next` true: the report is written on
+   its whole context, and a later message that resumes it (its parent's
+   SendMessage, a child's notification) meets a small context, the frontier
+   installing before that run's first request (see Installing).
 2. **Compacting.** The model calls `forward_compaction` (the model sees
    `mcp__forward-compaction__forward_compaction`). The plugin applies the
    call's changes to that party's frontier, writes them to its files, and
@@ -193,7 +200,21 @@ and no ceiling, and an automatic ask from it with nothing stored is held as
    from `DecideInput.waits`), so the party's next request can send the rest of
    the frontier; each further waiting call renews the wait, and the ask after
    that installs the frontier as it stands, its wake naming what it lacks
-   (`Parties.waited(key)` marks the held ask as passed). A compaction the
+   (`Parties.waited(key)` marks the held ask as passed). A call with
+   `reply_next` true (`ParsedCall.replyNext`, `StoredFrontier.replyNext`)
+   holds the first automatic ask after it the same way (why `reply-next`, from
+   `DecideInput.replyNext`), a sub-agent's only at or past its ask point
+   (`replyNextHolds`; below it the call holds nothing), so its next request, the main chat's reply to the
+   user or a sub-agent's report to its parent, is written on the whole
+   context. When main's reply ends the turn, the turn end installs the
+   frontier, the reply kept behind it. When a sub-agent's report ends its run,
+   nothing installs: the frontier stays stored, and a run that ends before any
+   ask was held ends the hold (`Parties.replied(key)`); a later message that
+   resumes the sub-agent installs it at Claude Code's first automatic ask of
+   that run, before its first request, the report kept behind it and the
+   resuming message delivered ([The wake](#the-wake)). When that request makes
+   a tool call instead, the next ask installs, the messages after the call
+   kept behind the frontier. A compaction the
    plugin starts itself (the main chat's turn end) and an ask that reports the
    request too long install at once and never wait. Nothing is refused.
 4. **The ceiling.** An automatic ask with nothing stored is held. Once the
@@ -331,6 +352,12 @@ stays.
   the user asked for it in their own words ([A model
   switch](#a-model-switch)); one line after the install line says what
   happens with it.
+- `reply_next` (optional, boolean): the party's next message ends its turn,
+  with no tool call before it: the main chat's reply to the user, a
+  sub-agent's report to its parent; one automatic ask is held for it (see
+  Installing) and `next` names what follows that message. A value that is no
+  boolean is read as the text `true` or `false` with a note, else as false
+  with a note.
 
 Each call's changes are applied and written to the party's files when it
 arrives ([State on disk](#state-on-disk)), so the result can give numbers; a
@@ -394,7 +421,17 @@ installs:
   turn or at Claude Code's second compaction ask from here if that comes
   first; a sub-agent, after its next request, or at Claude Code's second ask
   when none has come yet. It prints no context size: the plugin
-  measures none for that moment.
+  measures none for that moment. For a main call with `reply_next` true the
+  installing sentence is `It installs when the turn ends: your next message,
+  your reply to the user, is written on everything you have read. A tool call
+  before that reply lets it install before a later request instead, and what
+  you have read is gone then.`, then the kept-messages sentence. A sub-agent's
+  call with `reply_next` true at or past its ask point says `It installs
+  before your next run, if a later message resumes you: your next message,
+  your report to your parent, is written on everything you have read. A tool
+  call before that report lets it install before a later request instead,
+  and what you have read is gone then.`, then the kept-messages sentence;
+  below its ask point, the sentence of any sub-agent call.
 
 A frontier with no objective or next installs at the same doors as a complete
 one, one request later (see Installing): the frontier message names what it lacks and says to re-establish it
@@ -443,6 +480,16 @@ A row folds only when Claude Code marks its message as built by a hook
 (origin `unclassified` in the main view, `coordinator` in a sub-agent's view,
 where it sits under "From main") and it opens as a wake message does, so the
 same text typed or pasted by the user is drawn whole.
+
+A reply the turn end keeps behind the frontier is handed back by handle, and
+Claude Code appends it again as a new row under the original the user already
+read; that copy draws nothing (`ReplyDraws`, `replyRow`, `wake-row.ts`). The
+plugin remembers in process memory the ids each assistant text was drawn
+under, and at a turn-end install the kept texts this process drew; the first
+drawing of a kept text under an id it was not drawn under before the install
+is the copy, hidden under that id ever after. A text this process never drew,
+and every row in a new process (a resumed or reloaded chat), draws as Claude
+Code draws it, so the kept reply still shows there.
 
 A `forward_compaction` call's own row is drawn the same way (`callRow`,
 `callResultRow`, `call-row.ts`). Outside the expanded view the call's row draws
@@ -503,7 +550,8 @@ compacts {when}`.
 - `storage` reads `none` (dim) or `{n} file(s): {names}`, followed by `+name`
   stored, `~name` described, `-name` no longer listed, and `not reported`
   (dim) for a result written by a build before the storage line. `load_files`
-  reads `none` (dim) or `{n} read in at the install`.
+  reads `none` (dim) or `{n} read in at the install`. `reply_next`, after
+  `load_files`, is drawn only when the call sent it, as the value it sent.
 - `wrote` is the characters of the call's arguments as JSON, plus the output
   tokens of the request that made the call when Claude Code reported them;
   `frontier` is `{n} chars · {m} items`; `done split`, a row of its own drawn
@@ -975,7 +1023,8 @@ window. A sub-agent's frontier installs only at such an ask, so **set
 Code reports is above 100000 the plugin says so once at start, with that
 window, its source and the ask point. Past that point Claude Code asks
 before every request, so a stored call that compacts installs at the party's
-next request. The low window is there so the plugin can install a frontier
+next request; a sub-agent resumed below that point gets no ask, so a frontier
+its earlier run stored installs only once the resumed run grows past it. The low window is there so the plugin can install a frontier
 as soon as a call compacts, never to force one: a held ask changes no
 nudge, and the model keeps picking its milestone until the ceiling. The main chat does not wait for an ask: its frontier installs at the
 end of its turn.
@@ -1062,7 +1111,7 @@ With the defaults, on a 200k sub-agent max context (on 1M the ceiling is
 
 | Path | What | Retention |
 | --- | --- | --- |
-| `~/.local/state/forward-compaction/logs/decisions/{session}.jsonl` (`$PLUGIN_LOG_DIR/forward-compaction/decisions/` when set) | decision rows: every frontier stored (with `argChars`, the characters the call's arguments held; `lists`, per list it changed `{added, removed, edited, skipped}`; `frontier`, `{chars, items}` after it; `storage`, `{added, removed}`; `warned`, true when the size warning fired; `done`, `{shown, shownChars, earlier, earlierChars}`, the done items its wake shows and the earlier ones it names in `done-earlier.md`, each with their characters (the whole list shown when none is earlier; the file may hold more, [The wake](#the-wake)); `files`, the files to load; `notes`, the count of notes its result named; `writeFailed`, the files it could not write, when any; `waits`, true when the call waits one request before it installs; and `incomplete`, the texts it lacks, when any), every nudge (with `notice`, its count since the party's last install, and `last`, true for the last one before the ceiling), every `finish-notice` row (`{party, tokens, start}`), every compaction decision (a `skip` row with why `unfinished` for the one ask a waiting call holds; an installing one with `skills`, `{carried, listed}`, the skills carried whole and the lines under `## Skills not carried`, `frontier`, `{chars, items}`, and `storage`, the entries listed), every `landed` row (`{party, kind, before, after, read, written, line}`, `kind` being `frontier` or `mechanical`, `before` and `after` the measured readings or `null`, `read` and `written` what the first request after the install read from and wrote to the prompt cache, written with the landed line), every `ignore` row (`{party, label, model, judged, matched}`, `judged` being `managed`, `ignored` or `unknown`, `matched` the ignore-list entry or `null`, written when a party's judgement is first made or changes), every `window` row (`{party, label, model, maxContext, source, ceiling}`, with `unknown` on the `fallback` source, written when a sub-agent's max context is first known or changes); a held-ask streak is its first `compact` skip row and one folded `skips` row, written when the streak closes (at the party's next compaction decision, or at an ask held for another reason, its `why`, which is written as a row of its own and opens the next streak) and stamped with its last ask's time, so it can follow later rows; rows past the first 500 that come before the environment layer is read are counted in one `rows-lost` row | a file over 8 MiB moves to `.1`; other sessions' files older than 14 days, then all but the newest 200, are deleted |
+| `~/.local/state/forward-compaction/logs/decisions/{session}.jsonl` (`$PLUGIN_LOG_DIR/forward-compaction/decisions/` when set) | decision rows: every frontier stored (with `argChars`, the characters the call's arguments held; `lists`, per list it changed `{added, removed, edited, skipped}`; `frontier`, `{chars, items}` after it; `storage`, `{added, removed}`; `warned`, true when the size warning fired; `done`, `{shown, shownChars, earlier, earlierChars}`, the done items its wake shows and the earlier ones it names in `done-earlier.md`, each with their characters (the whole list shown when none is earlier; the file may hold more, [The wake](#the-wake)); `files`, the files to load; `notes`, the count of notes its result named; `writeFailed`, the files it could not write, when any; `waits`, true when the call waits one request before it installs; `replyNext`, true when a call set `reply_next`; and `incomplete`, the texts it lacks, when any), every nudge (with `notice`, its count since the party's last install, and `last`, true for the last one before the ceiling), every `finish-notice` row (`{party, tokens, start}`), every compaction decision (a `skip` row with why `unfinished` for the one ask a waiting call holds, `reply-next` for the one a call with `reply_next` holds; an installing one with `skills`, `{carried, listed}`, the skills carried whole and the lines under `## Skills not carried`, `frontier`, `{chars, items}`, and `storage`, the entries listed), every `landed` row (`{party, kind, before, after, read, written, line}`, `kind` being `frontier` or `mechanical`, `before` and `after` the measured readings or `null`, `read` and `written` what the first request after the install read from and wrote to the prompt cache, written with the landed line), every `ignore` row (`{party, label, model, judged, matched}`, `judged` being `managed`, `ignored` or `unknown`, `matched` the ignore-list entry or `null`, written when a party's judgement is first made or changes), every `window` row (`{party, label, model, maxContext, source, ceiling}`, with `unknown` on the `fallback` source, written when a sub-agent's max context is first known or changes); a held-ask streak is its first `compact` skip row and one folded `skips` row, written when the streak closes (at the party's next compaction decision, or at an ask held for another reason, its `why`, which is written as a row of its own and opens the next streak) and stamped with its last ask's time, so it can follow later rows; rows past the first 500 that come before the environment layer is read are counted in one `rows-lost` row | a file over 8 MiB moves to `.1`; other sessions' files older than 14 days, then all but the newest 200, are deleted |
 | `~/.local/state/forward-compaction/logs/{errors,warnings,info}.jsonl` (`$PLUGIN_LOG_DIR/forward-compaction/` when set) | the plugin's errors, warnings and info: every decision event lands at its level — errors and warnings in their files, every other operational event (nudge, stored, each compaction decision, party, skill, tool-registered, look-back, the lines said) in `info.jsonl`, a held-ask streak folded into its first row and one `skips` row. Each row's `event` names what happened (never a bare `error` or `warning`), and an error or warning row's `where` names the function that raised it. One failure is one row: a tool that fails to register writes one error row and one screen line, and is tried again at each `turn.start`: at once for its first three tries, then after a wait of 30 seconds that doubles with each failure, up to 15 minutes, for the rest of the session. Rows a write could not append (the lock held past its 10-second wait, the writer killed at its 15-second bound, any failure) stay queued, order kept, and are retried with the next write: a row may be written twice, never lost or torn. Only past 2,000 held rows are the oldest dropped, and their count goes to `errors.jsonl` (`plugin-log-rows-dropped`) once a write succeeds. A lock stage or broken lock whose writer died is cleared | a level file over 20 MiB moves to `.1`, the older ones to `.2` … `.5`, the oldest of five deleted |
 | `debug.jsonl` in the same directory (with `FORWARD_COMPACTION_DEBUG` on) | a row at every step: each hook entry (hook, party, trigger, model), each `$` answer the plugin decides on (`session.usage` figures, the `agent.list` count, each `turn.step` reading with its four counts and model, `fs.stat` results), the options and variables resolved, each ratio base and each ratio, measured or not and why, with the base's characters and tokens and the characters and reading now, each wake's section sizes and files (`briefFiles` the picked brief documents, which also stand in `carried` or `notCarried`), its `start` (how many messages stand before the facts: a sub-agent's kept start and its end line, 0 without one), `kept`, `dropped`, `skills` and `storage` counts, each nudge sent or withheld and why, and every decision row whole; numbers as the API gave them | as the level files: `.1` … `.5` |
 | `issues.md` in the same directory | notes a model appends when the plugin gave it trouble, as each tool answer asks | not managed by the plugin |

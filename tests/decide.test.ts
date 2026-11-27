@@ -80,6 +80,20 @@ describe('decide: automatic ask (C6-C10, R26-R28)', () => {
     expect(ask({ stored: false, waits: true, tokens: 80_000 })).toMatchObject({ action: 'skip', why: 'waiting' });
   });
 
+  it("C7 holds one automatic ask for a stored call that sets reply_next, under its own why and its party's reason; a request too long and a plugin request install", () => {
+    const held = { action: 'skip', decision: 'skip', why: 'reply-next', reason: "forward-compaction: holding Claude Code's compaction for main for one request: its forward_compaction call set reply_next, so its reply to the user is written on its whole context and its frontier installs when the turn ends" };
+    const install = { action: 'install', decision: 'install', why: 'stored' };
+    expect(ask({ stored: true, replyNext: true, tokens: 70_000 })).toEqual(held);
+    expect(ask({ stored: true, replyNext: false, tokens: 70_000 })).toEqual(install);
+    expect(ask({ party: 'subagent', label: 'general-purpose a1b2c3', stored: true, replyNext: true, tokens: 70_000 })).toEqual({ ...held, reason: "forward-compaction: holding Claude Code's compaction for general-purpose a1b2c3 for one request: its forward_compaction call set reply_next, so its report to its parent is written on its whole context and its frontier installs before its next run, if a later message resumes it" });
+    expect(ask({ party: 'subagent', stored: true, replyNext: false, tokens: 70_000 })).toEqual(install);
+    expect(ask({ party: 'subagent', stored: true, replyNext: true, reactive: true })).toEqual(install);
+    expect(ask({ stored: true, replyNext: true, reactive: true })).toEqual(install);
+    expect(ask({ trigger: 'plugin', stored: true, replyNext: true })).toEqual(install);
+    expect(ask({ stored: true, replyNext: true, waits: true, tokens: 70_000 })).toMatchObject({ action: 'skip', why: 'unfinished' });
+    expect(ask({ stored: false, replyNext: true, tokens: 70_000 })).toMatchObject({ action: 'skip', why: 'waiting' });
+  });
+
   it('C9 skips below the ceiling with nothing stored, names the party, and asks for no nudge of its own', () => {
     const skip = ask({ stored: false, tokens: 80_000, ceiling: 100_000, reactive: false });
     expect(skip).toMatchObject({

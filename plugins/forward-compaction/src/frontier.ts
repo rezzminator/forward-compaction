@@ -5,6 +5,7 @@ import { k, andList } from './nudge';
 import type { WakeFile } from './wake';
 import { LISTS, listApply, textApply, TEXTS, type Held, type Left, type ListCount, type ListName, type TextName } from './lists';
 import { repairJson, unparsedCall } from './repair';
+import { callWaits, replyNextHolds } from './decide';
 
 /** The tool's name as registered; the model sees `mcp__forward-compaction__forward_compaction`. */
 export const FORWARD_TOOL = 'forward_compaction';
@@ -79,6 +80,7 @@ export const FORWARD_INPUT_SCHEMA = {
       },
     },
     model: { type: 'string', description: 'The model the main chat continues on; only when the user asked for it in their own words, never on your own judgment.' },
+    reply_next: { type: 'boolean', description: 'True when your next message ends your turn, with no tool call before it: the main chat\'s reply to the user (a final report, a question, a wait on agents) or a sub-agent\'s message to its parent (its final report, a wait on its own agents). That message is then written on everything you have read, and the frontier installs after it: the main chat\'s when the turn ends, a sub-agent\'s before its next run, if a later message resumes it. next then names what follows that message, never the message itself.' },
   },
 } as const;
 
@@ -111,6 +113,8 @@ export type ParsedCall = {
   endedBroken?: true;
   /** The call's `model` as sent, read by the adapter's model switch (model-switch.ts `switchAsk`); absent when the call sent none. */
   model?: unknown;
+  /** The call's `reply_next` read as true (`replyNextOf`): the party's next message ends its turn (main's reply to the user, a sub-agent's report to its parent), and one automatic ask is held for it (decide.ts `decide`); absent otherwise. */
+  replyNext?: true;
 };
 
 /** Fields an older call shape held: each read one way or ignored, with a note. */
@@ -121,6 +125,11 @@ const FIELDS_ARE = `The fields are ${FIELDS.slice(0, -1).join(', ')} and ${FIELD
 /** A value that holds nothing to keep: null, a blank text, an empty array or object. */
 const hollow = (v: unknown): boolean => v === null || (typeof v === 'string' && v.trim() === '') || (Array.isArray(v) && v.length === 0) || (isObject(v) && Object.keys(v).length === 0);
 const kind = (v: unknown): string => (v === null ? 'null' : Array.isArray(v) ? 'array' : typeof v);
+/** `reply_next` as read: a boolean as sent, the text of one read as it with a note, any other value false with a note. */
+const replyNextOf = (v: unknown): { on: boolean; note?: string } => {
+  const text = typeof v === 'string' ? v.trim().toLowerCase() : undefined;
+  return typeof v === 'boolean' ? { on: v } : text === 'true' || text === 'false' ? { on: text === 'true', note: `reply_next arrived as the text "${v as string}": read as ${text}.` } : { on: false, note: `reply_next must be true or false; got ${kind(v)}: read as false.` };
+};
 /** Whether `p` is absolute, POSIX or Windows. */
 export const isAbsolutePath = (p: string): boolean => /^(\/|[A-Za-z]:[\\/]|\\\\)/.test(p);
 /** `path` in `dir`: the session's directory, its trailing separators and the path's leading `./` dropped. */
@@ -140,7 +149,7 @@ function unfold(input: Record<string, unknown>): { fields: Record<string, unknow
   const fields = { ...input }, end = Object.keys(input).at(-1);
   const notes: string[] = [];
   let last: string | undefined; // the input's last argument, when its text ends on a parameter taken out: the one the model wrote last
-  const known = [...FIELDS, ...OLD_FIELDS];
+  const known = [...FIELDS, ...OLD_FIELDS, 'reply_next'];
   for (const key of known) {
     const value = fields[key];
     if (typeof value !== 'string') continue;
@@ -266,6 +275,7 @@ export function parseCall(input: unknown, cwd?: string): ParsedCall {
     if (FIELDS.includes(key)) continue;
     const value = fields[key];
     if (key === 'model') call.model = value; // main's model switch (model-switch.ts): a schema field FIELDS_ARE never names, so no note invites it
+    else if (key === 'reply_next') { const flag = replyNextOf(value); if (flag.on) call.replyNext = true; if (flag.note !== undefined) notes.push(flag.note); } // like model, a schema field FIELDS_ARE never names
     else if (key === 'standing_orders') {
       const entries = Array.isArray(value) ? value : [value];
       const orders = entries.map((o) => (typeof o === 'string' ? o : isObject(o) && typeof o.order === 'string' ? o.order : '')).filter((o) => o.trim() !== '');
@@ -353,22 +363,10 @@ export function loadFileNote(index: number, path: string, check: FileCheck): str
   return undefined;
 }
 
-/** `tokens`: the party's last reading, absent when it has none; it picks the sentence and is never printed, being a step behind the call. `missing`: the texts the frontier still lacks, which its wake names. `endedBroken`: the call ended at a field whose broken JSON was repaired (`ParsedCall.endedBroken`). `compacts`: parties.ts `Parties.compacts` for the call; true when absent. */
+/** `tokens`: the party's last reading, absent when it has none; it picks the sentence and is never printed, being a step behind the call. `missing`: the texts the frontier still lacks, which its wake names. `endedBroken`: the call ended at a field whose broken JSON was repaired (`ParsedCall.endedBroken`). `replyNext`: the call set reply_next and compacts, so one ask is held for the message that ends the party's turn (`ParsedCall.replyNext`); a sub-agent's below its ask point reads as a call without it, no ask coming before that message. `compacts`: parties.ts `Parties.compacts` for the call; true when absent. */
 export type ReceiptInput =
-  | { party: 'main'; files: number; tokens?: number; askPoint?: number; replaced?: boolean; missing?: readonly string[]; endedBroken?: boolean; compacts?: boolean }
-  | { party: 'subagent'; files: number; tokens?: number; askPoint: number; replaced?: boolean; missing?: readonly string[]; endedBroken?: boolean; compacts?: boolean };
-
-/**
- * Whether a stored call's install waits one request (decide.ts `decide`): a call a broken field may have ended early
- * (`ParsedCall.endedBroken`: the model's markup closed the call at that field, its last argument, and what it meant to
- * send after it never arrived; for a whole input that arrived unparsed, its text reads as cut) or one that left the
- * frontier without its objective or next (`Applied.missing`).
- * Installed at once, the party wakes on a part of its frontier with everything it read gone; its next request can still
- * send the rest. A broken field with an argument after it ended nothing, and its call never waits: the request a wait
- * holds the install for can be main's reply to the user, which the turn-end install then keeps behind the frontier,
- * so the user reads it twice.
- */
-export const callWaits = (missing: readonly string[], endedBroken: boolean): boolean => missing.length > 0 || endedBroken;
+  | { party: 'main'; files: number; tokens?: number; askPoint?: number; replaced?: boolean; missing?: readonly string[]; endedBroken?: boolean; compacts?: boolean; replyNext?: boolean }
+  | { party: 'subagent'; files: number; tokens?: number; askPoint: number; replaced?: boolean; missing?: readonly string[]; endedBroken?: boolean; compacts?: boolean; replyNext?: boolean };
 
 /** The result's last sentences: whether the call compacts, when the frontier then installs, true to the party's door (a sub-agent's only door is Claude Code's ask) and one request later for a call that waits (`callWaits`), and what it lacks. */
 export function receipt(input: ReceiptInput): string {
@@ -378,6 +376,7 @@ export function receipt(input: ReceiptInput): string {
   if (input.compacts === false) return `Frontier updated${held} Nothing compacts: your context is still too small for a compaction to pay, and stays as it is. Carry on; a forward-compaction notice asks for the call once it has grown enough.${replaced}`;
   const stored = `Frontier stored${held}${endedBroken ? ' A broken field can end a call early: if the lines above lack something you meant to send, send it before it installs.' : ''}`;
   const behind = 'The newest messages after this call that fit are kept verbatim behind it, the rest named as not carried';
+  if (input.replyNext === true && replyNextHolds(input.party === 'main', input.tokens, input.askPoint)) return `${stored} It installs ${input.party === 'main' ? 'when the turn ends: your next message, your reply to the user,' : 'before your next run, if a later message resumes you: your next message, your report to your parent,'} is written on everything you have read. A tool call before that ${input.party === 'main' ? 'reply' : 'report'} lets it install before a later request instead, and what you have read is gone then. ${behind}.${replaced}`;
   if (input.party === 'main' && input.tokens !== undefined && input.askPoint !== undefined && input.tokens >= input.askPoint) return `${stored} It installs ${waits ? 'after' : 'before'} your next request, inside this turn: what you have read is gone then, and the rest of the turn, your reply to the user included, is written from the frontier. ${behind}.${replaced}`;
   if (input.party === 'main') return `${stored} It installs at the end of this turn, or at Claude Code's ${waits ? 'second compaction ask from here if that' : 'next compaction ask if one'} comes first. ${behind}, so finish the step in hand; you need not stop.${replaced}`;
   if (input.tokens !== undefined && input.tokens >= input.askPoint) return `${stored} It installs ${waits ? 'after your next request' : "at Claude Code's next compaction ask, before your next request"}. ${behind}.${replaced}`;

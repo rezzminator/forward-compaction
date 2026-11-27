@@ -22,8 +22,10 @@ export type StoredFrontier = {
   seq: number;
   /** Whether a door installs it (`Parties.compacts`): a call made before the party's context reached where a notice goes only changes its held frontier, and nothing compacts. */
   compacts: boolean;
-  /** The call ended at a broken field or left the frontier without its objective or next (frontier.ts `callWaits`): one automatic ask is held before it installs (decide.ts `decide`), and `waited` ends the wait. */
+  /** The call ended at a broken field or left the frontier without its objective or next (decide.ts `callWaits`): one automatic ask is held before it installs (decide.ts `decide`), and `waited` ends the wait. */
   waits?: boolean;
+  /** The call set reply_next (frontier.ts `ParsedCall.replyNext`): one automatic ask is held for the message that ends the party's turn (decide.ts `decide`); `waited`, or a sub-agent's run ending (`replied`), ends the hold. */
+  replyNext?: boolean;
 };
 
 /** What the party's last `session.compact` ask ended in (the decision row's `decision`). */
@@ -182,10 +184,16 @@ export class Parties {
     if (typeof model === 'string') state.model ??= model;
   }
 
-  /** The one ask held for the party's stored call that waits (`StoredFrontier.waits`) has passed: the next ask installs it. A party never seen gains no state. */
+  /** The one ask held for the party's stored call that waits or set reply_next (`StoredFrontier.waits`, `replyNext`) has passed: the next ask installs it. A party never seen gains no state. */
   waited(key: string): void {
     const stored = this.states.get(key)?.stored;
-    if (stored !== undefined) stored.waits = false;
+    if (stored !== undefined) (stored.waits = false), (stored.replyNext = false);
+  }
+
+  /** A sub-agent's run ended, so the message its stored reply_next call held an ask for has gone: the next ask installs. A party never seen gains no state. */
+  replied(key: string): void {
+    const stored = this.states.get(key)?.stored;
+    if (stored !== undefined) stored.replyNext = false;
   }
 
   /** Removes the party's stored frontier and returns it; a party never seen gains no state. */

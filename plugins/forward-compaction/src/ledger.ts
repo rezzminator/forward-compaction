@@ -81,6 +81,9 @@ export function holdSubmitted(held: readonly Submitted[], s: Submitted): Submitt
   return [...held, s].slice(-SUBMITTED_HELD);
 }
 
+/** Whether `outer` holds `inner` as Claude Code delivers a message into a turn: a paragraph of its reminder, its own lines, a blank line after. */
+const wraps = (outer: string, inner: string): boolean => inner !== '' && outer.includes(`\n${inner}\n\n`);
+
 /**
  * Whether a row appended to main's conversation is a prompt of the user's entering it (`session.append`), as its user fact,
  * and the submissions still held. A prompt typed while main is idle, or queued behind a running turn and taken at its end,
@@ -98,7 +101,7 @@ export function enteredOf(held: readonly Submitted[], row: AppendedRow, now: num
   const is = (s: Submitted): boolean => {
     if (row.door === 'command') return s.command !== undefined && text.includes(`<command-name>/${s.command}</command-name>`);
     if (s.command !== undefined) return false;
-    return row.door === 'prompt' ? text === s.text : row.door === 'delivery' && s.text !== '' && text.includes(`\n${s.text}\n\n`);
+    return row.door === 'prompt' ? text === s.text : row.door === 'delivery' && wraps(text, s.text);
   };
   const found = held.reduce((best, s, i) => (is(s) && (best < 0 || s.text.length >= held[best]!.text.length) ? i : best), -1);
   if (found < 0) return (row.door === 'prompt' || row.door === 'delivery') && text !== '' ? { entry: { kind: 'user', party: 'main', at: now, text }, held: [...held] } : none;
@@ -106,14 +109,28 @@ export function enteredOf(held: readonly Submitted[], row: AppendedRow, now: num
   return { entry: { kind: 'user', party: 'main', at: now, text: s.text, ...(s.command !== undefined ? { command: s.command } : {}) }, held: held.filter((_, i) => i !== found) };
 }
 
+/** The party's newest received fact. */
+const lastReceived = (ledger: Ledger, party: PartyKey): ReceivedEntry | undefined => [...ledger.entries].reverse().find((e): e is ReceivedEntry => e.kind === 'received' && e.party === party);
+
 /**
  * The message a sub-agent's later run begins with (`turn.start`: what woke it) as the received fact; none when it is empty, or
- * when the party's newest received fact is that text as a resume, which agent.spawn recorded already.
+ * when the party's newest received fact is that message as a resume, which agent.spawn recorded already: its own text, or
+ * Claude Code's reminder around it (a coordinator's message that starts the run).
  */
 export function runStartOf(ledger: Ledger, party: PartyKey, text: string, at: number): EntryInput | undefined {
-  const last = [...ledger.entries].reverse().find((e): e is ReceivedEntry => e.kind === 'received' && e.party === party);
-  if (text === '' || (last?.origin === 'resume' && last.text === text)) return undefined;
+  const last = lastReceived(ledger, party);
+  if (text === '' || (last?.origin === 'resume' && (last.text === text || wraps(text, last.text)))) return undefined;
   return { kind: 'received', party, origin: 'run-start', text, at };
+}
+
+/**
+ * The ledger a sub-agent's resuming message (`agent.spawn` with `resume`) joins: without the party's newest received fact when
+ * that is the run-start that carried the message already, the resumed run's `turn.start` having come first, so the resume
+ * fact says it once, as sent.
+ */
+export function dropRunStart(ledger: Ledger, party: PartyKey, text: string): Ledger {
+  const last = lastReceived(ledger, party);
+  return last?.origin === 'run-start' && (last.text === text || wraps(last.text, text)) ? { ...ledger, entries: ledger.entries.filter((e) => e !== last) } : ledger;
 }
 
 export function newLedger(): Ledger {
