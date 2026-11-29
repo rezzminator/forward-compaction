@@ -281,7 +281,7 @@ describe('nudges (R37)', () => {
     await step(f, 79_999);
     expect((await read('tu-3')).context ?? []).toEqual([]);
     await step(f, 80_000);
-    expect((await read('tu-4')).context?.at(-1)).toBe('forward-compaction: context 80k, and every request re-sends all of it. As soon as the step in hand has its result saved and checked, and before any reading for the next step, call mcp__forward-compaction__forward_compaction ' + nudgeArgs(f) + '. If the whole work finishes first, call it before the final report, with the finished steps removed from remaining, next "write the final report", and all the report needs added to done and findings: the compaction can land before your next request, and the report is then written from the frontier. No such tool? Carry on.');
+    expect((await read('tu-4')).context?.at(-1)).toBe('forward-compaction: context 80k, and every request re-sends all of it. As soon as the step in hand has its result saved and checked, and before any reading for the next step, call mcp__forward-compaction__forward_compaction ' + nudgeArgs(f) + '. If the whole work finishes first, call it before the final report, with reply_next true, the finished steps removed from remaining, what the next turn needs added to done and findings, and next naming what follows the report: the report is then written on everything you have read, and the frontier installs when the turn ends. No such tool? Carry on.');
   });
 
   it('a held ask adds no nudge of its own: the level already delivered is not repeated', async () => {
@@ -577,7 +577,7 @@ describe('audit r4: readings only, measured landed lines, the milestone nudge, l
     await step(f, 126_799);
     expect((await read(f, 'tu-below')).context ?? []).toEqual([]);
     await step(f, 126_800);
-    expect((await read(f, 'tu-1', 70_000)).context).toEqual(['forward-compaction: context 127k. Nothing to do yet. When the whole work is finished, call mcp__forward-compaction__forward_compaction before the final report, so the user\'s reply meets a small context: the finished steps removed from remaining, next "write the final report", and all the report needs added to done and findings, as the compaction can land before your next request and the report is then written from the frontier. No such tool? Carry on.']);
+    expect((await read(f, 'tu-1', 70_000)).context).toEqual(['forward-compaction: context 127k. Nothing to do yet. When the whole work is finished, call mcp__forward-compaction__forward_compaction before the final report, with reply_next true, so the user\'s reply meets a small context: the finished steps removed from remaining, what the next turn needs added to done and findings, and next naming what follows the report. The report is then written on everything you have read, and the frontier installs when the turn ends. No such tool? Carry on.']);
     expect((await read(f, 'tu-2', 77_000)).context ?? []).toEqual([]);
     await step(f, 173_100);
     expect((await read(f, 'tu-3')).context?.at(-1)).toContain('context 173k and increasing.');
@@ -650,7 +650,7 @@ describe('audit r4: readings only, measured landed lines, the milestone nudge, l
   it('M3 nudges with the milestone wording, asking a party that holds nothing for a first frontier, verbatim', async () => {
     const f = await begin();
     await step(f, 51_000);
-    expect((await read(f, 'tu-1')).context?.at(-1)).toBe('forward-compaction: context 51k and increasing. A compaction drops what you have read, so reading done just before one is done twice: once the step in hand has its result saved and checked, and before you read for the next step, call mcp__forward-compaction__forward_compaction ' + nudgeArgs(f) + '. If the whole work finishes first, call it before the final report, with the finished steps removed from remaining, next "write the final report", and all the report needs added to done and findings: the compaction can land before your next request, and the report is then written from the frontier. No such tool? Carry on.');
+    expect((await read(f, 'tu-1')).context?.at(-1)).toBe('forward-compaction: context 51k and increasing. A compaction drops what you have read, so reading done just before one is done twice: once the step in hand has its result saved and checked, and before you read for the next step, call mcp__forward-compaction__forward_compaction ' + nudgeArgs(f) + '. If the whole work finishes first, call it before the final report, with reply_next true, the finished steps removed from remaining, what the next turn needs added to done and findings, and next naming what follows the report: the report is then written on everything you have read, and the frontier installs when the turn ends. No such tool? Carry on.');
   });
 
   it("L6 stores and carries every load file, with no room and no count cap, each up to 250 lines with where to Read the rest", async () => {

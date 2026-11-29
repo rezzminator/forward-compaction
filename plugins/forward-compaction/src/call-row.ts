@@ -1,6 +1,6 @@
 // A forward_compaction call as the transcript draws it. Outside the expanded view the call's row draws what the call did
 // in place of its raw arguments and result: every list with what it holds and its changes by item number, both texts,
-// the storage, the load files, what it wrote, the frontier's size, the done items its wake shows and names elsewhere, and whether it compacts, changed by the call or not.
+// the storage, the load files, reply_next when sent, what it wrote, the frontier's size, the done items its wake shows and names elsewhere, and whether it compacts, changed by the call or not.
 // The expanded view (ctrl+o, --verbose, an export) and the stored result, the one the model reads,
 // keep every character. Pure: the row's props arrive as plain data and the tree leaves as plain data.
 
@@ -71,17 +71,18 @@ const holds = (count: number | undefined, changes: (RowNode | undefined)[]): Row
 
 /**
  * The lines under a call's row, every one on every call: each list with what it holds and its changes, each text
- * (set, replaced, unchanged or missing), the storage's listed files and its changes, the load files, then what the
+ * (set, replaced, unchanged or missing), the storage's listed files and its changes, the load files, reply_next as sent when the call sent it, then what the
  * call wrote, the frontier's size, the done split when an item is earlier, and the context. A result with no storage line (a build before it) reads `not reported`.
  */
 function statLines(stats: CallStats, input: unknown, measure: CallMeasure | undefined): RowNode[] {
-  const lacks = stats.without?.split(' and ') ?? [], held = stats.storage.held;
+  const lacks = stats.without?.split(' and ') ?? [], held = stats.storage.held, replyNext = typeof input === 'object' && input !== null ? (input as Record<string, unknown>).reply_next : undefined;
   const stored = [named('+', stats.storage.stored, 'success'), named('~', stats.storage.described, 'warning'), named('-', stats.storage.unlisted, 'error')];
   return [
     ...LISTS.map((name) => { const c = stats.lists[name], cells = c === undefined ? [] : [marked('+', c.added, 'success'), marked('~', c.edited, 'warning'), marked('-', c.removed, 'error')]; return line(name, holds(stats.held?.[name], cells), ...cells); }),
     ...TEXTS.map((name) => line(name, stats.texts[name] !== undefined ? text(stats.texts[name], { color: stats.texts[name] === 'set' ? 'success' : 'warning' }) : lacks.includes(name) ? text('missing', { color: 'error' }) : quiet('unchanged'))),
     line('storage', held === undefined ? (stored.some((c) => c !== undefined) ? undefined : quiet('not reported')) : held.length === 0 ? quiet('none') : text(`${held.length} ${held.length === 1 ? 'file' : 'files'}: ${held.join(', ')}`), ...stored),
     line('load_files', stats.files === 0 ? quiet('none') : text(`${stats.files} read in at the install`)),
+    ...(replyNext === undefined ? [] : [line('reply_next', text(JSON.stringify(replyNext)))]),
     line('wrote', text(`${num(callKey(input).length)} chars of arguments${measure?.output === undefined ? '' : ` · its request wrote ${num(measure.output)} tokens`}`)),
     ...(stats.sizes === undefined ? [] : [line('frontier', text(`${stats.sizes.chars} chars · ${stats.sizes.items} ${stats.sizes.items === '1' ? 'item' : 'items'}`))]),
     ...(stats.done === undefined ? [] : [line('done split', text(`${stats.done.shown} newest in the wake · ${stats.done.earlier} earlier in ${stats.done.file}`))]),

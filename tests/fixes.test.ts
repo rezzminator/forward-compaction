@@ -167,12 +167,22 @@ describe('a background shell started after the last Stop snapshot', () => {
 });
 
 describe('S (brief 45k): a resumed sub-agent keeps its brief', () => {
-  it("records the resuming message as a delivered message, never as the agent's brief", async () => {
+  const RESUME = 'Continue with item 2';
+  const REMINDER = `The coordinator sent a message while you were working:\n${RESUME}\n\nAddress this before completing your current task.`; // Claude Code's reminder around a coordinator's message that starts the run
+  it.each([
+    ['its own text, after agent.spawn', RESUME, ['agent.spawn', 'turn.start']],
+    ['its own text, before agent.spawn', RESUME, ['turn.start', 'agent.spawn']],
+    ["Claude Code's reminder around it, after agent.spawn", REMINDER, ['agent.spawn', 'turn.start']],
+    ["Claude Code's reminder around it, before agent.spawn", REMINDER, ['turn.start', 'agent.spawn']],
+  ] as const)("records the resuming message once, as a delivered message, never as the agent's brief: the resumed run begins with %s", async (_name, began, order) => {
     const f = await begin();
     await spawn(f);
     await step(f, 64_000, A1);
-    await f.dispatch('agent.spawn', { tool_use_id: 'tu-resume', prompt: 'Continue with item 2', description: 'one', subagentType: 'general-purpose', provider: { kind: 'local' }, resume: { agentId: A1 } }, async () => ({ model: 'sonnet', agentId: A1 }));
-    await f.dispatch('turn.start', { text: 'Continue with item 2', turnId: 't2', agentId: A1 }, async () => ({})); // the resumed run begins with the same message
+    const events = {
+      'agent.spawn': () => f.dispatch('agent.spawn', { tool_use_id: 'tu-resume', prompt: RESUME, description: 'one', subagentType: 'general-purpose', provider: { kind: 'local' }, resume: { agentId: A1 } }, async () => ({ model: 'sonnet', agentId: A1 })),
+      'turn.start': () => f.dispatch('turn.start', { text: began, turnId: 't2', agentId: A1 }, async () => ({})),
+    };
+    for (const event of order) await events[event]();
     await f.dispatch('tool.call', { tool: FORWARD, tool_use_id: 'tu-h', agentId: A1, ...SECTIONS }, async () => ({ result: 'not ours' }));
     const messages = [
       { role: 'user', text: 'Brief for agent one', toolUses: [], handle: 'h0' },

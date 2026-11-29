@@ -60,8 +60,8 @@ export type NudgeInput = {
 const args = (held: boolean, storage?: string): string =>
   `${held ? 'with only what changed since your last frontier, by item number: remove what is finished, lifted or wrong, edit what changed, add what is new' : 'with objective, next and what the rest of the work needs added to orders, decisions, done, remaining and findings'}; what only a later step reads goes in storage (${storage === undefined ? 'its value in storage.add' : `write it as a .md file in ${storage}/, then storage.add its name and description`}); load_files only what the next step reads, a long file by its line range`;
 
-/** The first notices leave the timing to the party, so they close on its exception: main's on the end of the whole work, a sub-agent's, whose context ends with its report, on when it may skip. Later notices carry none. */
-const FINISH_RULE = 'If the whole work finishes first, call it before the final report, with the finished steps removed from remaining, next "write the final report", and all the report needs added to done and findings: the compaction can land before your next request, and the report is then written from the frontier.';
+/** The first notices leave the timing to the party, so they close on its exception: main's on the end of the whole work, a sub-agent's on when it may skip, its call before a final report being its brief's to ask. Later notices carry none. */
+const FINISH_RULE = 'If the whole work finishes first, call it before the final report, with reply_next true, the finished steps removed from remaining, what the next turn needs added to done and findings, and next naming what follows the report: the report is then written on everything you have read, and the frontier installs when the turn ends.';
 const SKIP_RULES = ['Skip it if all your work ends within a few calls.', 'Skip it only if your work ends within a few calls.', 'Skip it only if the step in hand is your last.'];
 
 /** A notice's words by its count, each firmer than the one before. The first three time the call between two steps: a compaction drops what the party has read, so a step cut in two is read twice. From the seventh on only the count of unanswered notices changes. */
@@ -96,10 +96,10 @@ export const holds = (held: Held | undefined): boolean => held !== undefined && 
 
 /**
  * What main reads once, with a tool result, when its context passes the finish start before any nudge: nothing to do
- * now, and a frontier at the end of the whole work, before the final report, so the user's reply meets a small context.
+ * now, and a frontier at the end of the whole work, set to install after the final report, so the user's reply meets a small context.
  */
 export function finishText({ tokens, tool = DEFAULT_TOOL }: Pick<NudgeInput, 'tokens' | 'tool'>): string {
-  return `forward-compaction: context ${k(tokens)}. Nothing to do yet. When the whole work is finished, call ${tool} before the final report, so the user's reply meets a small context: the finished steps removed from remaining, next "write the final report", and all the report needs added to done and findings, as the compaction can land before your next request and the report is then written from the frontier. No such tool? Carry on.`;
+  return `forward-compaction: context ${k(tokens)}. Nothing to do yet. When the whole work is finished, call ${tool} before the final report, with reply_next true, so the user's reply meets a small context: the finished steps removed from remaining, what the next turn needs added to done and findings, and next naming what follows the report. The report is then written on everything you have read, and the frontier installs when the turn ends. No such tool? Carry on.`;
 }
 
 /**

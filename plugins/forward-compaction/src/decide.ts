@@ -32,8 +32,10 @@ export type DecideInput = {
   party: PartyKind;
   /** A frontier is stored for the party, whether or not its `forward_compaction` call is still in `e.messages`. */
   stored?: boolean;
-  /** The stored call waits (frontier.ts `callWaits`) and no ask has been held for it yet (`Parties.waited`): this automatic ask is held, so the party's next request can send the rest. */
+  /** The stored call waits (`callWaits`) and no ask has been held for it yet (`Parties.waited`): this automatic ask is held, so the party's next request can send the rest. */
   waits?: boolean;
+  /** The party's stored call set reply_next (frontier.ts `ParsedCall.replyNext`) and no ask has been held for it yet (`Parties.waited`), nor has a sub-agent's run ended since (`Parties.replied`): this automatic ask is held, so the message that ends its turn is written on its whole context. */
+  replyNext?: boolean;
   /** The party's last reading; undefined when it has none (none yet, or none since an install): no ceiling is reached then. */
   tokens?: number;
   /** The context at which a party with no frontier gets a mechanical wake. Left out, it is never reached. */
@@ -58,7 +60,7 @@ export type DecideInput = {
 export type Action =
   | { action: 'next'; decision: 'native' | 'pass' | 'foreign'; why: 'manual' | 'plugin' | 'foreign' | 'ceiling' | 'reactive'; dropStored?: true }
   | { action: 'fork'; decision: 'fork'; why: 'manual' }
-  | { action: 'skip'; decision: 'skip'; why: 'precompute' | 'waiting' | 'no-reading' | 'ignored-model' | 'unfinished'; reason: string }
+  | { action: 'skip'; decision: 'skip'; why: 'precompute' | 'waiting' | 'no-reading' | 'ignored-model' | 'unfinished' | 'reply-next'; reason: string }
   | { action: 'install'; decision: 'install'; why: 'stored' }
   | { action: 'mechanical'; decision: 'mechanical'; why: 'ceiling' | 'reactive' };
 
@@ -71,11 +73,13 @@ export type Action =
  * gets a mechanical wake, or Claude Code's own summary when the ceiling is native. A foreign party (the engine's own
  * fork) is never ours: its automatic ask passes. A party whose model is on the ignore list with nothing stored has its ask
  * held as `ignored-model` until the ceiling; its stored frontier installs like any other's. An automatic ask from any other party with no reading and nothing stored is
- * held as `no-reading`: the next reading decides. A stored call that waits (frontier.ts `callWaits`) has one automatic
- * ask held as `unfinished`, so the party's next request can send the rest; an ask that reports the request too long
- * installs it at once.
+ * held as `no-reading`: the next reading decides. A stored call that waits (`callWaits`) has one automatic
+ * ask held as `unfinished`, so the party's next request can send the rest; a stored call that set reply_next has one held
+ * as `reply-next`, so the message that ends the party's turn is written on its whole context: main's turn-end door installs it,
+ * a sub-agent's next ask (the first of a run a later message resumes), or the next ask when that request made a tool call
+ * instead; an ask that reports the request too long installs either at once.
  */
-export function decide({ trigger, party, stored = false, waits = false, tokens, ceiling = Number.POSITIVE_INFINITY, reactive = false, ceilingNative = false, label = 'main', ignored = false, windowUnknown = false, mainFork = false, idle = false }: DecideInput): Action {
+export function decide({ trigger, party, stored = false, waits = false, replyNext = false, tokens, ceiling = Number.POSITIVE_INFINITY, reactive = false, ceilingNative = false, label = 'main', ignored = false, windowUnknown = false, mainFork = false, idle = false }: DecideInput): Action {
   if (trigger === 'manual' && mainFork && idle && party === 'main' && !ignored) return { action: 'fork', decision: 'fork', why: 'manual' };
   if (trigger === 'manual') return { action: 'next', decision: 'native', why: 'manual', dropStored: true };
   if (trigger === 'precompute') return { action: 'skip', decision: 'skip', why: 'precompute', reason: 'forward-compaction: precompute is never used' };
@@ -85,6 +89,7 @@ export function decide({ trigger, party, stored = false, waits = false, tokens, 
   }
   if (party === 'foreign') return { action: 'next', decision: 'foreign', why: 'foreign' };
   if (stored && waits && !reactive) return { action: 'skip', decision: 'skip', why: 'unfinished', reason: `forward-compaction: holding Claude Code's compaction for ${label} for one request: its forward_compaction call arrived broken or without its objective or next, and its next request can send the rest` };
+  if (stored && replyNext && !reactive) return { action: 'skip', decision: 'skip', why: 'reply-next', reason: `forward-compaction: holding Claude Code's compaction for ${label} for one request: its forward_compaction call set reply_next, so its ${party === 'main' ? 'reply to the user' : 'report to its parent'} is written on its whole context and its frontier installs ${party === 'main' ? 'when the turn ends' : 'before its next run, if a later message resumes it'}` };
   if (stored) return { action: 'install', decision: 'install', why: 'stored' };
   const atCeiling = !windowUnknown && tokens !== undefined && tokens >= ceiling;
   if (atCeiling || reactive) {
@@ -96,6 +101,20 @@ export function decide({ trigger, party, stored = false, waits = false, tokens, 
   if (tokens === undefined) return { action: 'skip', decision: 'skip', why: 'no-reading', reason: `forward-compaction: holding Claude Code's compaction for ${label}: it has no reading yet, and its next reading decides` };
   return { action: 'skip', decision: 'skip', why: 'waiting', reason: `forward-compaction: holding Claude Code's compaction for ${label} until its frontier is stored or the ceiling is reached` };
 }
+
+/**
+ * Whether a stored call's install waits one request (decide.ts `decide`): a call a broken field may have ended early
+ * (frontier.ts `ParsedCall.endedBroken`: the model's markup closed the call at that field, its last argument, and what it meant to
+ * send after it never arrived; for a whole input that arrived unparsed, its text reads as cut) or one that left the
+ * frontier without its objective or next (frontier.ts `Applied.missing`).
+ * Installed at once, the party wakes on a part of its frontier with everything it read gone; its next request can still
+ * send the rest. A broken field with an argument after it ended nothing, and its call never waits: the request a wait
+ * holds the install for can be main's reply to the user, which the turn-end install then keeps behind the frontier.
+ */
+export const callWaits = (missing: readonly string[], endedBroken: boolean): boolean => missing.length > 0 || endedBroken;
+
+/** Whether a call that set reply_next holds an ask (`decide`): main's always, its turn end installing; a sub-agent's only at or past its ask point, as below it no ask comes before its report and a later one is no longer the report's. */
+export const replyNextHolds = (main: boolean, tokens: number | undefined, askPoint: number | undefined): boolean => main || (tokens !== undefined && askPoint !== undefined && tokens >= askPoint);
 
 export type TurnEndInput = {
   main: boolean;

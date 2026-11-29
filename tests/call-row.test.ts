@@ -27,6 +27,8 @@ const STORED = [
 ].join('\n');
 /** A call below its notice point that changed nothing but `next`, which it sent as it was held. */
 const UPDATED = ['next unchanged', 'Frontier: 40 characters in 1 items (done 1)', 'Storage: none', 'Frontier updated. Nothing compacts: your context is still too small for a compaction to pay, and stays as it is. Carry on; a forward-compaction notice asks for the call once it has grown enough.', END].join('\n');
+/** A main chat's call that sets reply_next: it installs at the turn end, after the reply. */
+const REPLIED = ['next unchanged', 'Frontier: 40 characters in 1 items (done 1)', 'Storage: none', `Frontier stored. It installs when the turn ends: your next message, your reply to the user, is written on everything you have read. A tool call before that reply lets it install before a later request instead, and what you have read is gone then. ${BEHIND}.`, END].join('\n');
 /** A sub-agent's first call, with no objective, before Claude Code asked, as a build before the result's storage line wrote it. */
 const WAITING = ['next set', 'Frontier: 4 characters in 0 items', `Frontier stored, without objective: send it before it installs, or the wake names it missing. Claude Code has not asked to compact you yet: it installs at Claude Code's next ask, from about 67k context. ${BEHIND}. Carry on with your work.`, END].join('\n');
 /** A call whose done list overflows: its result names the split in a line of its own. */
@@ -67,6 +69,12 @@ describe('callRow: what a forward_compaction call draws in place of its argument
       line('orders', EMPTY), line('decisions', EMPTY), line('done', T('1')), line('remaining', EMPTY), line('blocked', EMPTY), line('findings', EMPTY),
       line('objective', SAME), line('next', SAME), line('storage', NONE), line('load_files', NONE),
       line('wrote', T('12 chars of arguments')),
+      line('frontier', T('40 chars · 1 item')),
+    ])],
+    ['a call that sets reply_next draws it and that it compacts when the turn ends', call({ input: { next: 'x', reply_next: true }, output: REPLIED }), undefined, drawn([...DONE, T('  frontier stored', { color: 'success' }), T(' · compacts when the turn ends', DIM)], [
+      line('orders', EMPTY), line('decisions', EMPTY), line('done', T('1')), line('remaining', EMPTY), line('blocked', EMPTY), line('findings', EMPTY),
+      line('objective', SAME), line('next', SAME), line('storage', NONE), line('load_files', NONE), line('reply_next', T('true')),
+      line('wrote', T('30 chars of arguments')),
       line('frontier', T('40 chars · 1 item')),
     ])],
     ["a sub-agent's call names Claude Code's ask and what the frontier lacks, and a result with no storage line says the storage is not reported", call({ tool: 'mcp__forward-compaction-dev__forward_compaction', output: WAITING }), { output: 300 }, drawn([...DONE, T('  frontier stored', { color: 'success' }), T(" · compacts at Claude Code's next ask", DIM), T(' · without objective', { color: 'warning' })], [
