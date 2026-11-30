@@ -1,9 +1,10 @@
 // A forward_compaction call as the transcript draws it. Outside the expanded view the call's row draws what the call did
 // in place of its raw arguments and result: every list with what it holds and its changes by item number, both texts,
-// the storage, the load files, reply_next when sent, what it wrote, the frontier's size, the done items its wake shows and names elsewhere, and whether it compacts, changed by the call or not.
+// the storage, the load files, reply_next when sent, the skills its wake drops and carries, what it wrote, the frontier's size, the done items its wake shows and names elsewhere, and whether it compacts, changed by the call or not.
 // The expanded view (ctrl+o, --verbose, an export) and the stored result, the one the model reads,
 // keep every character. Pure: the row's props arrive as plain data and the tree leaves as plain data.
 
+import type { SkillNames } from './carry';
 import { FORWARD_TOOL } from './frontier';
 import { LISTS, num, TEXTS, type ListName, type TextName } from './lists';
 import { k } from './nudge';
@@ -12,8 +13,8 @@ import type { RowNode } from './wake-row';
 /** The props of a tool call's transcript row that decide its drawing (`ui.render`'s ToolUse; a ToolResult row has no `input`). */
 export type CallProps = { tool: string; input?: unknown; output?: unknown; isRunning?: boolean; isErrored: boolean; isInterrupted?: boolean; isExpanded?: boolean };
 
-/** What Claude Code measured of the request that made a call (`turn.step` usage): the tokens it wrote, and the context with them. */
-export type CallMeasure = { output?: number; context?: number };
+/** What Claude Code measured of the request that made a call (`turn.step` usage): the tokens it wrote, and the context with them; and the skills the party's wake drops and carries as of the call (carry.ts `skillsNamed`). */
+export type CallMeasure = { output?: number; context?: number; skills?: SkillNames };
 
 /** One list's changes by item number, as the result's lines name them. */
 export type ListChange = { added: number[]; edited: number[]; removed: number[] };
@@ -71,7 +72,7 @@ const holds = (count: number | undefined, changes: (RowNode | undefined)[]): Row
 
 /**
  * The lines under a call's row, every one on every call: each list with what it holds and its changes, each text
- * (set, replaced, unchanged or missing), the storage's listed files and its changes, the load files, reply_next as sent when the call sent it, then what the
+ * (set, replaced, unchanged or missing), the storage's listed files and its changes, the load files, reply_next as sent when the call sent it, the skills its wake drops and carries, then what the
  * call wrote, the frontier's size, the done split when an item is earlier, and the context. A result with no storage line (a build before it) reads `not reported`.
  */
 function statLines(stats: CallStats, input: unknown, measure: CallMeasure | undefined): RowNode[] {
@@ -83,11 +84,20 @@ function statLines(stats: CallStats, input: unknown, measure: CallMeasure | unde
     line('storage', held === undefined ? (stored.some((c) => c !== undefined) ? undefined : quiet('not reported')) : held.length === 0 ? quiet('none') : text(`${held.length} ${held.length === 1 ? 'file' : 'files'}: ${held.join(', ')}`), ...stored),
     line('load_files', stats.files === 0 ? quiet('none') : text(`${stats.files} read in at the install`)),
     ...(replyNext === undefined ? [] : [line('reply_next', text(JSON.stringify(replyNext)))]),
+    skillsLine(measure?.skills),
     line('wrote', text(`${num(callKey(input).length)} chars of arguments${measure?.output === undefined ? '' : ` · its request wrote ${num(measure.output)} tokens`}`)),
     ...(stats.sizes === undefined ? [] : [line('frontier', text(`${stats.sizes.chars} chars · ${stats.sizes.items} ${stats.sizes.items === '1' ? 'item' : 'items'}`))]),
     ...(stats.done === undefined ? [] : [line('done split', text(`${stats.done.shown} newest in the wake · ${stats.done.earlier} earlier in ${stats.done.file}`))]),
     ...(measure?.context === undefined ? [] : [line('context', text(`${k(measure.context)} at the call`))]),
   ];
+}
+
+/** The skills the party's coming wake drops (red) and carries whole, by name, those the call's keep_skills carries marked `(keep_skills)`, as of the call; `none loaded` (dim) when it loaded none, and said not known for a call this process never answered (a plugin reload, a resumed chat). */
+function skillsLine(skills: SkillNames | undefined): RowNode {
+  if (skills === undefined) return line('skills', quiet('not known: the call came before a plugin reload or a resume'));
+  if (skills.drops.length === 0 && skills.carries.length === 0) return line('skills', quiet('none loaded'));
+  const drops = skills.drops.length === 0 ? undefined : text(`drops ${skills.drops.length}: ${skills.drops.join(', ')}`, { color: 'error' }), carries = skills.carries.length === 0 ? undefined : text(`carries ${skills.carries.length}: ${skills.carries.map((n) => (skills.kept?.includes(n) ? `${n} (keep_skills)` : n)).join(', ')}`);
+  return line('skills', drops, drops !== undefined && carries !== undefined ? quiet('·') : undefined, carries);
 }
 
 const ours = (row: CallProps): boolean => row.isExpanded !== true && !row.isErrored && row.isInterrupted !== true && row.tool.endsWith(`__${FORWARD_TOOL}`);

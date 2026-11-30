@@ -45,12 +45,13 @@ const drawn = (head: RowNode[], lines?: RowNode[]): RowNode => ({
 const DONE = [T('● ', { color: 'success' }), T('forward_compaction', { bold: true })];
 const NOTHING: RowNode = { type: 'Box', props: { display: 'none' } };
 const EMPTY = T('0', DIM), SAME = T('unchanged', DIM), NONE = T('none', DIM);
+const UNKNOWN_SKILLS = line('skills', T('not known: the call came before a plugin reload or a resume', DIM));
 
 const call = (over: Partial<CallProps> = {}): CallProps => ({ tool: FORWARD, input: { next: 'x' }, isRunning: false, isErrored: false, ...over });
 
 describe('callRow: what a forward_compaction call draws in place of its arguments and result', () => {
   it.each<[string, CallProps, CallMeasure | undefined, RowNode | undefined]>([
-    ['a stored call draws every list with what it holds and each change by item number, both texts, the storage, the load files, what it wrote, the frontier and the context', call({ output: STORED }), { output: 2080, context: 218_300 }, drawn([...DONE, T('  frontier stored', { color: 'success' }), T(' · compacts at the end of this turn', DIM)], [
+    ['a stored call draws every list with what it holds and each change by item number, both texts, the storage, the load files, the skills its wake drops and carries, what it wrote, the frontier and the context', call({ output: STORED }), { output: 2080, context: 218_300, skills: { drops: ['ultimate', 'dataviz'], carries: ['god-speed'] } }, drawn([...DONE, T('  frontier stored', { color: 'success' }), T(' · compacts at the end of this turn', DIM)], [
       line('orders', T('18')),
       line('decisions', T('2  '), T('+2 [2] [3]', { color: 'success' })),
       line('done', T('1  '), T('~1 [1]', { color: 'warning' })),
@@ -61,38 +62,39 @@ describe('callRow: what a forward_compaction call draws in place of its argument
       line('next', T('replaced', { color: 'warning' })),
       line('storage', T('2 files: map.md, notes.md'), T('+map.md', { color: 'success' }), T('~notes.md', { color: 'warning' }), T('-old.md', { color: 'error' })),
       line('load_files', T('2 read in at the install')),
+      line('skills', T('drops 2: ultimate, dataviz', { color: 'error' }), T('·', DIM), T('carries 1: god-speed')),
       line('wrote', T('12 chars of arguments · its request wrote 2,080 tokens')),
       line('frontier', T('9,321 chars · 28 items')),
       line('context', T('218k at the call')),
     ])],
     ['a call below its notice point says nothing compacts, and one that changed nothing still draws every part, the empty ones too', call({ output: UPDATED }), undefined, drawn([...DONE, T('  frontier updated', { color: 'warning' }), T(' · nothing compacts, the context is still small', DIM)], [
       line('orders', EMPTY), line('decisions', EMPTY), line('done', T('1')), line('remaining', EMPTY), line('blocked', EMPTY), line('findings', EMPTY),
-      line('objective', SAME), line('next', SAME), line('storage', NONE), line('load_files', NONE),
+      line('objective', SAME), line('next', SAME), line('storage', NONE), line('load_files', NONE), UNKNOWN_SKILLS,
       line('wrote', T('12 chars of arguments')),
       line('frontier', T('40 chars · 1 item')),
     ])],
     ['a call that sets reply_next draws it and that it compacts when the turn ends', call({ input: { next: 'x', reply_next: true }, output: REPLIED }), undefined, drawn([...DONE, T('  frontier stored', { color: 'success' }), T(' · compacts when the turn ends', DIM)], [
       line('orders', EMPTY), line('decisions', EMPTY), line('done', T('1')), line('remaining', EMPTY), line('blocked', EMPTY), line('findings', EMPTY),
-      line('objective', SAME), line('next', SAME), line('storage', NONE), line('load_files', NONE), line('reply_next', T('true')),
+      line('objective', SAME), line('next', SAME), line('storage', NONE), line('load_files', NONE), line('reply_next', T('true')), UNKNOWN_SKILLS,
       line('wrote', T('30 chars of arguments')),
       line('frontier', T('40 chars · 1 item')),
     ])],
-    ["a sub-agent's call names Claude Code's ask and what the frontier lacks, and a result with no storage line says the storage is not reported", call({ tool: 'mcp__forward-compaction-dev__forward_compaction', output: WAITING }), { output: 300 }, drawn([...DONE, T('  frontier stored', { color: 'success' }), T(" · compacts at Claude Code's next ask", DIM), T(' · without objective', { color: 'warning' })], [
+    ["a sub-agent's call names Claude Code's ask and what the frontier lacks, and a result with no storage line says the storage is not reported", call({ tool: 'mcp__forward-compaction-dev__forward_compaction', output: WAITING }), { output: 300, skills: { drops: [], carries: [] } }, drawn([...DONE, T('  frontier stored', { color: 'success' }), T(" · compacts at Claude Code's next ask", DIM), T(' · without objective', { color: 'warning' })], [
       line('orders', EMPTY), line('decisions', EMPTY), line('done', EMPTY), line('remaining', EMPTY), line('blocked', EMPTY), line('findings', EMPTY),
-      line('objective', T('missing', { color: 'error' })), line('next', T('set', { color: 'success' })), line('storage', T('not reported', DIM)), line('load_files', NONE),
+      line('objective', T('missing', { color: 'error' })), line('next', T('set', { color: 'success' })), line('storage', T('not reported', DIM)), line('load_files', NONE), line('skills', T('none loaded', DIM)),
       line('wrote', T('12 chars of arguments · its request wrote 300 tokens')),
       line('frontier', T('4 chars · 0 items')),
     ])],
     ['a call whose done list overflows draws the split, how many done items stay in the wake and how many are in the file, in a row of its own', call({ output: SPLIT }), undefined, drawn([...DONE, T('  frontier updated', { color: 'warning' }), T(' · nothing compacts, the context is still small', DIM)], [
       line('orders', EMPTY), line('decisions', EMPTY), line('done', T('57')), line('remaining', EMPTY), line('blocked', EMPTY), line('findings', EMPTY),
-      line('objective', SAME), line('next', SAME), line('storage', NONE), line('load_files', NONE),
+      line('objective', SAME), line('next', SAME), line('storage', NONE), line('load_files', NONE), UNKNOWN_SKILLS,
       line('wrote', T('12 chars of arguments')),
       line('frontier', T('63,704 chars · 57 items')),
       line('done split', T('11 newest in the wake · 46 earlier in done-earlier.md')),
     ])],
-    ['a done split with one item left in the wake is read from its singular line', call({ output: SPLIT.replace('11 newest items stay', '1 newest item stays') }), undefined, drawn([...DONE, T('  frontier updated', { color: 'warning' }), T(' · nothing compacts, the context is still small', DIM)], [
+    ["a done split with one item left in the wake is read from its singular line, and a wake that drops no skill names only those it carries, the one the call's keep_skills carries marked apart", call({ output: SPLIT.replace('11 newest items stay', '1 newest item stays') }), { skills: { drops: [], carries: ['god-speed', 'ultimate'], kept: ['ultimate'] } }, drawn([...DONE, T('  frontier updated', { color: 'warning' }), T(' · nothing compacts, the context is still small', DIM)], [
       line('orders', EMPTY), line('decisions', EMPTY), line('done', T('57')), line('remaining', EMPTY), line('blocked', EMPTY), line('findings', EMPTY),
-      line('objective', SAME), line('next', SAME), line('storage', NONE), line('load_files', NONE),
+      line('objective', SAME), line('next', SAME), line('storage', NONE), line('load_files', NONE), line('skills', T('carries 2: god-speed, ultimate (keep_skills)')),
       line('wrote', T('12 chars of arguments')),
       line('frontier', T('63,704 chars · 57 items')),
       line('done split', T('1 newest in the wake · 46 earlier in done-earlier.md')),
@@ -125,15 +127,19 @@ describe('the adapter draws a forward_compaction call as what it did', () => {
   const ENGINE = { type: 'engine', ref: 0 };
   const draw = (component: string, props: Record<string, unknown>): Promise<unknown> => f!.dispatch('ui.render', { surface: 'terminal', component, requestId: 'tu-1', props }, async () => ENGINE);
 
-  it('draws the real result of a call, then the tokens its request wrote once Claude Code measured them, and leaves every other row to the engine', async () => {
+  it('draws the real result of a call with the skills its wake drops as of the call, then the tokens its request wrote once Claude Code measured them, says the skills are not known for a call this process never answered, and leaves every other row to the engine', async () => {
     f = fakeEngine({ window: 1_000_000 });
     await f.dispatch('session.start', { reason: 'startup' }, async () => ({}));
+    await f.dispatch('tool.call', { tool: 'Skill', tool_use_id: 'tu-s', skill: 'dataviz' }, async () => {
+      await f!.dispatch('skill.prompt', { skill: 'dataviz', text: 'DATAVIZ BODY', frontmatter: {} }, async () => ({ text: 'DATAVIZ BODY' }));
+      return { result: 'loaded' };
+    });
     const input = { objective: 'ship it', next: 'run the gate', done: { add: ['parser merged'] } };
     const answered = await f.dispatch('tool.call', { tool: FORWARD, tool_use_id: 'tu-1', ...input }, async () => ({ result: 'not ours' })) as { result: string };
     const props = { tool_use_id: 'tu-1', tool: FORWARD, input, output: answered.result, isRunning: false, isErrored: false, isInterrupted: false };
     const head = [...DONE, T('  frontier stored', { color: 'success' }), T(' · compacts at the end of this turn', DIM)];
     const changes = [line('orders', EMPTY), line('decisions', EMPTY), line('done', T('1  '), T('+1 [1]', { color: 'success' })), line('remaining', EMPTY), line('blocked', EMPTY), line('findings', EMPTY),
-      line('objective', T('set', { color: 'success' })), line('next', T('set', { color: 'success' })), line('storage', NONE), line('load_files', NONE)];
+      line('objective', T('set', { color: 'success' })), line('next', T('set', { color: 'success' })), line('storage', NONE), line('load_files', NONE), line('skills', T('drops 1: dataviz', { color: 'error' }))];
     expect(callKey(input)).toBe('{"objective":"ship it","next":"run the gate","done":{"add":["parser merged"]}}');
     expect(await draw('ToolUse', props)).toEqual(drawn(head, [...changes, line('wrote', T('78 chars of arguments')), line('frontier', T('32 chars · 1 item'))]));
     expect(f.invalidated).toEqual([]);
@@ -142,6 +148,8 @@ describe('the adapter draws a forward_compaction call as what it did', () => {
     expect(f.invalidated).toEqual(['ui.render']);
     expect(await draw('ToolUse', props)).toEqual(drawn(head, [...changes, line('wrote', T('78 chars of arguments · its request wrote 812 tokens')), line('frontier', T('32 chars · 1 item')), line('context', T('51k at the call'))]));
 
+    const later = { ...input, next: 'a call made before a reload' };
+    expect(await draw('ToolUse', { ...props, input: later })).toEqual(drawn(head, [...changes.slice(0, -1), UNKNOWN_SKILLS, line('wrote', T('93 chars of arguments')), line('frontier', T('32 chars · 1 item'))]));
     expect(await draw('ToolResult', props)).toEqual(NOTHING);
     expect(await draw('ToolUse', { ...props, isExpanded: true })).toBe(ENGINE);
     expect(await draw('ToolResult', { ...props, isExpanded: true })).toBe(ENGINE);

@@ -4,7 +4,7 @@
 import { andList, DEFAULT_TOOL, k as kilo } from './nudge';
 import { keptSaid, PROMPTS_KEPT } from './ledger';
 import { experimental, EXPERIMENTAL_OPENING } from './frontier';
-import { fitSkills, pinned, SKILLS_LISTED_NOTE, SKILLS_MAX_CHARS } from './carry';
+import { skillSplit, SKILLS_LISTED_NOTE, SKILLS_MAX_CHARS } from './carry';
 import { fitTail, keptStart, keptTexts, messageTokens, splitAtCall, tokensOf, type BuiltMessage, type Sibling, type WakeMessage } from './kept';
 import { ordersSection } from './orders';
 import { num, unchangedNote, type Item, type StorageEntry } from './lists';
@@ -120,6 +120,8 @@ type Shared<M> = {
   plan?: WakePlan;
   /** The skills and commands this wake carries whole besides the frontmatter-pinned ones: FORWARD_COMPACTION_KEEP_SKILLS (carry.ts `pinned`); every other one is listed. */
   pins?: readonly string[];
+  /** The skills and commands the keep_skills of the call whose frontier this wake installs named, loaded and unpinned (carry.ts `keepOutcome`), carried whole in this wake only; absent for a mechanical wake. */
+  keep?: readonly string[];
   /** The frontier as the plugin holds it, rendered (lists.ts `renderFrontier`): a frontier wake installs it, a mechanical wake shows it as it stands; '' or absent when nothing is held. */
   frontier?: string;
   /** The documents a sub-agent's brief names, already read by the adapter (brief-files.ts `readBriefFiles`); absent or empty, no section. */
@@ -263,17 +265,15 @@ function renderFacts<M>(input: Shared<M>, facts: WakeFacts, { siblings, files, r
   }
 
   const notCarried: string[] = [];
-  // a pinned skill carried whole within Claude Code's own post-compaction limits, outside B; every other one listed by
-  // name, source and description. The tail is fitted after them.
-  const whole = (s: WakeFacts['skills'][number]): boolean => pinned(s, input.pins ?? []);
+  // a pinned skill, or one the installing call's keep_skills named, carried whole within Claude Code's own post-compaction
+  // limits, outside B; every other one listed by name, source and description. The tail is fitted after them.
   const from = (s: WakeFacts['skills'][number]): string => `${s.source ?? 'unknown source'}${s.path === undefined ? '' : `, ${s.path}`}`;
-  const skills = fitSkills(facts.skills.filter(whole));
-  const carriedSkills = skills.carried.map((s) => `### ${s.skill} (${from(s)}, pinned)\n${s.text}`);
+  const skills = skillSplit(facts.skills, facts.unattributedSkills, input.pins ?? [], input.keep ?? []), listed = skills.listed;
+  const carriedSkills = skills.carried.map((s) => `### ${s.skill} (${from(s)}, ${skills.kept.includes(s.skill) ? 'named in your keep_skills' : 'pinned'})\n${s.text}`);
   if (carriedSkills.length > 0) sections.push(section(['## Skills in force, as loaded', ...carriedSkills].join('\n')));
-  const listed = facts.skills.filter((s) => !whole(s));
   for (const s of listed) notCarried.push(`- ${s.skill} (${from(s)})${s.description === undefined ? '' : `: ${s.description}`}`);
   for (const s of skills.skipped) notCarried.push(`- ${s.skill}: over the ${num(SKILLS_MAX_CHARS)}-character room for skills; call Skill ${s.skill}${s.path === undefined ? '' : ` or Read ${s.path}`} if it applies to you.`);
-  for (const s of facts.unattributedSkills) notCarried.push(`- ${s.skill}: loaded in this session by an unidentified party; call Skill ${s.skill} if it applies to you.`);
+  for (const s of skills.unattributed) notCarried.push(`- ${s.skill}: loaded in this session by an unidentified party; call Skill ${s.skill} if it applies to you.`);
   if (notCarried.length > 0) sections.push({ text: ['## Skills not carried', SKILLS_LISTED_NOTE, ...notCarried].join('\n'), content: listed.length > 0 });
 
   const work = facts.work;

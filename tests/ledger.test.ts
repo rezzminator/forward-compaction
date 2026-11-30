@@ -166,9 +166,13 @@ describe('enteredOf', () => {
     ['a meta prompt', [], row('prompt', 'a reminder', { message: { isMeta: true, content: [{ type: 'text', text: 'a reminder' }] } }), undefined, []],
     ["a sub-agent's row", [held('fix the parser')], row('prompt', 'fix the parser', { agentId: 'a1' }), undefined, [held('fix the parser')]],
     ['a row with no text and none held', [], { door: 'delivery', origin: composer, message: { content: [{ type: 'image', source: {} }] } }, undefined, []],
-  ])('%s', (_name, before, e, entry, after) => {
+    ['the copy of a prompt an install kept, appended again: no new message', [], row('prompt', 'fix the parser'), undefined, [], ['fix the parser'], 'fix the parser'],
+    ['the same words typed again while a kept copy is awaited: a new message', [held('fix the parser')], row('prompt', 'fix the parser'), user('fix the parser'), [], ['fix the parser']],
+    ['a prompt none held whose words no install kept: the row as it entered', [], row('prompt', 'fix the parser'), user('fix the parser'), [], ['another prompt']],
+    ["a delivery holding a kept prompt's words: a new message", [], row('delivery', reminder('fix the parser')), user(reminder('fix the parser')), [], ['fix the parser']],
+  ])('%s', (_name, before, e, entry, after, kept: string[] = [], copy?: string) => {
     // Every fact is at the time its row entered (9), never the Enter time: the ledger's order is its times' order.
-    expect(enteredOf(before, e, 9)).toEqual({ ...(entry !== undefined ? { entry } : {}), held: after });
+    expect(enteredOf(before, e, 9, kept)).toEqual({ ...(entry !== undefined ? { entry } : {}), held: after, ...(copy !== undefined ? { copy } : {}) });
   });
 
   it('holds the newest SUBMITTED_HELD submissions, letting the oldest go past them', () => {

@@ -149,17 +149,16 @@ describe('decide: automatic ask (C6-C10, R26-R28)', () => {
 });
 
 describe('turnEndDoor (P1)', () => {
-  const door = { main: true, reason: 'answer', stored: true, installedThisTurn: false } as const;
+  const door = { main: true, reason: 'answer', stored: true } as const;
 
-  it('compacts main at the end of an answered turn with a frontier stored and no install yet this turn', () => {
+  it('compacts main at the end of an answered turn with a frontier stored', () => {
     expect(turnEndDoor(door)).toEqual({ compact: true });
   });
 
-  it('keeps the frontier, with the reason, for a sub-agent, a turn that did not answer, nothing stored, or an install already made', () => {
+  it('keeps the frontier, with the reason, for a sub-agent, a turn that did not answer, or nothing stored', () => {
     expect(turnEndDoor({ ...door, main: false })).toEqual({ compact: false, why: 'not-main' });
     for (const reason of ['aborted', 'refusal', 'error'] as const) expect(turnEndDoor({ ...door, reason })).toEqual({ compact: false, why: 'not-answered' });
     expect(turnEndDoor({ ...door, stored: false })).toEqual({ compact: false, why: 'nothing-stored' });
-    expect(turnEndDoor({ ...door, installedThisTurn: true })).toEqual({ compact: false, why: 'installed-this-turn' });
   });
 });
 

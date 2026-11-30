@@ -16,7 +16,7 @@ const frontier = (toolUseId: string, storedAtTokens = 41_200, compacts = true): 
 describe('Parties state', () => {
   it('creates a party on first touch with the defaults', () => {
     const parties = new Parties();
-    expect(parties.get('main')).toMatchObject({ key: 'main', label: 'main', nudgeLevel: 0, absorbNext: false, nudges: 0, finishTold: false, installs: 0, installedThisTurn: false });
+    expect(parties.get('main')).toMatchObject({ key: 'main', label: 'main', nudgeLevel: 0, absorbNext: false, nudges: 0, finishTold: false, installs: 0 });
     expect(parties.get('main').stored).toBeUndefined();
     expect(parties.get('main').reading).toBeUndefined();
     expect(parties.get('agent:a1').label).toBe('agent:a1');
@@ -328,27 +328,20 @@ describe('installed', () => {
     expect([parties.get('main').held?.rounds, [...files.dirty], parties.get('agent:a1').held?.rounds]).toEqual([2, ['rounds'], undefined]);
   });
 
-  it('clears the frontier, the nudges and the reading, counts the install, sets the turn mark and holds the landing', () => {
+  it('clears the frontier, the nudges and the reading, counts the install and holds the landing', () => {
     const parties = new Parties();
     parties.read('main', 70_000);
     parties.nudgeDue('main', 3);
     parties.asked('main', 'skip');
     parties.store('main', frontier('t1'));
     expect(parties.installed('main', LANDING)).toBeUndefined();
-    expect(parties.get('main')).toMatchObject({ nudgeLevel: 0, nudges: 0, absorbNext: true, installs: 1, installedThisTurn: true, lastDecision: 'install', landing: LANDING });
+    expect(parties.get('main')).toMatchObject({ nudgeLevel: 0, nudges: 0, absorbNext: true, installs: 1, lastDecision: 'install', landing: LANDING });
     expect(parties.get('main').reading).toBeUndefined(); // no estimate stands in for a reading
     expect(parties.get('main').stored).toBeUndefined();
     expect(parties.reactive('main')).toBe(false);
     parties.read('main', 25_000, 0);
     expect(parties.nudgeDue('main', 1)).toBe(true);
     expect(parties.get('main').nudges).toBe(1); // counted from the install
-  });
-
-  it('turnEnded clears the turn mark and nothing else', () => {
-    const parties = new Parties();
-    parties.installed('main', LANDING);
-    parties.turnEnded('main');
-    expect(parties.get('main')).toMatchObject({ installedThisTurn: false, installs: 1, landing: LANDING });
   });
 
   it('hands the landing to the first reading after the install, once, and an unread one to its end or to the next install', () => {

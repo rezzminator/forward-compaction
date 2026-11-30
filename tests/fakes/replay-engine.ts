@@ -94,7 +94,7 @@ export function loadFixture(path: string): Row[] {
 export function invocations(rows: readonly Row[]): Invocation[] {
   const byId = new Map<number, Invocation>();
   for (const row of [...rows].sort((a, b) => a.seq - b.seq)) {
-    if (row.phase === 'version') continue;
+    if (row.phase === 'version' || row.phase === 'draw') continue; // a draw row is what the engine drew, never a hook to replay
     if (row.phase === 'start') {
       byId.set(row.id, { id: row.id, hook: row.hook!, seq: row.seq, endSeq: Infinity, input: row.input, calls: [] });
       continue;

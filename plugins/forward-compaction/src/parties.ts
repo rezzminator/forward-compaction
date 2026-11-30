@@ -26,6 +26,8 @@ export type StoredFrontier = {
   waits?: boolean;
   /** The call set reply_next (frontier.ts `ParsedCall.replyNext`): one automatic ask is held for the message that ends the party's turn (decide.ts `decide`); `waited`, or a sub-agent's run ending (`replied`), ends the hold. */
   replyNext?: boolean;
+  /** The loaded, unpinned skills and commands the call's keep_skills named (carry.ts `keepOutcome`): the wake that installs this frontier carries them whole; absent when it named none, and a later call's store replaces it. */
+  keepSkills?: string[];
 };
 
 /** What the party's last `session.compact` ask ended in (the decision row's `decision`). */
@@ -85,8 +87,6 @@ export type PartyState = {
   /** The party's completed requests. */
   requests: number;
   installs: number;
-  /** An install happened in the party's current turn: the turn-end door (P1) does not fire again. */
-  installedThisTurn: boolean;
   /** The judgement last returned by `judged`. */
   judged?: Judgement;
   /** The max context, source and unknown reason of the last window row returned for the party (`windowed`). */
@@ -111,7 +111,7 @@ export class Parties {
   get(key: string): PartyState {
     let state = this.states.get(key);
     if (!state) {
-      state = { key, label: key, answeredSinceSkip: true, nudgeLevel: 0, absorbNext: false, nudges: 0, finishTold: false, requests: 0, installs: 0, installedThisTurn: false };
+      state = { key, label: key, answeredSinceSkip: true, nudgeLevel: 0, absorbNext: false, nudges: 0, finishTold: false, requests: 0, installs: 0 };
       this.states.set(key, state);
     }
     return state;
@@ -368,7 +368,6 @@ export class Parties {
       reading: undefined,
       base: undefined,
       landing,
-      installedThisTurn: true,
     });
     const state = this.get(key), passed = state.held === undefined ? undefined : roundPassed(state.held);
     state.installs += 1;
@@ -383,11 +382,6 @@ export class Parties {
     else held.modelSwitch = modelSwitch;
     state.held = held;
     state.files?.changed('modelSwitch');
-  }
-
-  /** The party's turn ended. */
-  turnEnded(key: string): void {
-    this.get(key).installedThisTurn = false;
   }
 
   /** The party starts over as if never seen: its agent finished, or the conversation was cleared. */
