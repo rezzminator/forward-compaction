@@ -202,7 +202,7 @@ describe('session.compact', () => {
     await store(f, undefined, 'tu-old');
     const r = await f.dispatch('session.compact', { trigger: 'auto', messages: transcript('tu-other') }, async () => ({ skip: 'native ran' }));
     expect(r.messages[1].text).toContain('=== frontier ===\n## Objective\nShip U5.');
-    expect(r.messages[1].text).toContain('Your forward_compaction call is not in the transcript, so which messages came after it is unknown');
+    expect(r.messages[1].text).toContain('Your forward_compaction call is not in the transcript, so which transcript entries came after it is unknown');
     expect((await rows(f)).filter((row) => row.event === 'said').map((row) => row.line)).toContain("main's forward_compaction call tu-old is not in its transcript: its frontier installed with the newest messages that fit instead of every message after the call.");
   });
 
@@ -616,7 +616,7 @@ describe('audit r4: readings only, measured landed lines, the milestone nudge, l
     await f.dispatch('turn.step', { turnId: 't1', index: 0, model: 'claude-sonnet-4-5', messageCount: 4, agentId: A1 }, async () => ({ turnId: 't1', index: 0, answer: '', toolUses: [], stopReason: 'tool_use', usage: { input_tokens: 2, cache_read_input_tokens: 30_000, cache_creation_input_tokens: 10_998 } }));
     await step(f, 42_000, A1);
     // One line, at the first reading after the install (41k), never the second.
-    expect(await frontierLanded(f)).toEqual([expect.stringMatching(new RegExp(`^general-purpose a1b2c3 frontier landed — 64k → 41k context, measured; ${FRONTIER.length} characters, \\d+ facts, 2 messages kept verbatim\\.$`))]);
+    expect(await frontierLanded(f)).toEqual([expect.stringMatching(new RegExp(`^general-purpose a1b2c3 frontier landed — 64k → 41k context, measured; ${FRONTIER.length} characters, \\d+ facts, 2 transcript entries kept verbatim\\.$`))]);
     const all = await rows(f);
     expect(all.filter((r) => r.event === 'compact' && r.decision === 'install')).toHaveLength(1);
     expect(all.filter((r) => r.event === 'landed')).toEqual([expect.objectContaining({ party: `agent:${A1}`, kind: 'frontier', before: 64_000, after: 41_000, read: 30_000, written: 10_998 })]);

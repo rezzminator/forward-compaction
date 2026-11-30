@@ -816,7 +816,7 @@ number.
 Each install writes one line, measured: it waits for the party's first
 reading after the install, and is an info row in the logs, never on screen.
 A frontier the model chose:
-`main frontier landed — 164k → 46k context, measured; 4,812 characters, 3 facts, 5 messages kept verbatim.`
+`main frontier landed — 164k → 46k context, measured; 4,812 characters, 3 facts, 5 transcript entries kept verbatim.`
 A mechanical wake:
 `Explore 3f2a9c had no frontier at 125k (ceiling 120k) — mechanical wake installed, 125k → 38k context, measured.`
 Before is the party's last reading before the install, after its first one
