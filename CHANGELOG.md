@@ -2,6 +2,19 @@
 
 Every release of forward-compaction, named sub-agent-compact before 1.0.0. Versions follow [semantic versioning](https://semver.org); each release is the `main` commit tagged `forward-compaction--v<version>` (`sub-agent-compact--v<version>` before 1.0.0), with a GitHub release carrying the section below.
 
+## [2.9.0] — 2026-12-01
+
+### Added
+
+- **A `forward_compaction` call can keep skills whole through its compaction.** Its new optional `keep_skills` argument is a plain array of the names of loaded skills or commands; the compaction that call feeds carries each one's text whole, and lists every other skill by name and description. The call's array is the whole keep list for that compaction: a call without it keeps none, and nothing carries over to a later call. The call's row in the transcript names the skills the coming compaction carries and the ones it drops.
+- **An anonymous install count.** At each session start the plugin sends, in the background and never awaited, at most one ping per UTC day to `https://install-ping.rezzminator.workers.dev/v1/ping`: a random id (a UUIDv4 kept in `${XDG_STATE_HOME:-$HOME/.local/state}/forward-compaction/install-id`, never derived from the machine or you), the product, the version, the OS and CPU architecture, and the event (`install` until a ping is stored, `daily` after). No prompt, path, setting or session data is sent; the counter keeps one row per day and id with the request's country code, never your IP address. The start that creates the id says once on screen that the count is on. Set `FORWARD_COMPACTION_INSTALL_PING_OFFLINE=1` or `DO_NOT_TRACK=1` (any value but `0` or `false`) to turn it off: nothing is sent and no file is created. Nothing is sent under CI (`CI` set, or `GITHUB_ACTIONS=true`). A failed ping is logged as an `install-ping-failed` warning and retried only at the next session start. README § Install count has the details.
+
+### Fixed
+
+- **A `reply_next` call made after an install earlier in the same turn installs at that turn's end.** The turn end used to skip its install once the turn had already installed a frontier, so such a call's frontier waited for a later compaction.
+- **A user prompt kept by a compaction of the main chat is recorded and drawn once.** At a frontier install and at a mechanical wake, the prompt the compaction keeps was recorded a second time and its re-appended copy drawn again below it.
+- **A wake counts transcript entries, not messages.** A wake and its folded line counted Claude Code's transcript entries but called them messages, and Claude Code writes a reply as one entry per block, so a wake that kept one reply and one command read "Your last 3 messages follow". The count is unchanged; it is now named "transcript entries" in every wake and in the folded line.
+
 ## [2.8.0] — 2026-11-28
 
 ### Added
