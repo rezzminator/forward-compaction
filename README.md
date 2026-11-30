@@ -7,7 +7,7 @@
 [![Claude Code plugin](https://img.shields.io/badge/Claude%20Code-plugin-D97757)](https://docs.claude.com/en/docs/claude-code/plugins)
 [![Version](https://img.shields.io/badge/version-2.8.0-blue)](./CHANGELOG.md)
 [![License: MIT](https://img.shields.io/badge/license-MIT-green)](./LICENSE)
-[![Tests](https://img.shields.io/badge/tests-1219%20passing-brightgreen)](#development)
+[![Tests](https://img.shields.io/badge/tests-1228%20passing-brightgreen)](#development)
 [![Built with Professor](https://img.shields.io/badge/built%20with-Professor-8A2BE2)](https://github.com/rezzminator/professor)
 
 </div>
@@ -93,6 +93,8 @@ claude plugin install forward-compaction@professor
 Inside a chat, the same two steps are `/plugin marketplace add rezzminator/forward-compaction` and `/plugin install forward-compaction@professor`.
 
 **3. Start a new Claude Code session**, so the variables and the plugin are both loaded.
+
+Optional: to send no anonymous install count, set `FORWARD_COMPACTION_INSTALL_PING_OFFLINE=1` (or `DO_NOT_TRACK=1`) in the environment Claude Code starts with: your shell profile, or the `env` block of `~/.claude/settings.json`. See [Install count](#install-count).
 
 To update later:
 
@@ -233,6 +235,23 @@ The plugin writes its logs to `~/.local/state/forward-compaction/logs/`, or to `
 - `issues.md`: notes a model appends when the plugin gave it trouble.
 
 Only errors reach the screen, besides the one line a model switch says when it begins, ends or refuses a name. Logs never hold handoff or transcript text, and the log files rotate on their own; [State on disk](./docs/spec.md#state-on-disk) has the sizes and retention.
+
+## Install count
+
+At each session start, forward-compaction sends at most one anonymous ping per UTC day, in the
+background, to `https://install-ping.rezzminator.workers.dev/v1/ping`, so the project can count real installs; the
+session start never waits for it. The ping carries exactly: a random id (a UUIDv4 generated once and kept in
+`${XDG_STATE_HOME:-$HOME/.local/state}/forward-compaction/install-id`, never derived from the machine or you), the product
+`forward-compaction`, the version from the plugin's manifest, the OS and CPU architecture (read with `uname -s -m`), an
+empty plugin list, and the event: `install` until a ping is stored, `daily` after that. The day of the last stored
+ping is kept beside the id in `install-ping-day`; both files are private (0600, in a 0700 directory). The counter
+stores one row per day and id, with the country Cloudflare places the request in (a two-letter code); it never stores your IP address, user name or request headers, and the ping carries
+no prompt, path, setting or session data. The start that creates the id says once on screen that the count is on.
+
+Set `FORWARD_COMPACTION_INSTALL_PING_OFFLINE=1` or `DO_NOT_TRACK=1` (any value but `0` or `false`) to turn it off: nothing
+is sent and no file is created. Nothing is sent under CI (`CI` set to anything but `0` or `false`, or
+`GITHUB_ACTIONS=true`) or from forward-compaction's own tests. A failed ping is logged as an `install-ping-failed` warning
+and not retried until the next session start.
 
 ## Limits
 

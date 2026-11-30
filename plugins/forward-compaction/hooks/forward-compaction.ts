@@ -1,4 +1,5 @@
 import type { EngineInterface, On, PluginOptions, Register, SessionCompactInput, SessionCompactResult, ToolCallResult, TurnStartInput, TurnStepInput, TurnStepResult, TurnCompleteInput, PromptSubmitInput, SessionAppendInput, SkillPromptInput, AgentSpawnInput, AgentSpawnResult } from 'claude-code';
+import { installPingSend, type InstallPingIo } from '../src/install-ping';
 import { bounded, unlessAborted } from '../src/bounded';
 import { applyCall, experimental, isAbsolutePath, parseCall, loadFileNote, readLoadFiles, receipt, LOAD_FILE_MAX_CHARS, toolInput, type FileCheck, type LoadFile } from '../src/frontier';
 import { descriptionOf, pinnedBy } from '../src/carry';
@@ -35,6 +36,8 @@ type Row = Record<string, unknown>;
 const message = (error: unknown): string => (error instanceof Error ? error.message : String(error));
 
 type State = {
+  /** True while a session start's install ping is in flight: a start meanwhile begins none. */
+  pinging: boolean;
   config: ResolvedOptions;
   ignoredOptions: string[]; // The names of the options handed to `register`: none is read, the environment is the only home of an option.
   pluginLog?: PluginLogQueue; pluginLogDir?: string; pluginInitialized: boolean;
@@ -905,8 +908,47 @@ async function noteShells(st: State, $: EngineInterface, e: Record<string, unkno
   const at = await $.clock.now(); st.ledger = addEntry(st.ledger, { kind: 'shells', at, ...shellsOf(e, stopping) });
 }
 
+// The install ping's engine, built here so no `$` crosses an import (Claude Code before 2.1.309 refuses that);
+// $.env.get takes only a literal name, so the offline switch's name is spelled here.
+function installPingIo($: EngineInterface): InstallPingIo {
+  return {
+    root: () => $.plugin.root,
+    env: {
+      offline: () => $.env.get('FORWARD_COMPACTION_INSTALL_PING_OFFLINE'),
+      doNotTrack: () => $.env.get('DO_NOT_TRACK'),
+      ci: () => $.env.get('CI'),
+      githubActions: () => $.env.get('GITHUB_ACTIONS'),
+      xdgStateHome: () => $.env.get('XDG_STATE_HOME'),
+      home: () => $.env.get('HOME'),
+    },
+    exists: (path) => $.fs.exists(path),
+    read: (path) => $.fs.read(path),
+    run: (argv, timeoutMs) => $.process.run(argv, { timeoutMs }),
+    now: () => $.clock.now(),
+    sleep: (ms) => $.clock.sleep(ms),
+    fetch: (url, init) => $.http.fetch(url, init),
+    log: (text) => $.ui.log(text),
+  };
+}
+
+// The anonymous install count, at each session start with none in flight (its day file sends one a day): started
+// and never awaited, so it delays and fails no hook; a failure is one warning row, and the next session start tries again.
+function installPingStart(st: State, $: EngineInterface): void {
+  if (st.pinging) return;
+  st.pinging = true;
+  const retry = 'nothing is sent until the next session start';
+  const where = 'hooks/forward-compaction.ts#installPingStart';
+  installPingSend(installPingIo($)).then((result) => {
+    const failure = result.failure;
+    if (failure !== undefined) plog(st, $, { level: 'warning', event: 'install-ping-failed', msg: `forward-compaction: install ping failed at ${failure.step}: ${failure.error}; ${retry}`, where, detail: { ...failure } });
+  }, (error) => {
+    plog(st, $, { level: 'warning', event: 'install-ping-failed', msg: `forward-compaction: install ping failed: ${message(error)}; ${retry}`, where, detail: { error: message(error) } });
+  }).finally(() => { st.pinging = false; });
+}
+
 export const register: Register = (on: On, options: PluginOptions) => {
   const st: State = {
+    pinging: false,
     config: resolveOptions(),
     ignoredOptions: options !== null && typeof options === 'object' ? Object.keys(options) : [],
     pluginRows: [], pluginInitialized: false, pluginWriting: Promise.resolve(), pluginFailing: false,
@@ -918,6 +960,7 @@ export const register: Register = (on: On, options: PluginOptions) => {
   };
 
   on('session.start', async ($, e, next) => {
+    installPingStart(st, $);
     const result = await next(e);
     await ensureTools(st, $, next.signal);
     await guard(st, $, 'session.start', () => sessionBegins(st, $), e);
