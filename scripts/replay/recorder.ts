@@ -10,7 +10,7 @@ const ROWS = 'rows';
 /** Characters per written part: at most 1.5 MiB of UTF-8, far below the 4 MiB Claude Code refuses (A2). */
 export const PART_CHARS = 512 * 1024;
 
-export type Row = { seq: number; id: number; phase: 'version' | 'start' | 'call' | 'next' | 'nextResult' | 'end'; hook?: string; path?: string; input?: unknown; args?: unknown; result?: unknown; error?: unknown; sync?: true };
+export type Row = { seq: number; id: number; phase: 'version' | 'start' | 'call' | 'next' | 'nextResult' | 'end' | 'draw'; hook?: string; path?: string; input?: unknown; args?: unknown; result?: unknown; error?: unknown; sync?: true };
 
 let seq = 0;
 let invocations = 0;
@@ -269,9 +269,35 @@ export const RECORDED = ['session.start', 'tool.call', 'session.compact', 'turn.
 let unrecorded: string[] = [];
 /** The recorded events the plugin registers under a matcher, each recorded under that same matcher: what the engine narrows to is what the recording holds. */
 export const MATCHED: Partial<Record<(typeof RECORDED)[number], Record<string, string | readonly string[]>>> = { 'session.append': { door: ['delivery', 'prompt', 'command'] } };
-/** The plugin's draw hooks reach the engine as registered and are never recorded: a draw decides nothing a replay holds, and tests/wake-row.test.ts and tests/call-row.test.ts hold what they draw. */
+/** The plugin's draw hooks reach the engine as registered and are never replayed: a draw decides nothing a replay holds, and tests/wake-row.test.ts and tests/call-row.test.ts hold what they draw. A `UserMessage` draw is written as a `draw` row (`userDraw`), so the recording holds the id Claude Code draws each user row under, and so is a forward_compaction call's `ToolUse` draw (`callDraw`), so it holds what the call's row drew. */
 export const DRAWN = { event: 'ui.render', matchers: [{ component: 'UserMessage' }, { component: 'ToolUse' }, { component: 'ToolResult' }, { component: 'AssistantMessage' }] } as const;
 const draws = new Map<string, (...args: any[]) => any>();
+const drawn = new Set<string>();
+/** A `UserMessage` draw: the plugin's answer, written once per id, text and answer (`engine` when it passed the row on), with the head of the text. */
+function userDraw($: EngineInterface, e: any, next: (e: any) => unknown): unknown {
+  let passed: unknown, called = false;
+  const answer = (draws.get('UserMessage') ?? passOn)(undefined, e, (x: unknown) => ((called = true), (passed = next(x))));
+  const write = (result: unknown): unknown => {
+    const text = String(e?.props?.text ?? ''), drew = called && result === passed ? 'engine' : result, key = json([e?.requestId, text, e?.props?.isExpanded, drew]);
+    if (!drawn.has(key)) (drawn.add(key), writeRow($, { id: 0, phase: 'draw', hook: 'ui.render', input: { component: 'UserMessage', requestId: e?.requestId, text: text.slice(0, 200), chars: text.length, origin: e?.props?.origin, isExpanded: e?.props?.isExpanded }, result: drew }));
+    return result;
+  };
+  return answer instanceof Promise ? answer.then(write) : write(answer);
+}
+/** A drawn tree's text: a column's children one line each, a row's run together. */
+const flat = (node: unknown): string => (typeof node === 'string' ? node : typeof node === 'object' && node !== null ? ((node as any).children ?? []).map(flat).join((node as any).props?.flexDirection === 'column' ? '\n' : '') : '');
+/** A forward_compaction call's `ToolUse` draw: the plugin's answer as its text (`engine` when it passed the row on), written once per id, expansion and text; every other tool's row passes unrecorded. */
+function callDraw($: EngineInterface, e: any, next: (e: any) => unknown): unknown {
+  let passed: unknown, called = false;
+  const answer = (draws.get('ToolUse') ?? passOn)(undefined, e, (x: unknown) => ((called = true), (passed = next(x))));
+  if (typeof e?.props?.tool !== 'string' || !e.props.tool.endsWith('__forward_compaction')) return answer;
+  const write = (result: unknown): unknown => {
+    const drew = called && result === passed ? 'engine' : flat(result), key = json(['ToolUse', e?.requestId, e?.props?.isExpanded, drew]);
+    if (!drawn.has(key)) (drawn.add(key), writeRow($, { id: 0, phase: 'draw', hook: 'ui.render', input: { component: 'ToolUse', requestId: e?.requestId, tool: e.props.tool, isExpanded: e?.props?.isExpanded }, result: drew }));
+    return result;
+  };
+  return answer instanceof Promise ? answer.then(write) : write(answer);
+}
 
 export const register: Register = (on: On, options) => {
   const result = plugin(((pattern: string, ...rest: any[]) => {
@@ -302,8 +328,8 @@ export const register: Register = (on: On, options) => {
   on('classic.Stop', async ($, e, next) => invoke('classic.Stop', $, e, next) as any);
   on('classic.SubagentStop', async ($, e, next) => invoke('classic.SubagentStop', $, e, next) as any);
   on('session.end', async ($, e, next) => invoke('session.end', $, e, next) as any);
-  on('ui.render', { component: 'UserMessage' }, (_$, e, next) => (draws.get('UserMessage') ?? passOn)(undefined, e, next)); // a draw reads no `$`
-  on('ui.render', { component: 'ToolUse' }, (_$, e, next) => (draws.get('ToolUse') ?? passOn)(undefined, e, next));
+  on('ui.render', { component: 'UserMessage' }, ($, e, next) => userDraw($, e, next) as any); // the draw's own `$` writes its row; the plugin's draw reads none
+  on('ui.render', { component: 'ToolUse' }, ($, e, next) => callDraw($, e, next) as any);
   on('ui.render', { component: 'ToolResult' }, (_$, e, next) => (draws.get('ToolResult') ?? passOn)(undefined, e, next));
   on('ui.render', { component: 'AssistantMessage' }, (_$, e, next) => (draws.get('AssistantMessage') ?? passOn)(undefined, e, next));
   return result;

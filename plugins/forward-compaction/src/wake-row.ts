@@ -1,6 +1,8 @@
-// The wake's built messages as the transcript draws them, and the reply a turn-end install keeps drawn once (`ReplyDraws`). Outside the expanded view the facts draw nothing and the
+// The wake's built messages as the transcript draws them, and a message an install keeps drawn once (`copyRow`). Outside the expanded view the facts draw nothing and the
 // message after them one dim line, with the install's measured sizes once they are known; the expanded view (ctrl+o, --verbose, an export) and the stored message, the one the
 // model reads, keep every character. Pure: the row's props arrive as plain data and the tree leaves as plain data.
+
+import type { KeptCopies } from './kept';
 
 /** How each message the wake builds opens: wake.ts writes these and a row is known as the wake's by them. */
 export const WAKE_OPENING = {
@@ -53,46 +55,10 @@ export function wakeRow(row: RowProps, landed?: string): RowNode | undefined {
   return line === undefined ? undefined : { type: 'Box', props: { marginTop: 1 }, children: [{ type: 'Text', props: { dimColor: true }, children: [`${line[0]}${landed === undefined ? '' : `, ${landed}`}: ${line[1]}`] }] };
 }
 
-/** The props of an assistant text block's row that decide its drawing (`ui.render`'s AssistantMessage). */
-export type ReplyProps = { text: string; isSummary?: true };
+/** The props of a transcript message row that decide whether it is a kept message's copy: its text, and an assistant block's summary mark. */
+export type CopyProps = { text: string; isSummary?: true };
 
-/** How many drawn texts `ReplyDraws` remembers, the newest kept: a kept reply is among the newest drawn. */
-const DRAWN_MAX = 200;
-
-/**
- * The ids each assistant text was drawn under in this process, and the texts a turn-end install handed back by handle
- * (kept.ts `splitAtCall`), which Claude Code appends again as new rows below the original the user already read. A kept
- * text's first drawing under an id it was not drawn under before the install is that copy, and draws nothing, under that
- * id ever after; every other drawing is the engine's. A text this process never drew before the install draws, and a
- * new process (a resumed or reloaded chat) knows no drawing, so the kept row draws there.
- */
-export class ReplyDraws {
-  private readonly drawn = new Map<string, Set<string>>();
-  private readonly kept = new Map<string, { seen: ReadonlySet<string>; copy?: string }>();
-
-  /** Keeps each assistant message of an install's messages handed back by handle whose text this process drew, with the ids it was drawn under; returns them, for the debug row. */
-  keep(messages: readonly unknown[]): { text: string; seen: string[] }[] {
-    const texts = messages.flatMap((m) => (typeof m === 'object' && m !== null && 'role' in m && m.role === 'assistant' && 'handle' in m && typeof m.handle === 'string' && 'text' in m && typeof m.text === 'string' ? [m.text.trim()] : []));
-    return texts.flatMap((text) => {
-      const seen = this.drawn.get(text);
-      if (seen === undefined) return [];
-      this.kept.set(text, { seen: new Set(seen) });
-      return [{ text: text.slice(0, 40), seen: [...seen] }];
-    });
-  }
-
-  /** Whether the drawing of `text` under `id` is a kept text's copy, which draws nothing; any other drawing is noted as drawn. */
-  hides(text: string, id: string): boolean {
-    const key = text.trim(), kept = this.kept.get(key);
-    if (kept !== undefined && !kept.seen.has(id) && (kept.copy ?? id) === id) return (kept.copy = id), true;
-    const ids = this.drawn.get(key) ?? new Set<string>();
-    this.drawn.delete(key), this.drawn.set(key, ids.add(id)); // set again, so the oldest drawn goes first
-    if (this.drawn.size > DRAWN_MAX) this.drawn.delete(this.drawn.keys().next().value!);
-    return false;
-  }
-}
-
-/** What an assistant text row draws in the engine's place: nothing for a kept reply's copy (`ReplyDraws`), else undefined, a summary row always. */
-export function replyRow(draws: ReplyDraws, id: string, row: ReplyProps): RowNode | undefined {
-  return row.isSummary !== true && draws.hides(row.text, id) ? { type: 'Box', props: { display: 'none' } } : undefined;
+/** What a message row draws in the engine's place: nothing for the copy of a message an install kept (kept.ts `KeptCopies`), else undefined, a summary row always. */
+export function copyRow(copies: KeptCopies, role: 'user' | 'assistant', id: string, row: CopyProps): RowNode | undefined {
+  return row.isSummary !== true && copies.hides(role, row.text, id) ? { type: 'Box', props: { display: 'none' } } : undefined;
 }

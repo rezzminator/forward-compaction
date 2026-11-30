@@ -3,9 +3,10 @@
 
 import { k, andList } from './nudge';
 import type { WakeFile } from './wake';
-import { LISTS, listApply, textApply, TEXTS, type Held, type Left, type ListCount, type ListName, type TextName } from './lists';
+import { kind, LISTS, listApply, textApply, TEXTS, type Held, type Left, type ListCount, type ListName, type TextName } from './lists';
 import { repairJson, unparsedCall } from './repair';
 import { callWaits, replyNextHolds } from './decide';
+import { keepNamesOf, type KeepName } from './carry';
 
 /** The tool's name as registered; the model sees `mcp__forward-compaction__forward_compaction`. */
 export const FORWARD_TOOL = 'forward_compaction';
@@ -79,6 +80,7 @@ export const FORWARD_INPUT_SCHEMA = {
         },
       },
     },
+    keep_skills: { type: 'array', items: { type: 'string' }, description: 'Names of loaded skills or commands whose text the compaction this call feeds carries whole, for this call only. Every other skill is listed by name and description, to load again with the Skill tool.' },
     model: { type: 'string', description: 'The model the main chat continues on; only when the user asked for it in their own words, never on your own judgment.' },
     reply_next: { type: 'boolean', description: 'True when your next message ends your turn, with no tool call before it: the main chat\'s reply to the user (a final report, a question, a wait on agents) or a sub-agent\'s message to its parent (its final report, a wait on its own agents). That message is then written on everything you have read, and the frontier installs after it: the main chat\'s when the turn ends, a sub-agent\'s before its next run, if a later message resumes it. next then names what follows that message, never the message itself.' },
   },
@@ -115,16 +117,17 @@ export type ParsedCall = {
   model?: unknown;
   /** The call's `reply_next` read as true (`replyNextOf`): the party's next message ends its turn (main's reply to the user, a sub-agent's report to its parent), and one automatic ask is held for it (decide.ts `decide`); absent otherwise. */
   replyNext?: true;
+  keepSkills?: KeepName[]; // its keep_skills names as read (carry.ts `keepNamesOf`), for `keepOutcome`; absent when the call sent none
 };
 
 /** Fields an older call shape held: each read one way or ignored, with a note. */
-const OLD_FIELDS = ['standing_orders', 'lifted', 'keep_skills', 'drop_files', 'drop_skills'];
+const OLD_FIELDS = ['standing_orders', 'lifted', 'drop_files', 'drop_skills'];
 const FIELDS: string[] = [...TEXTS, ...LISTS, 'storage', 'load_files'];
-const JSON_FIELDS = [...LISTS, 'storage', 'load_files', ...OLD_FIELDS] as string[];
+const KEEP_FIELD = 'keep_skills'; // a schema field FIELDS_ARE never names, like model and reply_next, read in `parseCall`'s loop
+const JSON_FIELDS = [...LISTS, 'storage', 'load_files', KEEP_FIELD, ...OLD_FIELDS] as string[];
 const FIELDS_ARE = `The fields are ${FIELDS.slice(0, -1).join(', ')} and ${FIELDS.at(-1)}.`;
 /** A value that holds nothing to keep: null, a blank text, an empty array or object. */
 const hollow = (v: unknown): boolean => v === null || (typeof v === 'string' && v.trim() === '') || (Array.isArray(v) && v.length === 0) || (isObject(v) && Object.keys(v).length === 0);
-const kind = (v: unknown): string => (v === null ? 'null' : Array.isArray(v) ? 'array' : typeof v);
 /** `reply_next` as read: a boolean as sent, the text of one read as it with a note, any other value false with a note. */
 const replyNextOf = (v: unknown): { on: boolean; note?: string } => {
   const text = typeof v === 'string' ? v.trim().toLowerCase() : undefined;
@@ -149,7 +152,7 @@ function unfold(input: Record<string, unknown>): { fields: Record<string, unknow
   const fields = { ...input }, end = Object.keys(input).at(-1);
   const notes: string[] = [];
   let last: string | undefined; // the input's last argument, when its text ends on a parameter taken out: the one the model wrote last
-  const known = [...FIELDS, ...OLD_FIELDS, 'reply_next'];
+  const known = [...FIELDS, ...OLD_FIELDS, KEEP_FIELD, 'reply_next'];
   for (const key of known) {
     const value = fields[key];
     if (typeof value !== 'string') continue;
@@ -199,7 +202,7 @@ function jsonOf(key: string, text: string, list: boolean): { own: unknown; besid
 }
 
 /**
- * A list, storage or load_files value that arrived as the text of its own JSON is read as that JSON, with one note; one
+ * A list, storage, load_files or keep_skills value that arrived as the text of its own JSON is read as that JSON, with one note; one
  * whose JSON is broken is repaired first (repair.ts). The text may also hold the fields the model wrote with it: inside a
  * list's object beside its operations (`{"add": [...], "remaining": {...}}`), or after a value closed early
  * (`{"add": [...]},"done": {...}}`); each is taken out as its own field. A list sent as an object holding such fields
@@ -209,7 +212,7 @@ function jsonOf(key: string, text: string, list: boolean): { own: unknown; besid
  * is neither an operation nor a field the call left out, stays as it arrived, for lists.ts to read.
  */
 function unstring(fields: Record<string, unknown>, notes: string[], broken: string[], hosts: string[]): void {
-  const pending: string[] = [...LISTS, 'storage', 'load_files'];
+  const pending: string[] = [...LISTS, 'storage', 'load_files', KEEP_FIELD];
   for (let key = pending.shift(); key !== undefined; key = pending.shift()) {
     const value = fields[key];
     const list = (LISTS as readonly string[]).includes(key);
@@ -225,7 +228,7 @@ function unstring(fields: Record<string, unknown>, notes: string[], broken: stri
     if (names.some((k) => k === key || !FIELDS.includes(k) || fields[k] !== undefined)) continue;
     let mine: unknown; // stays undefined when the text held only other fields
     if (!list) {
-      if (key === 'storage' ? !isObject(read) : !Array.isArray(read)) continue;
+      if (key === 'storage' ? !isObject(read) : !Array.isArray(read)) continue; // load_files and keep_skills: an array
       mine = read;
     } else if (Array.isArray(read)) {
       if (!read.every((entry) => typeof entry === 'string' || isObject(entry))) continue;
@@ -248,8 +251,8 @@ function unstring(fields: Record<string, unknown>, notes: string[], broken: stri
 /**
  * Reads the model's tool input; nothing is refused. Each text and list change is passed on as sent, for lists.ts to read
  * leniently, after a value sent as the text of its JSON is read as JSON (`unstring`). An unknown field's text joins findings under its name, one that holds nothing is ignored; `standing_orders` entries join orders as adds;
- * `lifted` is answered with orders.remove; keep_skills, drop_files, drop_skills and a load file's `later` are ignored;
- * each with one note. A load file's relative path is resolved against `cwd`, the session's directory, when known.
+ * `lifted` is answered with orders.remove; drop_files, drop_skills and a load file's `later` are ignored;
+ * each with one note. keep_skills is read leniently (carry.ts `keepNamesOf`). A load file's relative path is resolved against `cwd`, the session's directory, when known.
  * `$.fs.stat` checks (V12-V15) are the adapter's, through `loadFileNote`. A whole input that arrived unparsed
  * (repair.ts `unparsedCall`) is read from its repaired text like any call, with one note; one no repair reads joins findings whole.
  * Its text reads as cut, and the call waits (`endedBroken`), unless the text closed its own object or its end is one
@@ -275,6 +278,7 @@ export function parseCall(input: unknown, cwd?: string): ParsedCall {
     if (FIELDS.includes(key)) continue;
     const value = fields[key];
     if (key === 'model') call.model = value; // main's model switch (model-switch.ts): a schema field FIELDS_ARE never names, so no note invites it
+    else if (key === KEEP_FIELD) call.keepSkills = keepNamesOf(value, notes);
     else if (key === 'reply_next') { const flag = replyNextOf(value); if (flag.on) call.replyNext = true; if (flag.note !== undefined) notes.push(flag.note); } // like model, a schema field FIELDS_ARE never names
     else if (key === 'standing_orders') {
       const entries = Array.isArray(value) ? value : [value];

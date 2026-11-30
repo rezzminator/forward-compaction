@@ -13,6 +13,7 @@ import {
   receipt,
   sliceFile,
   toolInput,
+  type ParsedCall,
 } from '../plugins/forward-compaction/src/frontier.ts';
 import { emptyHeld, LISTS } from '../plugins/forward-compaction/src/lists.ts';
 
@@ -30,10 +31,11 @@ describe('the forward_compaction tool as registered', () => {
     expect(FORWARD_TOOL_DESCRIPTION).toBe('Compacts your context — call it when a forward-compaction notice asks; a call on a small context only updates your frontier. A compaction drops what you have read; the frontier stays: numbered lists, so send only changes: add texts, remove or edit by number; what you leave out stays. One fact or step per item. MANDATORY: keep it clean: each call removes what is finished, lifted or wrong, edits what changed. Always stores. Example: forward_compaction({"next": "Run the gate", "done": {"add": ["Parser merged, 41 tests pass"]}, "remaining": {"remove": [3]}}). Exact old detail later → look_back.');
   });
 
-  it('closes the schema: two texts, six lists each with add, remove and edit, storage, load_files, model and reply_next, none required', () => {
+  it('closes the schema: two texts, six lists each with add, remove and edit, storage, load_files, keep_skills, model and reply_next, none required', () => {
     expect(FORWARD_INPUT_SCHEMA).toMatchObject({ type: 'object', additionalProperties: false });
     expect(FORWARD_INPUT_SCHEMA).not.toHaveProperty('required');
-    expect(Object.keys(FORWARD_INPUT_SCHEMA.properties)).toEqual(['objective', 'next', 'decisions', 'done', 'remaining', 'blocked', 'findings', 'orders', 'storage', 'load_files', 'model', 'reply_next']);
+    expect(Object.keys(FORWARD_INPUT_SCHEMA.properties)).toEqual(['objective', 'next', 'decisions', 'done', 'remaining', 'blocked', 'findings', 'orders', 'storage', 'load_files', 'keep_skills', 'model', 'reply_next']);
+    expect(FORWARD_INPUT_SCHEMA.properties.keep_skills).toEqual({ type: 'array', items: { type: 'string' }, description: 'Names of loaded skills or commands whose text the compaction this call feeds carries whole, for this call only. Every other skill is listed by name and description, to load again with the Skill tool.' });
     expect(FORWARD_INPUT_SCHEMA.properties.objective.description).toBe('What the work is for and what done means. Send it on your first call, then only when it changes. Once it is reached, the call that sends the next one reviews every order.');
     expect(FORWARD_INPUT_SCHEMA.properties.next.description).toBe('Every call: the first concrete action after the wake.');
     expect(FORWARD_INPUT_SCHEMA.properties.model).toEqual({ type: 'string', description: 'The model the main chat continues on; only when the user asked for it in their own words, never on your own judgment.' });
@@ -72,7 +74,6 @@ describe('parseCall passes each change on as sent and names every argument it re
     [{ standing_orders: [{ order: 'never push' }, 'Write no files.', { order: ' ' }] }, { orders: ['never push', 'Write no files.'] }, ['standing_orders is now orders: its 2 entries are taken as orders.add.']],
     [{ standing_orders: { order: 'never push' } }, { orders: ['never push'] }, ['standing_orders is now orders: its 1 entry is taken as orders.add.']],
     [{ lifted: [{ order: 'never push', by: 'push it' }] }, {}, ['lifted is no field: to lift an order, send its number in orders.remove. Nothing lifted.']],
-    [{ keep_skills: ['notes'] }, {}, ['keep_skills is no field: ignored.']],
     [{ drop_skills: ['notes'] }, {}, ['drop_skills is no field: ignored.']],
     [{ drop_files: ['/a'] }, {}, ['drop_files is no field: ignored.']],
     [{ done_remove_placeholder: [] }, {}, [`unknown field "done_remove_placeholder" held nothing: ignored. ${FIELDS_NOTE}`]],
@@ -82,6 +83,23 @@ describe('parseCall passes each change on as sent and names every argument it re
   ])('%j joins %j', (input, extra, want) => {
     const call = parseCall(input);
     expect([call.extra, call.notes]).toEqual([extra, want]);
+  });
+
+  it.each<[string, unknown, ParsedCall['keepSkills'], string[], Partial<ParsedCall>]>([
+    ['an array of names, an entry that is no name skipped by its place', ['notes', 3, ' '], [{ name: 'notes', at: 0 }], ['keep_skills[1] must be a non-blank string; got number: skipped.', 'keep_skills[2] must be a non-blank string; got string: skipped.'], {}],
+    ['one name sent as a string', ' notes ', [{ name: 'notes' }], [], {}],
+    ['the text of its JSON', '["notes"]', [{ name: 'notes', at: 0 }], ['keep_skills arrived as the text of its JSON: read as JSON.'], {}],
+    ['the text of its broken JSON, repaired as a list is', '["notes"', [{ name: 'notes', at: 0 }], ["keep_skills arrived as text whose JSON was broken: repaired and read, this result's lines show what it changed."], { broken: ['keep_skills'], endedBroken: true }],
+    ['null', null, [], ['keep_skills must be an array of skill or command names; got null: none kept.'], {}],
+    ['an empty array', [], [], [], {}],
+  ])('reads keep_skills sent as %s', (_name, value, keepSkills, notes, more) => {
+    const call = parseCall({ next: 'go', keep_skills: value });
+    expect([call.keepSkills, call.notes, call.broken, call.endedBroken]).toEqual([keepSkills, notes, more.broken, more.endedBroken]);
+  });
+
+  it('reads keep_skills from a whole input that arrived unparsed, cut inside its array', () => {
+    const call = parseCall(unparsed('{"next": "go", "keep_skills": ["notes", "plans"'));
+    expect([call.keepSkills, call.notes, call.endedBroken]).toEqual([[{ name: 'notes', at: 0 }, { name: 'plans', at: 1 }], ["This call's arguments arrived as JSON that did not parse: repaired and read, this result's lines show what they changed."], true]);
   });
 
   it.each([
