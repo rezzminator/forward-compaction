@@ -31,7 +31,7 @@ describe('buildWake (R20)', () => {
     expect(folded(h)).toEqual(dimLine('forward-compaction installed the frontier: the transcript view (ctrl+o) shows it and the recorded facts in full'));
     expect(h.text).toContain(`=== frontier ===\n${frontier}\n=== end of frontier ===`);
     expect(h.text).not.toMatch(/\d+k tokens/); // no size for the call: none is measured at that moment
-    expect(h.text).toContain('The 2 messages after this one are what happened after you wrote it, kept verbatim.');
+    expect(h.text).toContain('The 2 transcript entries after this one are what happened after you wrote it, kept verbatim.');
     expect(h.text).not.toContain('did not fit');
     expect((f as { handle?: string }).handle).toBeUndefined();
     expect((h as { handle?: string }).handle).toBeUndefined();
@@ -76,7 +76,7 @@ describe('buildWake (R20)', () => {
     expect(wake.messages.slice(2)).toEqual(filler.slice(wake.dropped));
     const h = wake.messages[1] as BuiltMessage;
     expect(h.text).toContain(`=== frontier ===\n${frontier}\n=== end of frontier ===`);
-    expect(h.text).toContain(`Your forward_compaction call is not in the transcript, so which messages came after it is unknown: the newest ${wake.kept} are kept verbatim after this one, some perhaps from before your frontier; ${wake.dropped} older did not fit and are gone (look_back finds an exact detail). Continue from ## Next.`);
+    expect(h.text).toContain(`Your forward_compaction call is not in the transcript, so which transcript entries came after it is unknown: the newest ${wake.kept} are kept verbatim after this one, some perhaps from before your frontier; ${wake.dropped} older did not fit and are gone (look_back finds an exact detail). Continue from ## Next.`);
     const unmeasured = buildWake({ ...mainInput(filler), charsPerToken: undefined, toolUseId: 't9', frontier });
     expect([unmeasured.kept, unmeasured.dropped]).toEqual([0, 11]);
   });
@@ -89,7 +89,7 @@ describe('buildWake (R20)', () => {
     expect(wake.kept).toBeLessThan(10);
     expect(wake.dropped).toBe(10 - wake.kept);
     const h = wake.messages[1] as BuiltMessage;
-    expect(h.text).toContain(`${wake.dropped} older messages after your frontier did not fit and are gone (look_back finds an exact detail)`);
+    expect(h.text).toContain(`${wake.dropped} older entries after your frontier did not fit and are gone (look_back finds an exact detail)`);
     expect(wake.messages.slice(2)).toEqual(filler.slice(wake.dropped));
     const chars = wake.messages.reduce((n, m) => n + m.text.length, 0);
     expect(Math.ceil(chars / 3.5)).toBeLessThanOrEqual(wakeBudget(4000));
@@ -583,15 +583,15 @@ describe('mechanicalWake (R23)', () => {
     expect((wake.messages[1] as BuiltMessage).text).toContain('Your context reached a size not measured yet, and Claude Code reported your request too long');
   });
 
-  it('opens H with the no-frontier line, states the ceiling and how many older messages are gone', () => {
+  it('opens H with the no-frontier line, states the ceiling and how many older entries are gone', () => {
     const wake = mechanicalWake({ ...mainInput(msgs), askPoint: 3000, tokens: 120_000, reason: { kind: 'ceiling', ceiling: 100_000 } });
     const h = wake.messages[1] as BuiltMessage;
     expect(h.text.startsWith('[forward-compaction: no frontier written by the model]')).toBe(true);
     expect(folded(wake.messages[0] as BuiltMessage)).toEqual({ type: 'Box', props: { display: 'none' } });
     expect(folded(h)).toEqual(dimLine('forward-compaction compacted mechanically, no frontier was written: the transcript view (ctrl+o) shows its note and the recorded facts in full'));
     expect(h.text).toContain('Your context reached 120k tokens, past the 100k ceiling,');
-    expect(h.text).toContain(`${wake.dropped} older messages are gone (look_back finds an exact detail)`);
-    expect(h.text).toContain(`your newest ${wake.kept} messages below`);
+    expect(h.text).toContain(`${wake.dropped} older entries are gone (look_back finds an exact detail)`);
+    expect(h.text).toContain(`your newest ${wake.kept} transcript entries below`);
     expect(h.text).toContain("Re-establish them from the user's messages");
     expect(wake.dropped).toBeGreaterThan(0);
     expect(wake.messages.slice(2)).toEqual(msgs.slice(wake.dropped));
@@ -602,13 +602,13 @@ describe('mechanicalWake (R23)', () => {
     const h = mechanicalWake({ ...mainInput([user('the brief'), ...msgs.map((m) => ({ ...m, role: 'assistant' as const }))]), party: 'subagent', reason: { kind: 'reactive' } }).messages[3] as BuiltMessage; // [brief, end line, facts, head, ...]
     expect(h.text).toContain('Your context reached 41k tokens, and Claude Code reported your request too long, and you had not called');
     expect(h.text).toContain('Re-establish them from your brief');
-    expect(h.text).toContain('0 older messages are gone');
+    expect(h.text).toContain('0 older entries are gone');
   });
 
   it('tells a party that holds a frontier that it is as its last call left it, and to continue from its next less what the facts show done', () => {
     const wake = mechanicalWake({ ...mainInput([user('a', 'e1'), user('b', 'e2')]), tokens: 116_000, frontier: '## Next\nRead c.txt', tool: 'fc', reason: { kind: 'ceiling', ceiling: 100_000 } });
     const head = wake.messages.find((m) => (m as BuiltMessage).text?.startsWith('[forward-compaction: no frontier')) as BuiltMessage;
-    expect(head.text.split('\n\n')[0]).toBe('[forward-compaction: no frontier written by the model] Your context reached 116k tokens, past the 100k ceiling, before a forward_compaction call compacted it, so the plugin compacted it mechanically: the facts above, your frontier below as forward-compaction holds it, and your newest 2 messages after this one, kept verbatim; 0 older messages are gone (look_back finds an exact detail). The frontier is as your last call left it: what you did after that call is missing from its ## Done, ## Remaining and ## Next, and the facts above show it (files touched, shell commands run, messages). Continue from where the messages leave off, or from its ## Next less every step the facts show done; at your next milestone bring the frontier up to date with one fc call: send only changes, by item number; whatever you leave out stays.');
+    expect(head.text.split('\n\n')[0]).toBe('[forward-compaction: no frontier written by the model] Your context reached 116k tokens, past the 100k ceiling, before a forward_compaction call compacted it, so the plugin compacted it mechanically: the facts above, your frontier below as forward-compaction holds it, and your newest 2 transcript entries after this one, kept verbatim; 0 older entries are gone (look_back finds an exact detail). The frontier is as your last call left it: what you did after that call is missing from its ## Done, ## Remaining and ## Next, and the facts above show it (files touched, shell commands run, messages). Continue from where the messages leave off, or from its ## Next less every step the facts show done; at your next milestone bring the frontier up to date with one fc call: send only changes, by item number; whatever you leave out stays.');
   });
 
   it('has the same facts as the frontier wake, and no load files or siblings', () => {
@@ -656,12 +656,12 @@ describe('screen lines', () => {
 
   it('says what landed, in the readings before the install and after it', () => {
     expect(landedLine(frontierLanding, 46_000))
-      .toBe('forward-compaction: main frontier landed — 164k → 46k context, measured; 4,812 characters, 3 facts, 5 messages kept verbatim.');
-    expect(landedLine({ ...frontierLanding, label: 'general-purpose a1b2c3', kept: 2, dropped: 4 }, 30_000)).toContain('2 messages kept verbatim, 4 dropped.');
+      .toBe('forward-compaction: main frontier landed — 164k → 46k context, measured; 4,812 characters, 3 facts, 5 transcript entries kept verbatim.');
+    expect(landedLine({ ...frontierLanding, label: 'general-purpose a1b2c3', kept: 2, dropped: 4 }, 30_000)).toContain('2 transcript entries kept verbatim, 4 dropped.');
   });
 
   it('says an unmeasured size as unknown, never guessed', () => {
-    expect(landedLine(frontierLanding)).toBe('forward-compaction: main frontier landed — 164k → unknown context (it ended before a request after the install measured it); 4,812 characters, 3 facts, 5 messages kept verbatim.');
+    expect(landedLine(frontierLanding)).toBe('forward-compaction: main frontier landed — 164k → unknown context (it ended before a request after the install measured it); 4,812 characters, 3 facts, 5 transcript entries kept verbatim.');
     expect(landedLine({ ...frontierLanding, before: undefined }, 46_000)).toContain('— unknown → 46k context (no reading before the install), measured after;');
   });
 
