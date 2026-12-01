@@ -355,7 +355,8 @@ describe('the log rows the hook writes reach their folds and levels', () => {
     const info = await level(f, 'info');
     expect(info.every((r) => r.level === 'info')).toBe(true);
     const events = info.map((r) => r.event);
-    expect(events).toEqual(expect.arrayContaining(['tool-registered', 'nudge', 'stored', 'compact', 'skips']));
+    expect(events).toEqual(expect.arrayContaining(['nudge', 'stored', 'compact', 'skips']));
+    expect(events.filter((e) => ['start', 'tool-registered', 'ignore', 'window'].includes(String(e)))).toEqual([]); // every process's own rows go to debug.jsonl
     expect(events.filter((e) => e === 'compact')).toHaveLength(1);
     expect(info.find((r) => r.event === 'skips')?.msg).toBe('2 more held compaction asks folded');
     expect(info.filter((r) => r.event === 'said')).toEqual([]);
@@ -506,14 +507,15 @@ describe('an ignore row records each judgement once (H3)', () => {
     expect((await judged(f)).filter(([party]) => party === `agent:${A1}`)).toEqual([[`agent:${A1}`, null, 'unknown', null], [`agent:${A1}`, 'claude-haiku-4-5', 'ignored', 'haiku']]);
   });
 
-  it('reaches the level log at info, and every decision row the debug log too', async () => {
+  it('reaches the debug log, never info.jsonl, and every decision row the debug log too', async () => {
     const f = await begin();
     await rows(f);
     const dir = join(f.home, '.local/state/forward-compaction/logs');
     for (let i = 0; i < 50 && !existsSync(join(dir, 'debug.jsonl')); i++) await new Promise((resolve) => setTimeout(resolve, 10));
     const level = (file: string) => readFileSync(join(dir, file), 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l));
-    expect(level('info.jsonl').filter((r) => r.event === 'ignore')).toEqual([expect.objectContaining({ level: 'info', detail: expect.objectContaining({ party: 'main', judged: 'unknown', matched: null }) })]);
     const debug = level('debug.jsonl');
+    expect(debug.filter((r) => r.event === 'ignore')).toEqual([expect.objectContaining({ level: 'debug', detail: expect.objectContaining({ party: 'main', judged: 'unknown', matched: null }) })]);
+    expect(existsSync(join(dir, 'info.jsonl')) ? level('info.jsonl').filter((r) => r.event === 'ignore') : []).toEqual([]);
     expect(debug.find((r) => r.event === 'row:ignore')).toMatchObject({ level: 'debug', detail: { event: 'ignore', party: 'main', judged: 'unknown' } });
     expect(debug.find((r) => r.event === 'session.usage')).toMatchObject({ detail: { window: 1_000_000, autoCompactThreshold: 63_000, rawMaxTokens: 100_000, autocompactSource: 'env' } });
     expect(debug.find((r) => r.event === 'options')?.detail).toMatchObject({ ignoreModels: ['haiku'], debug: true, subagent: { maxContext: 1_000_000 } });
@@ -523,11 +525,8 @@ describe('an ignore row records each judgement once (H3)', () => {
   it('writes no debug row with FORWARD_COMPACTION_DEBUG=0', async () => {
     const f = await begin({ env: { FORWARD_COMPACTION_DEBUG: '0' } });
     await step(f, 20_000);
-    await rows(f);
-    const dir = join(f.home, '.local/state/forward-compaction/logs');
-    for (let i = 0; i < 50 && !existsSync(join(dir, 'info.jsonl')); i++) await new Promise((resolve) => setTimeout(resolve, 10));
-    expect(existsSync(join(dir, 'info.jsonl'))).toBe(true);
-    expect(existsSync(join(dir, 'debug.jsonl'))).toBe(false);
+    expect((await rows(f)).filter((r) => r.event === 'ignore').map((r) => r.judged)).toEqual(['unknown', 'managed']); // the decision log ran
+    expect(existsSync(join(f.home, '.local/state/forward-compaction/logs/debug.jsonl'))).toBe(false);
   });
 });
 

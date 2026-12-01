@@ -36,7 +36,7 @@ export type Script = {
   compact?: (args?: unknown) => unknown;
   now?: number;
   /** Answers a `$.process.run` in place of running it; `undefined` runs it for real. */
-  run?: (argv: string[]) => { exitCode: number; stdout: string; stderr: string } | undefined;
+  run?: (argv: string[], init?: { stdin?: string; cwd?: string }) => { exitCode: number; stdout: string; stderr: string } | undefined;
   /** `$` calls that never settle. */
   hang?: ('session.id' | 'tool.register')[];
   /** `$.tool.register` rejects with this message (a session run with `--tools ""`); a function is asked at each call, undefined letting it succeed. */
@@ -161,7 +161,7 @@ export function fakeEngine(script: Script = {}) {
     },
     process: {
       run: async (argv: string[], init?: { stdin?: string; cwd?: string }) => {
-        const scripted = script.run?.(argv);
+        const scripted = script.run?.(argv, init);
         if (scripted !== undefined) return scripted;
         const out = spawnSync(argv[0]!, argv.slice(1), { input: init?.stdin, cwd: init?.cwd, encoding: 'utf8' });
         return { exitCode: out.status ?? -1, stdout: out.stdout, stderr: out.stderr };

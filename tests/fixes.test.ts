@@ -197,21 +197,24 @@ describe('S (brief 45k): a resumed sub-agent keeps its brief', () => {
 });
 
 /** The level rows of `file` written this session, read once session.end has flushed them. */
-async function levels(f: Fake, file: 'errors.jsonl' | 'warnings.jsonl'): Promise<Record<string, unknown>[]> {
+async function levels(f: Fake, file: 'errors.jsonl' | 'warnings.jsonl' | 'info.jsonl'): Promise<Record<string, unknown>[]> {
   await rows(f);
   const path = join(f.home, '.local/state/forward-compaction/logs', file);
   return existsSync(path) ? readFileSync(path, 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l)) : [];
 }
 const turnEnd = (f: Fake) => f.dispatch('turn.complete', { reason: 'answer', answer: 'done', durationMs: 1, isAborted: false, turnId: 't1' }, async () => ({ text: 'done' }));
 
-describe('L7: a rejected turn-end install is an error', () => {
-  it('logs turn-end-rejected at error, says it on screen, and keeps the frontier for the next door', async () => {
-    const f = await begin({ compact: () => Promise.reject(new Error('$.session.compact: a turn is running (t2)')) });
+describe('L7: a rejected turn-end install is an error unless a turn in flight refused it', () => {
+  it.each([
+    ['$.session.compact: disk full', 'errors.jsonl', true],
+    ['$.session.compact: a turn is running (t2)', 'info.jsonl', false],
+  ])('logs a refusal for %j to %s, on screen %s, and keeps the frontier for the next door', async (error, file, shown) => {
+    const f = await begin({ compact: () => Promise.reject(new Error(error)) });
     await step(f, 64_000);
     await f.dispatch('tool.call', { tool: FORWARD, tool_use_id: 'tu-h', ...SECTIONS }, async () => ({ result: 'not ours' }));
     await turnEnd(f);
-    expect(f.texts()).toContain("main's frontier did not install at turn end: $.session.compact: a turn is running (t2). It stays stored for the next turn end or ask.");
-    expect((await levels(f, 'errors.jsonl')).filter((r) => r.event === 'turn-end-rejected').map((r) => r.where)).toEqual(['hooks/forward-compaction.ts#turnEnds']);
+    expect(f.texts().includes(`main's frontier did not install at turn end: ${error}. It stays stored for the next turn end or ask.`)).toBe(shown);
+    expect((await levels(f, file as 'errors.jsonl')).filter((r) => r.event === 'turn-end-rejected').map((r) => r.where)).toEqual(['hooks/forward-compaction.ts#turnEnds']);
   });
 });
 
@@ -242,6 +245,16 @@ describe('L8 + L9: one row per registration failure, and every error and warning
     ]);
     expect(warnings.map((r) => [r.event, r.where])).toContainEqual(['compact-window', 'hooks/forward-compaction.ts#sessionBegins']);
     expect([...errors, ...warnings].filter((r) => r.event === 'error' || r.event === 'warning' || r.where === 'hooks/forward-compaction.ts#record')).toEqual([]);
+  });
+
+  it.each([
+    ['forward-compaction: $.tool.register is not available in this mode: no session is bound in this process (the REPL has not mounted and no headless session is built)'],
+    ['forward-compaction: $.tool.register: "look_back" refused: this session has no built-in tools (--tools ""), so it takes none from plugins'],
+  ])('takes a registration refused for a mode that takes no plugin tool as no error: %s', async (registerError) => {
+    const f = await begin({ registerError });
+    expect((await rows(f)).filter((r) => r.event === 'tool-register-failed').map((r) => r.error)).toEqual([registerError, registerError]); // the decision log keeps each
+    expect(f.texts().filter((line) => line.includes('registering the'))).toEqual([]);
+    expect((await levels(f, 'errors.jsonl')).filter((r) => r.event === 'tool-register-failed')).toEqual([]);
   });
 
   it('logs a failed install ping as one warning row per session start naming its origin, and still starts the session', async () => {

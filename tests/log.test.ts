@@ -23,6 +23,7 @@ describe('sessionLogPath', () => {
     ['/x/logs/forward-compaction/decisions/.jsonl', 's1', '/x/logs/forward-compaction/decisions/s1.jsonl'],
   ])('%s + %s → %s', (file, session, path) => {
     expect(sessionLogPath(file, session)).toBe(path);
+    expect(log.sessionLogId(file, path)).toBe(session); // the id the state retention spares
   });
 
   it('keeps a session id from escaping the log directory', () => {
@@ -59,11 +60,29 @@ describe('decision events in the level files', () => {
     expect(future.pluginLogEvent?.({ event: 'compact', party: 'main', trigger: 'auto', decision: 'skip', why: 'waiting', tokens: 9 }).detail).toEqual({ party: 'main', trigger: 'auto', decision: 'skip', why: 'waiting', tokens: 9 });
     expect(future.pluginLogEvent?.({ event: 'skips', party: 'main', count: 4, from: 'a', to: 'b', firstTokens: 1, lastTokens: 2, ts: 'b' }).detail).toEqual({ party: 'main', count: 4, from: 'a', to: 'b', firstTokens: 1, lastTokens: 2 });
   });
-  it("files a sub-agent's window at info with its figures, and an unknown window as a warning that names why and the fallback it is measured against", () => {
+  it("files a sub-agent's known window at debug with its figures, and an unknown window as a warning that names why, the fallback it is measured against and the fix", () => {
     const row = { event: 'window', party: 'agent:a1', label: 'collector a1b2c3', model: 'claude-sonnet-5-5', maxContext: 1_000_000, source: 'models-api', ceiling: 800_000 };
-    expect(future.pluginLogEvent?.(row)).toEqual({ level: 'info', event: 'window', msg: 'window', where: 'hooks/forward-compaction.ts#record', detail: { party: 'agent:a1', label: 'collector a1b2c3', model: 'claude-sonnet-5-5', maxContext: 1_000_000, source: 'models-api', ceiling: 800_000 } });
+    expect(future.pluginLogEvent?.(row)).toEqual({ level: 'debug', event: 'window', msg: 'window', where: 'hooks/forward-compaction.ts#record', detail: { party: 'agent:a1', label: 'collector a1b2c3', model: 'claude-sonnet-5-5', maxContext: 1_000_000, source: 'models-api', ceiling: 800_000 } });
     const unknown = { ...row, model: 'claude-no-such-model-9', maxContext: 200_000, source: 'fallback', ceiling: 160_000, unknown: 'the Models API does not list this model (404 not_found_error)' };
-    expect(future.pluginLogEvent?.(unknown)).toEqual({ level: 'warning', event: 'window-unknown', msg: 'the Models API does not list this model (404 not_found_error)', where: 'hooks/forward-compaction.ts#record', detail: { party: 'agent:a1', label: 'collector a1b2c3', model: 'claude-no-such-model-9', maxContext: 200_000, source: 'fallback', ceiling: 160_000, unknown: 'the Models API does not list this model (404 not_found_error)' } });
+    expect(future.pluginLogEvent?.(unknown)).toEqual({ level: 'warning', event: 'window-unknown', msg: "collector a1b2c3's context window is unknown: the Models API does not list this model (404 not_found_error); it is measured against the 200000-token fallback — fix: give the session an Anthropic credential the Models API takes, or pin the window with FORWARD_COMPACTION_SUBAGENT_MAX_CONTEXT", where: 'hooks/forward-compaction.ts#record', detail: { party: 'agent:a1', label: 'collector a1b2c3', model: 'claude-no-such-model-9', maxContext: 200_000, source: 'fallback', ceiling: 160_000, unknown: 'the Models API does not list this model (404 not_found_error)' } });
+  });
+  it.each([
+    ['start', 'debug'], ['tool-registered', 'debug'], ['ignore', 'debug'], ['window', 'debug'], ['stored', 'info'], ['nudge', 'info'],
+  ])('files the every-process %s row at %s', (event, level) => {
+    expect(future.pluginLogEvent?.({ event, party: 'main' })?.level).toBe(level);
+  });
+  it('shows a standing unknown window once, its repeats at debug, and drops debug rows only once debug is off', () => {
+    const warned = new Set<string>();
+    const unknown = { level: 'warning', event: 'window-unknown', msg: 'm', where: 'w', detail: {} } as const;
+    const debug = { level: 'debug', event: 'start', msg: 'm', where: 'w', detail: {} } as const;
+    expect([log.levelShown(unknown, warned, false)?.level, log.levelShown(unknown, warned, false)?.level, log.levelShown(unknown, new Set(), false)?.level]).toEqual(['warning', 'debug', 'warning']);
+    expect([log.levelShown(debug, warned, true), log.levelShown(debug, warned, false)?.level, log.levelShown(undefined, warned, false)]).toEqual([undefined, 'debug', undefined]);
+  });
+  it.each([
+    ['$.session.compact: a turn is running (t2)', true], ['$.session.compact: a turn is in flight', true], ['Not enough messages to compact.', true], ['Request was aborted.', true],
+    ['$.session.compact: no session is bound', false], ['ENOSPC: no space left on device', false], ['', false],
+  ])('takes %j as a cause outside the plugin: %s', (error, outside) => {
+    expect(log.outsideCause(error)).toBe(outside);
   });
   it('stamps a folded skips row with its streak\'s time and any other row with the writing time', () => {
     const stamp = (fields: object, now: number) => JSON.parse(levelRow({ plugin: 'p', level: 'info', event: 'skips', msg: 'm', where: 'w', ...fields }, now)).ts;
@@ -106,7 +125,7 @@ describe('decision log', () => {
       child.stdin.on('error', (err: NodeJS.ErrnoException) => { if (err.code !== 'EPIPE') reject(err); });
       child.stdin.end(stdin);
     });
-  const append = (path: string, lines: string[], cap?: number) => runSh(future.decisionAppendArgv?.(path, ...(cap === undefined ? [] : [cap])) ?? ['/bin/sh', '-c', 'exit 9'], lines.map((line) => `${line}\n`).join(''));
+  const append = (path: string, lines: string[]) => appendWith(path, lines);
   const lines = (path: string): string[] => existsSync(path) ? readFileSync(path, 'utf8').split('\n').filter(Boolean) : [];
   const skip = (ts: string, tokens: number, agentId: string | null = null, trigger = 'auto') => ({ ts, event: 'compact', party: agentId ? `agent:${agentId}` : 'main', trigger, decision: 'skip', why: trigger === 'precompute' ? 'precompute' : 'waiting', tokens });
 
@@ -148,6 +167,10 @@ describe('decision log', () => {
     expect(fold?.drain()).toEqual([]);
   });
 
+  const appendWith = (path: string, lines: string[], opts: { cap?: number; over?: boolean; torn?: boolean; id?: string; env?: NodeJS.ProcessEnv } = {}) =>
+    runSh(future.decisionAppendArgv?.(path, { epoch: Math.floor(Date.now() / 1000), id: opts.id ?? 'b1', over: opts.over ?? false, torn: opts.torn ?? false }, ...(opts.cap === undefined ? [] : [opts.cap])) ?? ['/bin/sh', '-c', 'exit 9'], lines.map((line) => `${line}\n`).join(''), opts.env);
+  const deadPid = (): number => { const dead = 999_999; expect(() => process.kill(dead, 0)).toThrow(); return dead; };
+
   it('appends the rows on stdin to a private file and keeps the rows already there', async () => {
     const parent = mkdtempSync(join(tmpdir(), 'decision-log-'));
     const path = join(parent, 'logs', 'decisions.s1.jsonl');
@@ -160,9 +183,53 @@ describe('decision log', () => {
       expect(existsSync(`${path}.lock`)).toBe(false);
       // An append killed mid-row left a torn last line: the retried rows start on a line of their own.
       appendFileSync(path, '{"torn":');
-      expect((await append(path, ['{"a":4}'])).code).toBe(0);
+      expect((await appendWith(path, ['{"a":4}'], { torn: true })).code).toBe(0);
       expect(lines(path).slice(-2)).toEqual(['{"torn":', '{"a":4}']);
     } finally { rmSync(parent, { recursive: true, force: true }); }
+  });
+
+  it('an uncontended append execs only mv, its release: every other step is a builtin or a fork', async () => {
+    const parent = mkdtempSync(join(tmpdir(), 'decision-log-'));
+    const path = join(parent, 'decisions.s1.jsonl');
+    try {
+      writeFileSync(path, '{"a":0}\n');
+      const argv = future.decisionAppendArgv?.(path, { epoch: Math.floor(Date.now() / 1000), id: 'b1', over: false, torn: false }) ?? ['/bin/sh', '-c', 'exit 9'];
+      const out = await runSh(['/bin/sh', '-x', ...argv.slice(1)], '{"a":1}\n{"a":2}\n');
+      expect(out.code, out.stderr).toBe(0);
+      const words = [...new Set(out.stderr.split('\n').filter((line) => line.startsWith('+')).map((line) => line.replace(/^\++\s*/, '').split(/\s+/)[0]!).filter((word) => word !== '' && !word.includes('=')))];
+      expect(words.length).toBeGreaterThan(5);
+      const execs: string[] = [];
+      for (const word of words) if (/ is \//.test((await promisify(execFile)('/bin/sh', ['-c', 'command -V "$1" 2>&1 || :', 'sh', word])).stdout)) execs.push(word);
+      expect(execs, out.stderr).toEqual(['mv']);
+      expect(lines(path)).toEqual(['{"a":0}', '{"a":1}', '{"a":2}']);
+      expect(existsSync(`${path}.lock`)).toBe(false);
+      expect(readFileSync(`${path}.lock.released`, 'utf8').replace(/^[0-9]+ /, '')).toMatch(/^[0-9]+ b1 done\n$/);
+    } finally { rmSync(parent, { recursive: true, force: true }); }
+  });
+
+  it('a run whose release exec never ran leaves its token done, which the hook reads as written, and the next writer keeps aside when it breaks it', async () => {
+    const parent = mkdtempSync(join(tmpdir(), 'decision-log-'));
+    const stalled = mkdtempSync(join(tmpdir(), 'decision-log-rm-'));
+    const path = join(parent, 'decisions.s1.jsonl');
+    try {
+      writeFileSync(join(stalled, 'mv'), '#!/bin/sh\nexit 0\n'); chmodSync(join(stalled, 'mv'), 0o755);
+      const epoch = Math.floor(Date.now() / 1000);
+      const out = await runSh(future.decisionAppendArgv?.(path, { epoch, id: 'k1', over: false, torn: false }) ?? ['/bin/sh', '-c', 'exit 9'], '{"a":1}\n', { ...process.env, PATH: `${stalled}:${process.env.PATH}` });
+      expect(out.code, out.stderr).toBe(0);
+      const text = readFileSync(`${path}.lock`, 'utf8');
+      expect(text.replace(/^[0-9]+ /, '')).toBe(`${epoch} k1 done\n`);
+      expect(future.decisionBatchDone?.([text, ''], { epoch, id: 'k1' })).toBe(true);
+      expect(future.decisionBatchDone?.(['', text], { epoch, id: 'k1' })).toBe(true); // the copy a writer breaking it kept
+      expect(future.decisionBatchDone?.([text, ''], { epoch, id: 'k2' })).toBe(false);
+      expect(future.decisionBatchDone?.([text.replace(' done', ''), ''], { epoch, id: 'k1' })).toBe(false);
+      expect(lines(path)).toEqual(['{"a":1}']);
+      // The next writer breaks the dead holder's done lock, keeping it aside as that batch's proof, and appends.
+      const next = await runSh(future.decisionAppendArgv?.(path, { epoch, id: 'k2', over: false, torn: false }) ?? ['/bin/sh', '-c', 'exit 9'], '{"a":2}\n');
+      expect(next.code, next.stderr).toBe(0);
+      expect(readFileSync(`${path}.lock.done`, 'utf8')).toBe(text);
+      expect(readFileSync(`${path}.lock.released`, 'utf8').replace(/^[0-9]+ /, '')).toBe(`${epoch} k2 done\n`);
+      expect(lines(path)).toEqual(['{"a":1}', '{"a":2}']);
+    } finally { rmSync(parent, { recursive: true, force: true }); rmSync(stalled, { recursive: true, force: true }); }
   });
 
   it('loses no row when four writers append at once across a rotation', async () => {
@@ -171,7 +238,7 @@ describe('decision log', () => {
     try {
       const writers = [0, 1, 2, 3].map(async (w) => {
         for (let i = 0; i < 25; i++) {
-          const out = await append(path, [0, 1, 2, 3].map((k) => JSON.stringify({ w, i, k, pad: 'x'.repeat(40) })), 4096);
+          const out = await appendWith(path, [0, 1, 2, 3].map((k) => JSON.stringify({ w, i, k, pad: 'x'.repeat(40) })), { cap: 4096, over: true, id: `w${w}i${i}` });
           expect(out.code, out.stderr).toBe(0);
         }
       });
@@ -181,18 +248,24 @@ describe('decision log', () => {
       expect(lines(path).length).toBeGreaterThan(0);
       // .1 keeps only the last rotated part: every row of the current file and .1 parses, and nothing is cut.
       expect(all.every((row) => typeof row.w === 'number' && row.pad.length === 40)).toBe(true);
+      // A done copy one writer kept on reading another's done lock just as its pid went is a proof slot by design: it may stand.
+      expect(readdirSync(parent).filter((name) => name.includes('.lock') && !name.endsWith('.lock.done'))).toEqual(['decisions.s1.jsonl.lock.released']);
     } finally { rmSync(parent, { recursive: true, force: true }); }
     // Real processes contending for one lock: about 2 s on an idle machine, past vitest's 5 s default on a loaded one.
   }, 30_000);
 
-  it('moves a file past the cap aside before appending', async () => {
+  it.each([
+    ['over the cap, said so', true, 100, 20, 1],
+    ['over the cap, not said so: no measure', false, 100, 0, 21],
+    ['said so, under the cap', true, 10_000, 0, 21],
+  ])('moves a file aside only when %s', async (_name, over, cap, rotated, current) => {
     const parent = mkdtempSync(join(tmpdir(), 'decision-log-'));
     const path = join(parent, 'decisions.s1.jsonl');
     try {
       writeFileSync(path, `${'{"old":1}\n'.repeat(20)}`);
-      expect((await append(path, ['{"new":1}'], 100)).code).toBe(0);
-      expect(lines(`${path}.1`)).toHaveLength(20);
-      expect(lines(path)).toEqual(['{"new":1}']);
+      expect((await appendWith(path, ['{"new":1}'], { cap, over })).code).toBe(0);
+      expect(lines(`${path}.1`)).toHaveLength(rotated);
+      expect(lines(path)).toHaveLength(current);
     } finally { rmSync(parent, { recursive: true, force: true }); }
   });
 
@@ -200,173 +273,31 @@ describe('decision log', () => {
     const parent = mkdtempSync(join(tmpdir(), 'decision-log-'));
     const path = join(parent, 'decisions.s1.jsonl');
     try {
-      mkdirSync(`${path}.lock`); writeFileSync(join(`${path}.lock`, 'pid'), `${process.pid}\n`);
+      writeFileSync(`${path}.lock`, `${process.pid} ${Math.floor(Date.now() / 1000)} held\n`);
       const pending = append(path, ['{"a":1}']);
       await new Promise((resolve) => setTimeout(resolve, 400));
       expect(lines(path)).toEqual([]);
-      rmSync(`${path}.lock`, { recursive: true, force: true });
+      rmSync(`${path}.lock`, { force: true });
       expect((await pending).code).toBe(0);
       expect(lines(path)).toEqual(['{"a":1}']);
     } finally { rmSync(parent, { recursive: true, force: true }); }
   });
 
-  it('breaks a lock whose holder is gone', async () => {
+  it.each([
+    ['a v2 lock whose holder is gone', (lock: string, dead: number) => writeFileSync(lock, `${dead} ${Math.floor(Date.now() / 1000)} old\n`)],
+    ['a v1 directory lock whose holder is gone', (lock: string, dead: number) => { mkdirSync(lock); writeFileSync(join(lock, 'pid'), `${dead}\n`); }],
+    ['a lock a claimer died in before its token', (lock: string) => writeFileSync(lock, '')],
+  ])('breaks %s', async (_name, make) => {
     const parent = mkdtempSync(join(tmpdir(), 'decision-log-'));
     const path = join(parent, 'decisions.s1.jsonl');
-    const dead = 999_999;
-    expect(() => process.kill(dead, 0)).toThrow();
     try {
-      mkdirSync(`${path}.lock`); writeFileSync(join(`${path}.lock`, 'pid'), `${dead}\n`);
+      make(`${path}.lock`, deadPid());
       const out = await append(path, ['{"a":1}']);
       expect(out.code, out.stderr).toBe(0);
       expect(lines(path)).toEqual(['{"a":1}']);
-      expect(existsSync(`${path}.lock`)).toBe(false);
-    } finally { rmSync(parent, { recursive: true, force: true }); }
-  });
-
-  it('breaks a lock whose claimer died holding its token, leaving the lock without one', async () => {
-    const parent = mkdtempSync(join(tmpdir(), 'decision-log-'));
-    const path = join(parent, 'decisions.s1.jsonl');
-    const dead = 999_999;
-    expect(() => process.kill(dead, 0)).toThrow();
-    try {
-      mkdirSync(`${path}.lock`); writeFileSync(join(`${path}.lock`, `pid.claim.${dead}`), `${dead} 0\n`);
-      const out = await append(path, ['{"a":1}']);
-      expect(out.code, out.stderr).toBe(0);
-      expect(lines(path)).toEqual(['{"a":1}']);
-      expect(existsSync(`${path}.lock`)).toBe(false);
+      expect(readdirSync(parent).filter((name) => name.includes('.lock'))).toEqual(['decisions.s1.jsonl.lock.released']);
     } finally { rmSync(parent, { recursive: true, force: true }); }
   }, 30_000);
-
-  it('keeps a live claimer\'s fresh claim even when the token it took is old', async () => {
-    const parent = mkdtempSync(join(tmpdir(), 'decision-log-'));
-    const path = join(parent, 'decisions.s1.jsonl');
-    try {
-      const claim = join(`${path}.lock`, `pid.claim.${Math.floor(Date.now() / 1000)}.${process.pid}`);
-      mkdirSync(`${path}.lock`); writeFileSync(claim, `${process.pid} 0\n`);
-      const old = new Date(Date.now() - 600_000); utimesSync(claim, old, old);
-      const out = await append(path, ['{"a":1}']);
-      expect(out.stderr).toContain('lock held by another writer');
-      expect(existsSync(claim)).toBe(true);
-      expect(lines(path)).toEqual([]);
-    } finally { rmSync(parent, { recursive: true, force: true }); }
-  }, 60_000);
-
-  // A writer whose stdin stays open holds the lock between its first and second half of a row.
-  const holding = (argv: string[], env: NodeJS.ProcessEnv = process.env) => {
-    const child = spawn(argv[0]!, argv.slice(1), { env });
-    let stderr = '';
-    child.stderr.on('data', (chunk) => { stderr += String(chunk); });
-    child.stdin.on('error', (err: NodeJS.ErrnoException) => { if (err.code !== 'EPIPE') throw err; });
-    const done = new Promise<{ code: number | null; stderr: string }>((resolve) => child.on('close', (code) => resolve({ code, stderr })));
-    return { child, done };
-  };
-  const until = async (test: () => boolean, ms: number): Promise<boolean> => {
-    for (const end = Date.now() + ms; Date.now() < end; await new Promise((resolve) => setTimeout(resolve, 20))) if (test()) return true;
-    return test();
-  };
-  const tokenPid = (lockDir: string): string => { try { return readFileSync(join(lockDir, 'pid'), 'utf8').trim().split(' ')[0]!; } catch { return ''; } };
-  const settle = async (pending: Promise<unknown>, ms: number) => Promise.race([pending.then(() => true), new Promise((resolve) => setTimeout(() => resolve(false), ms))]);
-
-  it('keeps the lock a second waiter broke and took while the first stalls between reading the dead holder and breaking', async () => {
-    const parent = mkdtempSync(join(tmpdir(), 'decision-log-'));
-    const path = join(parent, 'decisions.s1.jsonl');
-    const lockDir = `${path}.lock`;
-    const stall = mkdtempSync(join(tmpdir(), 'lock-stall-'));
-    const realPath = process.env.PATH ?? '/usr/bin:/bin';
-    const dead = 999_999;
-    expect(() => process.kill(dead, 0)).toThrow();
-    // Waiter B's cat: its second read of the dead holder's token returns what it read, after A has broken and taken the lock.
-    writeFileSync(join(stall, 'cat'), `#!/bin/sh
-if [ $# -eq 1 ] && [ -f "$1" ]; then
-  seen=$(PATH='${realPath}' cat "$1")
-  if [ "$seen" = '${dead}' ]; then
-    n=$(( $(PATH='${realPath}' cat '${stall}/count' 2>/dev/null || echo 0) + 1 )); echo "$n" > '${stall}/count'
-    if [ "$n" -eq 2 ]; then : > '${stall}/reached'; while [ ! -e '${stall}/go' ]; do PATH='${realPath}' sleep 0.02; done; fi
-    printf '%s\\n' "$seen"; exit 0
-  fi
-fi
-PATH='${realPath}' exec cat "$@"
-`);
-    chmodSync(join(stall, 'cat'), 0o755);
-    const argv = future.decisionAppendArgv?.(path) ?? ['/bin/sh', '-c', 'exit 9'];
-    try {
-      mkdirSync(lockDir); writeFileSync(join(lockDir, 'pid'), `${dead}\n`);
-      const b = holding(argv, { ...process.env, PATH: `${stall}:${realPath}` });
-      b.child.stdin.end('{"w":"B"}\n');
-      expect(await until(() => existsSync(join(stall, 'reached')), 5000)).toBe(true);
-      const a = holding(argv);
-      a.child.stdin.write('{"w":"A",');
-      await until(() => tokenPid(lockDir) === String(a.child.pid), 1500);
-      writeFileSync(join(stall, 'go'), '');
-      await settle(b.done, 800);
-      if (tokenPid(lockDir) === String(a.child.pid)) {
-        // B may have appended and released before A took the lock; under A's lock its row would land after A's half.
-        const text = () => { try { return readFileSync(path, 'utf8'); } catch { return ''; } };
-        expect(await until(() => text().includes('{"w":"A",'), 4000)).toBe(true);
-        expect(['{"w":"A",', '{"w":"B"}\n{"w":"A",']).toContain(text());
-      } else {
-        expect(await until(() => tokenPid(lockDir) === String(a.child.pid), 4000)).toBe(true);
-      }
-      a.child.stdin.end('"half":2}\n');
-      const [outA, outB] = await Promise.all([a.done, b.done]);
-      expect(outA.code, outA.stderr).toBe(0);
-      expect(outB.code, outB.stderr).toBe(0);
-      expect(lines(path).map((line) => JSON.parse(line).w).sort()).toEqual(['A', 'B']);
-      expect(existsSync(lockDir)).toBe(false);
-      expect(readdirSync(parent).filter((name) => name.includes('.lock'))).toEqual([]);
-    } finally { rmSync(parent, { recursive: true, force: true }); rmSync(stall, { recursive: true, force: true }); }
-  }, 20_000);
-
-  it('leaves the successor\'s lock when a holder released after its lock was broken for age', async () => {
-    const parent = mkdtempSync(join(tmpdir(), 'decision-log-'));
-    const path = join(parent, 'decisions.s1.jsonl');
-    const lockDir = `${path}.lock`;
-    const argv = future.decisionAppendArgv?.(path) ?? ['/bin/sh', '-c', 'exit 9'];
-    try {
-      const first = holding(argv);
-      first.child.stdin.write('{"w":"first"}\n');
-      expect(await until(() => tokenPid(lockDir) === String(first.child.pid), 4000)).toBe(true);
-      const old = new Date(Date.now() - 120_000);
-      utimesSync(join(lockDir, 'pid'), old, old); utimesSync(lockDir, old, old);
-      const next = holding(argv);
-      next.child.stdin.write('{"w":"next"}\n');
-      expect(await until(() => tokenPid(lockDir) === String(next.child.pid), 4000)).toBe(true);
-      first.child.stdin.end();
-      expect((await first.done).code).toBe(0);
-      expect(tokenPid(lockDir)).toBe(String(next.child.pid));
-      next.child.stdin.end();
-      expect((await next.done).code).toBe(0);
-      expect(lines(path).map((line) => JSON.parse(line).w).sort()).toEqual(['first', 'next']);
-      expect(readdirSync(parent).filter((name) => name.includes('.lock'))).toEqual([]);
-    } finally { rmSync(parent, { recursive: true, force: true }); }
-  }, 20_000);
-
-  it('keeps its own lock when its token was claimed away while it checked it', async () => {
-    const parent = mkdtempSync(join(tmpdir(), 'decision-log-'));
-    const path = join(parent, 'decisions.s1.jsonl');
-    const lockDir = `${path}.lock`;
-    const stall = mkdtempSync(join(tmpdir(), 'lock-claimed-'));
-    const realPath = process.env.PATH ?? '/usr/bin:/bin';
-    // The writer's first read of its new lock's token finds no token: a claimer (a waiter breaking a stale holder, or a
-    // holder outlived by an age break releasing) has renamed it aside for its check and puts it back right after.
-    writeFileSync(join(stall, 'cat'), `#!/bin/sh
-if [ $# -eq 1 ] && [ "$1" = '${lockDir}/pid' ] && [ ! -e '${stall}/claimed' ]; then : > '${stall}/claimed'; exit 1; fi
-PATH='${realPath}' exec cat "$@"
-`);
-    chmodSync(join(stall, 'cat'), 0o755);
-    const argv = future.decisionAppendArgv?.(path) ?? ['/bin/sh', '-c', 'exit 9'];
-    try {
-      const out = await new Promise<{ code: number | null; stderr: string }>((resolve) => {
-        const child = execFile(argv[0]!, argv.slice(1), { env: { ...process.env, PATH: `${stall}:${realPath}` } }, (error, _stdout, stderr) => resolve({ code: error ? (typeof error.code === 'number' ? error.code : 1) : 0, stderr }));
-        child.stdin!.end('{"a":1}\n');
-      });
-      expect(existsSync(join(stall, 'claimed'))).toBe(true);
-      expect(out.code, out.stderr).toBe(0);
-      expect(lines(path)).toEqual(['{"a":1}']);
-      expect(readdirSync(parent).filter((name) => name.includes('.lock'))).toEqual([]);
-    } finally { rmSync(parent, { recursive: true, force: true }); rmSync(stall, { recursive: true, force: true }); }
-  }, 20_000);
 
   describe('retention', () => {
     const uuid = (n: number) => `0000000${n % 10}-aaaa-4bbb-8ccc-${String(n).padStart(12, '0')}`;
@@ -469,6 +400,57 @@ PATH='${realPath}' exec cat "$@"
         expect(readdirSync(dir)).toEqual([self]);
         expect(existsSync(target)).toBe(true);
       } finally { rmSync(dir, { recursive: true, force: true }); rmSync(elsewhere, { recursive: true, force: true }); }
+    });
+
+    it.each([
+      ['an empty lock 130 s old goes', '', 130, false],
+      ['an empty lock 50 s old stays', '', 50, true],
+      ['a lock of a bare pid 130 s old goes', 'PID\n', 130, false],
+      ['a lock of a bare pid 50 s old stays', 'PID\n', 50, true],
+      ['a v1 directory lock with no pid 130 s old goes', null, 130, false],
+      ['a v1 directory lock with no pid 50 s old stays', null, 50, true],
+    ])("another session's token-less lock: %s", async (_name, text, seconds, kept) => {
+      const dir = mkdtempSync(join(tmpdir(), 'decision-retention-'));
+      try {
+        const self = `decisions.${uuid(0)}.jsonl`;
+        writeFileSync(join(dir, self), '{"ts":"2026-10-01T00:00:00.000Z","event":"start"}\n');
+        // The session's own lock is never the retention's, however old.
+        writeFileSync(join(dir, `${self}.lock`), ''); age(join(dir, `${self}.lock`), 1);
+        const lock = join(dir, `decisions.${uuid(1)}.jsonl.lock`);
+        if (text === null) mkdirSync(lock); else writeFileSync(lock, text.replace('PID', String(process.pid)));
+        const t = Date.now() / 1000 - seconds; utimesSync(lock, t, t);
+        const out = await retain(join(dir, 'decisions.jsonl'), join(dir, self));
+        expect(out.code, out.stderr).toBe(0);
+        expect(readdirSync(dir).sort()).toEqual([self, `${self}.lock`, ...(kept ? [`decisions.${uuid(1)}.jsonl.lock`] : [])].sort());
+      } finally { rmSync(dir, { recursive: true, force: true }); }
+    });
+
+    it("sweeps the locks other sessions' dead writers left, and keeps a live holder's and the session's own", async () => {
+      const dir = mkdtempSync(join(tmpdir(), 'decision-retention-'));
+      const dead = 999_999;
+      expect(() => process.kill(dead, 0)).toThrow();
+      const now = Math.floor(Date.now() / 1000);
+      try {
+        const self = `decisions.${uuid(0)}.jsonl`;
+        writeFileSync(join(dir, self), '{"ts":"2026-10-01T00:00:00.000Z","event":"start"}\n');
+        writeFileSync(join(dir, `${self}.lock`), `${dead} ${now} own\n`);
+        writeFileSync(join(dir, `decisions.${uuid(1)}.jsonl.lock.dead.${dead}`), `${dead} ${now} b\n`);
+        writeFileSync(join(dir, `decisions.${uuid(2)}.jsonl.lock.${dead}`), '');
+        writeFileSync(join(dir, `decisions.${uuid(3)}.jsonl.lock`), `${dead} ${now} c done\n`);
+        mkdirSync(join(dir, `decisions.${uuid(4)}.jsonl.lock`)); writeFileSync(join(dir, `decisions.${uuid(4)}.jsonl.lock`, 'pid'), `${dead} ${now}\n`);
+        writeFileSync(join(dir, `decisions.${uuid(5)}.jsonl.lock`), `${process.pid} ${now} live\n`);
+        writeFileSync(join(dir, `decisions.${uuid(6)}.jsonl.lock.dead.${process.pid}`), '');
+        writeFileSync(join(dir, `other.${uuid(7)}.jsonl.lock.dead.${dead}`), '');
+        writeFileSync(join(dir, `decisions.${uuid(8)}.jsonl.lock.done`), `${dead} ${now} d done\n`);
+        writeFileSync(join(dir, `decisions.${uuid(9)}.jsonl.lock.done`), `${process.pid} ${now} e done\n`);
+        writeFileSync(join(dir, `decisions.${uuid(8)}.jsonl.lock.released`), `${dead} ${now} f done\n`);
+        // A done copy or a released lock is the proof a killed writer's JS side reads next: a dead holder's goes once over a minute old.
+        for (const name of [`decisions.${uuid(8)}.jsonl.lock.done`, `decisions.${uuid(8)}.jsonl.lock.released`]) utimesSync(join(dir, name), now - 180, now - 180);
+        writeFileSync(join(dir, `decisions.${uuid(1)}.jsonl.lock.released`), `${dead} ${now} g done\n`);
+        const out = await retain(join(dir, 'decisions.jsonl'), join(dir, self));
+        expect(out.code, out.stderr).toBe(0);
+        expect(readdirSync(dir).sort()).toEqual([self, `${self}.lock`, `decisions.${uuid(5)}.jsonl.lock`, `decisions.${uuid(6)}.jsonl.lock.dead.${process.pid}`, `other.${uuid(7)}.jsonl.lock.dead.${dead}`, `decisions.${uuid(9)}.jsonl.lock.done`, `decisions.${uuid(1)}.jsonl.lock.released`].sort());
+      } finally { rmSync(dir, { recursive: true, force: true }); }
     });
 
     it('passes over a log directory that does not exist', async () => {

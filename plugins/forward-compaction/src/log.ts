@@ -12,6 +12,12 @@ export function sessionLogPath(logFile: string, sessionId: string): string {
   return `${head}${prefix}${safe}${suffix}`;
 }
 
+/** The session id a session's log path names (`sessionLogPath`'s inverse for an id of safe characters, as Claude Code's are). */
+export function sessionLogId(logFile: string, sessionPath: string): string {
+  const { prefix, suffix } = sessionLogParts(logFile), name = sessionPath.slice(sessionPath.lastIndexOf('/') + 1);
+  return name.slice(prefix.length, name.length - suffix.length);
+}
+
 /** What goes before and after the session id in a session's log name, by the rule sessionLogPath names it with. */
 function sessionLogParts(logFile: string): { head: string; dir: string; prefix: string; suffix: string } {
   const slash = logFile.lastIndexOf('/');
@@ -38,29 +44,53 @@ export const DECISION_LOG_CAP_BYTES = 8388608;
 /** Old sessions' logs beside this one are deleted past this age or past this count, newest kept. */
 export const DECISION_LOG_RETENTION = { days: 14, keep: 200 } as const;
 
-/** Appends the rows on stdin to the session's log under its lock, moving a file past the cap aside first; no row is rewritten. */
+/**
+ * Appends the rows on stdin to the session's log under its lock, builtins only on the uncontended path: the directory is
+ * made only when missing; the file is measured (`wc -c`) and moved aside past the cap only when the JS side's stat found it
+ * over (`over` 1); a torn last line is looked for (`tail -c 1`) only when an earlier append may have been killed mid-row
+ * (`torn` 1). The lock is released right after the append (`unlock`, its one exec `mv` onto `.lock.released`), its token first reading
+ * `{pid} {epoch} {batch} done`, so a run killed after its append is known to have written its rows (a writer breaking that
+ * lock copies it to `.lock.done` first); `lk_held` claims the lock again before each step another writer may have broken it
+ * under (the rotation check, the torn-line check, each row). No row is rewritten.
+ */
 export const DECISION_APPEND_SCRIPT = `set -eu
 umask 077
-path=$1; cap=$2
+path=$1; cap=$2; epoch=$3; batch=$4; over=$5; torn=$6
 fail() { printf '%s: %s\\n' "$1" "$2" >&2; exit 1; }
 ${LOCK_FN}
 case $path in /*) ;; *) path=./$path;; esac
 dir=\${path%/*}
 [ -n "$dir" ] || dir=/
-mkdir -p "$dir" || fail "$dir" 'cannot create the log directory'
-lock "$path.lock"
-if [ -f "$path" ]; then
+[ -d "$dir" ] || mkdir -p "$dir" || fail "$dir" 'cannot create the log directory'
+lock "$path.lock" "$epoch" "$batch"
+lk_held
+if [ "$over" = 1 ] && [ -f "$path" ]; then
   bytes=$(wc -c < "$path")
   bytes=$((bytes))
   if [ "$bytes" -gt "$cap" ]; then mv -f "$path" "$path.1"; fi
 fi
 # An append killed mid-row leaves a torn last line; the rows retried after it start on their own line.
-if [ -s "$path" ] && [ -n "$(tail -c 1 "$path")" ]; then printf '\\n' >> "$path"; fi
-cat >> "$path"`;
+lk_held
+if [ "$torn" = 1 ] && [ -s "$path" ] && [ -n "$(tail -c 1 "$path")" ]; then printf '\\n' >> "$path"; fi
+while IFS= read -r row || [ -n "$row" ]; do lk_held; printf '%s\\n' "$row" >> "$path"; done
+unlock`;
+
+/** One append's identity in its lock token (`{pid} {epoch} {id}`), whether the JS side's stat found the file over the cap, and whether an earlier append of this log may have torn its last line. */
+export type DecisionBatch = { epoch: number; id: string; over: boolean; torn: boolean };
 
 /** The append process for one session log; its rows go on stdin, one per line. */
-export function decisionAppendArgv(path: string, cap: number = DECISION_LOG_CAP_BYTES): string[] {
-  return ['/bin/sh', '-c', DECISION_APPEND_SCRIPT, 'decision-log', path, String(cap)];
+export function decisionAppendArgv(path: string, batch: DecisionBatch, cap: number = DECISION_LOG_CAP_BYTES): string[] {
+  return ['/bin/sh', '-c', DECISION_APPEND_SCRIPT, 'decision-log', path, String(cap), String(batch.epoch), batch.id, batch.over ? '1' : '0', batch.torn ? '1' : '0'];
+}
+
+/**
+ * Whether the lock, or the copy a writer breaking it kept in `.lock.done` (texts in that order), reads this batch's token
+ * followed by `done`: the run was killed after its rows were written.
+ * shortcut: `.lock.done` is one slot, as in plugin-log.ts; a second killed writer's copy overwrites it and the first batch is queued again.
+ */
+export function decisionBatchDone(lockTexts: readonly string[], batch: Pick<DecisionBatch, 'epoch' | 'id'>): boolean {
+  const done = new RegExp(`^[0-9]+ ${batch.epoch} ${batch.id} done\\n?$`);
+  return lockTexts.some((text) => done.test(text));
 }
 
 /** At most this many unwritten decision rows are held for the next flush; past it the oldest go, counted. */
@@ -114,6 +144,7 @@ const SESSION_ID = [8, 4, 4, 4, 12].map((n) => HEX.repeat(n)).join('-');
 /**
  * Deletes the sessions' logs of one logFile past the age, then past the newest count (the session's own among them), never the
  * session's own; each with its `.1`. Only a file whose first line is a decision row is one: another tool's `<uuid>.jsonl` stays.
+ * Then sweeps the locks other sessions' dead writers left beside them (a stale `.lock.dead.{pid}` lasted weeks otherwise).
  * One `find` reads every age, never one per file (a process per file took past 15 s under load); only each file deleted costs an `rm`.
  */
 export const RETENTION_SCRIPT = `set -eu
@@ -146,6 +177,36 @@ ls . | while IFS= read -r name; do
   base=\${name%.1}
   [ "$base" != "$self" ] && named "$base" && [ ! -e "./$base" ] && file "$name" || continue
   if old "$name"; then rm -f "./$name"; fi
+done
+# Locks other sessions' appends left behind (a writer killed mid-claim or before its release): a stage or broken lock
+# (\`.lock.{pid}\`, \`.lock.dead.{pid}\`) whose pid is gone, a lock (a v2 file, a v1 directory) or a done lock's copy
+# (\`.lock.done\`) or released lock (\`.lock.released\`) whose holder is, those two once over a minute old, or a lock with no
+# \`{pid} {epoch}\` token over a minute old; a live one stays.
+ls . | while IFS= read -r name; do
+  case $name in *.lock|*.lock.done|*.lock.released|*.lock.[0-9]*|*.lock.dead.[0-9]*) ;; *) continue;; esac
+  base=\${name%.lock*}
+  [ "$base" != "$self" ] && named "$base" || continue
+  holder=
+  case $name in
+    *.lock|*.lock.done|*.lock.released) if [ -d "./$name" ]; then IFS= read -r holder < "./$name/pid" 2>/dev/null || :; else IFS= read -r holder < "./$name" 2>/dev/null || :; fi ;;
+    *) holder=\${name##*.} ;;
+  esac
+  pid=\${holder%% *}
+  if [ "\${name%.lock}" != "$name" ]; then
+    epoch=\${holder#* }; epoch=\${epoch%% *}
+    [ "$epoch" != "$holder" ] || epoch=
+    case $pid in ''|*[!0-9]*) epoch=;; esac
+    case $epoch in ''|*[!0-9]*)
+      # No \`{pid} {epoch}\` token: a writer killed between its claim and its token. Over a minute old it is stale, by
+      # the doctor's own lock check (the same find); younger, its writer may still be writing the token.
+      if [ -n "$(find "./$name" -prune -mmin +1 2>/dev/null)" ]; then rm -rf "./$name"; fi
+      continue;;
+    esac
+  fi
+  case $pid in ''|*[!0-9]*) continue;; esac
+  # A done lock's copy or a released lock is the proof its killed writer's JS side reads right after the kill: kept a minute.
+  case $name in *.lock.done|*.lock.released) [ -n "$(find "./$name" -prune -mmin +1 2>/dev/null)" ] || continue;; esac
+  kill -0 "$pid" 2>/dev/null || rm -rf "./$name"
 done`;
 
 /** The retention process for `logFile`'s sessions, sparing the session's own `sessionPath`. */
@@ -227,15 +288,19 @@ export function pluginLogEvent(row: Record<string, unknown>): Omit<PluginLogFiel
   if (event === 'compact' && row.decision === 'error') event = 'compact-error';
   if (event === 'window' && typeof row.unknown === 'string') event = 'window-unknown';
   const errors = ['option-error', 'tool-register-failed', 'look-back-manual-error', 'compact-error', 'turn-end-rejected'];
-  const warnings = ['decision-retention-failed', 'unseen-compaction', 'compact-window', 'ceiling-below-ask', 'window-unknown'];
-  const level = errors.includes(event) ? 'error' : warnings.includes(event) ? 'warning' : 'info';
+  const warnings = ['decision-retention-failed', 'state-retention-failed', 'unseen-compaction', 'compact-window', 'ceiling-below-ask', 'window-unknown'];
+  // Rows every process or party writes whatever happens (a process's start and its tool registrations, a party's ignore
+  // judgement and known window) filled info.jsonl to its cap in days: they go to the debug log, the decision log keeps them.
+  const debug = ['start', 'tool-registered', 'ignore', 'window'];
+  const level = errors.includes(event) ? 'error' : warnings.includes(event) ? 'warning' : debug.includes(event) ? 'debug' : 'info';
   const detail: Record<string, unknown> = {};
   for (const key of ['party', 'type', 'tool', 'tries', 'seq', 'why', 'tokens', 'chars', 'files', 'before', 'after', 'held', 'error', 'problem', 'dir', 'level', 'decision', 'trigger', 'count', 'from', 'to', 'firstTokens', 'lastTokens', 'label', 'model', 'judged', 'matched', 'maxContext', 'source', 'ceiling', 'unknown']) {
     const value = row[key];
     if (typeof value === 'string' || typeof value === 'number' || typeof value === 'boolean' || value === null) detail[key] = value;
   }
   const skips = event === 'skips' && typeof row.count === 'number' ? `${row.count} more held compaction asks folded` : undefined;
-  const msg = [row.line, row.error, row.problem, row.detail, skips, row.reason, row.why, row.unknown].find((value) => typeof value === 'string');
+  const unknownWindow = event === 'window-unknown' ? `${String(row.label ?? row.party)}'s context window is unknown: ${String(row.unknown)}; it is measured against the ${String(row.maxContext)}-token fallback — fix: give the session an Anthropic credential the Models API takes, or pin the window with FORWARD_COMPACTION_SUBAGENT_MAX_CONTEXT` : undefined;
+  const msg = [unknownWindow, row.line, row.error, row.problem, row.detail, skips, row.reason, row.why, row.unknown].find((value) => typeof value === 'string');
   return { level, event, msg: typeof msg === 'string' ? msg : event.replace(/-/g, ' '), where: `hooks/forward-compaction.ts#${typeof row.where === 'string' ? row.where : 'record'}`, detail, ...(event === 'skips' && typeof row.ts === 'string' ? { ts: row.ts } : {}) };
 }
 
@@ -249,4 +314,38 @@ export function hookRow(hook: string, e: unknown): Record<string, unknown> {
 /** A failed decision-log append whose rows went back to the queue: how many, and how many old ones the hold let go. */
 export class DecisionWriteError extends Error {
   constructor(cause: string, readonly rows: number, readonly dropped: number) { super(cause); }
+}
+
+/** The host doors `decisionAppend` calls: the engine's process runner and file reads. */
+export interface LogHost {
+  process: { run(argv: readonly string[], init: { cwd?: string; stdin?: string; timeoutMs: number }): Promise<{ exitCode: number; stdout: string; stderr: string }> };
+  fs: { read(path: string): Promise<string>; stat(path: string): Promise<{ size: number }> };
+}
+
+/** Whether the session's decision log stats over its cap; a missing or unreadable file is not (the append script has nothing to move aside). */
+export async function decisionOverCap(host: LogHost, path: string): Promise<boolean> {
+  try { return (await host.fs.stat(path)).size > DECISION_LOG_CAP_BYTES; } catch { /* Missing or unreadable: nothing to rotate. */ return false; }
+}
+
+/** Whether Claude Code refused a compaction or a wake install for a cause outside the plugin (a turn still running, too few messages, the user's abort): logged at info, off the screen; any other cause stays an error. */
+export function outsideCause(error: string): boolean {
+  return /a turn is (in flight|running)|Not enough messages to compact|Request was aborted/.test(error);
+}
+
+/** One batch of decision rows appended under the v2 lock. `torn`: the first append of this log in this process, or one after a failure, may follow a run killed mid-row. A run killed after its append (an exec stall at the lock's release) leaves the lock reading `{token} done`: the rows are on disk and count as written. */
+export async function decisionAppend(host: LogHost, path: string, rows: readonly string[], torn: boolean): Promise<void> {
+  const batch: DecisionBatch = { epoch: Math.floor(Date.now() / 1000), id: Math.random().toString(36).slice(2, 10) || '0', over: await decisionOverCap(host, path), torn };
+  try {
+    const out = await host.process.run(decisionAppendArgv(path, batch), { ...runCwd(path), stdin: rows.map((line) => `${line}\n`).join(''), timeoutMs: 15_000 });
+    if (out.exitCode !== 0) throw new Error(out.stderr.split('\n')[0]?.trim() || `the append script exited ${out.exitCode}`);
+  } catch (error) {
+    if (!(runAborted(error instanceof Error ? error.message : String(error)) && decisionBatchDone(await Promise.all([`${path}.lock`, `${path}.lock.done`, `${path}.lock.released`].map((lock) => host.fs.read(lock).catch(() => ''))), batch))) throw error;
+  }
+}
+
+/** The level-log row a decision row's diagnostic writes, or none. `window-unknown` is a standing condition: its first row a session at its level, every repeat a debug row (the decision log keeps each). Debug rows are dropped once the plugin is configured with debug off (`debugOff`). */
+export function levelShown(diagnostic: ReturnType<typeof pluginLogEvent>, warned: Set<string>, debugOff: boolean): ReturnType<typeof pluginLogEvent> {
+  if (diagnostic === undefined) return undefined;
+  if (diagnostic.event === 'window-unknown') { if (warned.has('standing:window-unknown')) diagnostic = { ...diagnostic, level: 'debug' }; else warned.add('standing:window-unknown'); }
+  return diagnostic.level === 'debug' && debugOff ? undefined : diagnostic;
 }
