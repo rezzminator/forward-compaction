@@ -451,4 +451,34 @@ describe("the turn.step hook gives main's requests the asked model", () => {
     const phases = (await level(f, 'debug')).filter((r) => r.event === 'model-switch').map((r) => r.detail as Record<string, unknown>).map((d) => `${String(d.phase)}@${String(d.where)}`);
     expect(phases).toEqual(['tried@applyForward', 'pending@applyForward', 'armed@compactAsk', 'begin@turn.step', 'step@turn.step', 'took@turn.step']);
   });
+
+  /** Main's forward_compaction call sending cache_1h true at 64k, then the compaction it feeds: its result's cache_1h lines, the variable before and after the compaction. */
+  const cacheOneHour = async (f: Fake): Promise<{ result: string[]; before: string | undefined; after: string | undefined }> => {
+    await step(f, [], SONNET, SONNET, undefined, 64_000);
+    const result = String((await f.dispatch('tool.call', { tool: FORWARD, tool_use_id: 'tu-m', objective: 'Ship it.', next: 'Run the gate.', cache_1h: true }, async () => ({ result: 'not ours' }))).result).split('\n').filter((line) => line.startsWith('cache_1h'));
+    await step(f, [], SONNET, SONNET, undefined, 66_000);
+    const before = f.vars.CLAUDE_CODE_PROMPT_CACHE_TTL;
+    await f.dispatch('session.compact', { trigger: 'auto', messages: transcript('tu-m') }, async () => ({ skip: 'native ran' }));
+    return { result, before, after: f.vars.CLAUDE_CODE_PROMPT_CACHE_TTL };
+  };
+
+  it("sets main's prompt cache to 1 hour once the compaction its call feeds is handed back, not before, and says it in an info row", async () => {
+    const f = await begin({ env: { FORWARD_COMPACTION_DEBUG: '1' } });
+    expect(await cacheOneHour(f)).toEqual({ result: ["cache_1h true: main's prompt cache lasts 1 hour from this compaction on."], before: undefined, after: '1h' });
+    expect((await level(f, 'info')).filter((r) => r.event === 'cache-ttl').map((r) => [r.msg, r.where])).toEqual([["main's prompt cache now lasts 1 hour (CLAUDE_CODE_PROMPT_CACHE_TTL=1h), from this compaction on.", 'hooks/forward-compaction.ts#compactAsk']]);
+  });
+
+  it('leaves the variable unset and claims no hour when FORCE_PROMPT_CACHING_5M=1 keeps the cache at 5 minutes', async () => {
+    const f = await begin({ env: { FORCE_PROMPT_CACHING_5M: '1' } });
+    expect(await cacheOneHour(f)).toEqual({ result: ["cache_1h true: FORCE_PROMPT_CACHING_5M=1 keeps main's prompt cache at 5 minutes, so this call changes nothing."], before: undefined, after: undefined });
+  });
+
+  it.each([
+    ['refuses it', () => 'not allowed', 'not allowed'],
+    ['throws', () => new Error('env is read-only'), 'env is read-only'],
+  ])("says one error line and claims no length when Claude Code %s, and the compaction still stands", async (_name, envSet, why) => {
+    const f = await begin({ envSet });
+    expect(await cacheOneHour(f)).toEqual({ result: ["cache_1h true: main's prompt cache lasts 1 hour from this compaction on."], before: undefined, after: undefined });
+    expect(f.texts().filter((t) => t.includes('prompt cache'))).toEqual([`setting main's prompt cache to 1 hour failed (${why}); its cache length may be unchanged.`]);
+  });
 });

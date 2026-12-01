@@ -2,6 +2,12 @@
 
 Every release of forward-compaction, named sub-agent-compact before 1.0.0. Versions follow [semantic versioning](https://semver.org); each release is the `main` commit tagged `forward-compaction--v<version>` (`sub-agent-compact--v<version>` before 1.0.0), with a GitHub release carrying the section below.
 
+## [2.10.0] — 2026-12-01
+
+### Added
+
+- **A `forward_compaction` call can set the main chat's prompt-cache length.** Its new optional `cache_1h` argument, `true` for 1 hour and `false` for 5 minutes, takes effect at main's next compaction (the call's own when it compacts), which rewrites the cache anyway, so the change costs no extra write; left out, the length stays as it is. The plugin sets Claude Code's own `CLAUDE_CODE_PROMPT_CACHE_TTL` once that compaction is handed back, before main's next request. A sub-agent's `cache_1h` is ignored, as is `true` while `FORCE_PROMPT_CACHING_5M=1` keeps the cache at 5 minutes, and a set Claude Code refuses is said in one error line.
+
 ## [2.9.0] — 2026-12-01
 
 ### Added

@@ -108,9 +108,12 @@ export function switchCompacted(held: ModelSwitch | undefined, seen: 'before' | 
   return { modelSwitch: { ...held, pending: { ...pending, armed: true } }, changed: true, rows: [row('armed', { asked: pending.model })] };
 }
 
+/** Whether a compaction `session.compact` handed back replaced main's context: its `messages` stand and its hook was not aborted, as an aborted dispatch went on without the hook's result. */
+export const compactionStood = (result: { messages?: unknown }, aborted: boolean): boolean => result.messages !== undefined && !aborted;
+
 /** A compaction as `session.compact` hands it back, Claude Code's own summary (`next(e)`'s answer) or the plugin's wake: only one that stands (its `messages`), its hook not aborted, replaced main's context, as an aborted dispatch went on without the hook's result; a skip or an abort compacted nothing, said in a row when a switch waits. */
 export function switchPassed(held: ModelSwitch | undefined, result: { messages?: unknown }, aborted: boolean): SwitchOutcome {
-  if (result.messages !== undefined && !aborted) return switchCompacted(held, 'before');
+  if (compactionStood(result, aborted)) return switchCompacted(held, 'before');
   const pending = held?.pending;
   return { modelSwitch: held, changed: false, rows: pending === undefined ? [] : [row('passed', { asked: pending.model, why: aborted ? 'aborted' : 'skipped' })] };
 }

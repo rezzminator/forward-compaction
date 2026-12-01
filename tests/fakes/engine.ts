@@ -16,6 +16,8 @@ type TrialRequest = { model: string; prompt: unknown; maxTokens?: number; timeou
 
 export type Script = {
   env?: Record<string, string>;
+  /** Why `$.env.set` refuses a write (its `deny`), or an Error it throws; undefined sets the variable. */
+  envSet?: (name: string, value: string | undefined) => string | Error | undefined;
   /** Awaited inside each `$.clock.now()` before it answers: a test holds one call's clock while another call runs. */
   beforeNow?: () => Promise<void> | undefined;
   /** Main's window `$.session.usage()` reports; a function is read at each call (a /model switch). */
@@ -127,7 +129,17 @@ export function fakeEngine(script: Script = {}) {
         return { ...answer, ok: answer.status >= 200 && answer.status < 300, headers: {} };
       },
     },
-    env: { get: async (name: string) => vars[name] },
+    env: {
+      get: async (name: string) => vars[name],
+      set: async (name: string, value: string | undefined) => {
+        const refused = script.envSet?.(name, value);
+        if (refused instanceof Error) throw refused;
+        if (refused !== undefined) return { deny: refused };
+        if (value === undefined) delete vars[name];
+        else vars[name] = value;
+        return {};
+      },
+    },
     fs: {
       stat: async (path: string) => {
         const file = script.files?.[path];

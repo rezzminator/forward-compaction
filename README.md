@@ -5,9 +5,9 @@
 **Claude Code compaction without the wait. The model writes its own handoff while it still remembers everything, so your exact words carry through.**
 
 [![Claude Code plugin](https://img.shields.io/badge/Claude%20Code-plugin-D97757)](https://docs.claude.com/en/docs/claude-code/plugins)
-[![Version](https://img.shields.io/badge/version-2.9.0-blue)](./CHANGELOG.md)
+[![Version](https://img.shields.io/badge/version-2.10.0-blue)](./CHANGELOG.md)
 [![License: MIT](https://img.shields.io/badge/license-MIT-green)](./LICENSE)
-[![Tests](https://img.shields.io/badge/tests-1263%20passing-brightgreen)](#development)
+[![Tests](https://img.shields.io/badge/tests-1289%20passing-brightgreen)](#development)
 [![Built with Professor](https://img.shields.io/badge/built%20with-Professor-8A2BE2)](https://github.com/rezzminator/professor)
 
 </div>
@@ -168,6 +168,7 @@ forward_compaction({
 | `load_files` | Files to read back in after the compaction, up to 250 lines each; a binary file is named, never carried. |
 | `keep_skills` | Names of loaded skills or commands whose text the compaction this call feeds carries whole, for that call only: a later call without them keeps none. Every other skill is listed by name and description. |
 | `model` | The model the main chat continues on, set only when you ask for it in your own words. It applies from main's first request after its next compaction, never earlier: that request starts a new prompt cache, so the switch costs none. A call that compacts nothing leaves main on its model until then. A sub-agent's call ignores it. |
+| `cache_1h` | `true`: the main chat's prompt cache lasts 1 hour from the compaction this call feeds; `false`: 5 minutes; left out, it stays as it is. The compaction rewrites the cache anyway, so the change costs no extra write; a call that compacts nothing sets it at main's next compaction. A sub-agent's is ignored, and so is `true` while `FORCE_PROMPT_CACHING_5M=1` holds the cache at 5 minutes. |
 
 `model` changes the model of each of main's requests as it goes out, and nothing else: Claude Code's own header and `/model` keep showing the earlier model, and your saved default model is never touched. The name is tried first with one small request, a one-word reply that counts toward the session's cost; a name Claude Code does not answer changes nothing, and the call's reply and one warning line say why. One screen line names the model that answers. A fork of the main chat started while the switch is on runs on the switched model too, as it reads main's cached context. The switch survives `/reload-plugins` and a resumed chat, and ends when Claude Code gives main another model (`/model`, a relaunch, or Claude Code's own fallback); a name the trial passes that Claude Code still does not take for main (an alias of the model main is on) is answered by the earlier model and ends the switch with a warning line.
 

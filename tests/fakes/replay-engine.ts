@@ -49,6 +49,8 @@ export type Replay = { replayed: Invocation[]; unrecorded: string[] };
 export const ANSWERS: Record<(typeof PATHS)[number], { from: 'recorded'; subject?: true } | { from: 'harness'; sync?: true }> = {
   'agent.list': { from: 'recorded' },
   'env.get': { from: 'recorded', subject: true },
+  // an effect whose answer (a refusal) the plugin reads: the variable named is the argument
+  'env.set': { from: 'recorded', subject: true },
   'fs.read': { from: 'recorded', subject: true },
   'fs.stat': { from: 'recorded', subject: true },
   // the breakdown asked for is the argument: an answer to another argument is other state
