@@ -2,6 +2,22 @@
 
 Every release of forward-compaction, named sub-agent-compact before 1.0.0. Versions follow [semantic versioning](https://semver.org); each release is the `main` commit tagged `forward-compaction--v<version>` (`sub-agent-compact--v<version>` before 1.0.0), with a GitHub release carrying the section below.
 
+## [2.11.0] — 2026-12-01
+
+### Added
+
+- **forward-compaction ships its own doctor.** `libexec/doctor` answers the plugin-doctor contract `pfm doctor` runs: one `ok`, `WARN` or `FAIL` line per check, read-only, in POSIX sh and awk so it runs unchanged on macOS and Linux. It reads the plugin's logs since a given time (24 hours by default), names each error and warning event with its fix, never hangs on a lock, turns awk warnings into one `WARN` line, and says "could not look" instead of `ok` when the log folder cannot be read.
+- **Old session folders are removed.** A session's folder under `~/.local/state/forward-compaction/` is removed once nothing in it has changed for 30 days, matching how long Claude Code keeps a transcript, so a chat that can still be resumed keeps its stored frontier. The sweep runs once per session after its first decision-log row and never touches the running session's own folder, the log folder or a symlinked folder. Another session's token-less lock older than a minute is swept too.
+
+### Changed
+
+- **`debug.jsonl` is a bounded ring.** Its `log-capped` row stays at debug level, and the doctor's log-size check skips it. Routine per-hook rows moved from `info.jsonl` to `debug.jsonl`.
+- **Quieter logs.** A rejected turn end with an outside cause is logged as info, and the unknown-window fault is logged once per session.
+
+### Fixed
+
+- **The plugin log writer never queues a written batch again.** It releases its lock by moving it aside, so a batch the lock proves written is not appended a second time. A mid-batch re-claim that times out appends the rest unlocked, a live lock from the older writer moved aside by mistake is put back, and an aborted written batch re-arms the failure streak.
+
 ## [2.10.0] — 2026-12-01
 
 ### Added
