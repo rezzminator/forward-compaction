@@ -4,7 +4,7 @@
 import { andList, DEFAULT_TOOL, k as kilo } from './nudge';
 import { keptSaid, PROMPTS_KEPT } from './ledger';
 import { experimental, EXPERIMENTAL_OPENING } from './frontier';
-import { fitSkills, pinned, SKILLS_LISTED_NOTE, SKILLS_MAX_CHARS } from './carry';
+import { skillSplit, SKILLS_LISTED_NOTE, SKILLS_MAX_CHARS } from './carry';
 import { fitTail, keptStart, keptTexts, messageTokens, splitAtCall, tokensOf, type BuiltMessage, type Sibling, type WakeMessage } from './kept';
 import { ordersSection } from './orders';
 import { num, unchangedNote, type Item, type StorageEntry } from './lists';
@@ -25,7 +25,7 @@ const iso = (at: number): string => new Date(at).toISOString();
  */
 const SHARE = { arrived: 0.25, notices: 0.05, siblings: 0.1, commands: 0.05 } as const;
 /** The plugin version that builds a wake, named in its facts header so a chat on an old build is visible; tests/layout.test.ts pins it to plugin.json. */
-export const PLUGIN_VERSION = '2.8.0';
+export const PLUGIN_VERSION = '2.9.0';
 /** An image the user attached: a built wake message holds only text (`session.compact`'s messages), so each is named, never silently gone. */
 const IMAGE = /\[Image #\d+\]/g;
 const IMAGE_NOTE = '$& (image not carried: the wake cannot hold images)';
@@ -120,6 +120,8 @@ type Shared<M> = {
   plan?: WakePlan;
   /** The skills and commands this wake carries whole besides the frontmatter-pinned ones: FORWARD_COMPACTION_KEEP_SKILLS (carry.ts `pinned`); every other one is listed. */
   pins?: readonly string[];
+  /** The skills and commands the keep_skills of the call whose frontier this wake installs named, loaded and unpinned (carry.ts `keepOutcome`), carried whole in this wake only; absent for a mechanical wake. */
+  keep?: readonly string[];
   /** The frontier as the plugin holds it, rendered (lists.ts `renderFrontier`): a frontier wake installs it, a mechanical wake shows it as it stands; '' or absent when nothing is held. */
   frontier?: string;
   /** The documents a sub-agent's brief names, already read by the adapter (brief-files.ts `readBriefFiles`); absent or empty, no section. */
@@ -263,17 +265,15 @@ function renderFacts<M>(input: Shared<M>, facts: WakeFacts, { siblings, files, r
   }
 
   const notCarried: string[] = [];
-  // a pinned skill carried whole within Claude Code's own post-compaction limits, outside B; every other one listed by
-  // name, source and description. The tail is fitted after them.
-  const whole = (s: WakeFacts['skills'][number]): boolean => pinned(s, input.pins ?? []);
+  // a pinned skill, or one the installing call's keep_skills named, carried whole within Claude Code's own post-compaction
+  // limits, outside B; every other one listed by name, source and description. The tail is fitted after them.
   const from = (s: WakeFacts['skills'][number]): string => `${s.source ?? 'unknown source'}${s.path === undefined ? '' : `, ${s.path}`}`;
-  const skills = fitSkills(facts.skills.filter(whole));
-  const carriedSkills = skills.carried.map((s) => `### ${s.skill} (${from(s)}, pinned)\n${s.text}`);
+  const skills = skillSplit(facts.skills, facts.unattributedSkills, input.pins ?? [], input.keep ?? []), listed = skills.listed;
+  const carriedSkills = skills.carried.map((s) => `### ${s.skill} (${from(s)}, ${skills.kept.includes(s.skill) ? 'named in your keep_skills' : 'pinned'})\n${s.text}`);
   if (carriedSkills.length > 0) sections.push(section(['## Skills in force, as loaded', ...carriedSkills].join('\n')));
-  const listed = facts.skills.filter((s) => !whole(s));
   for (const s of listed) notCarried.push(`- ${s.skill} (${from(s)})${s.description === undefined ? '' : `: ${s.description}`}`);
   for (const s of skills.skipped) notCarried.push(`- ${s.skill}: over the ${num(SKILLS_MAX_CHARS)}-character room for skills; call Skill ${s.skill}${s.path === undefined ? '' : ` or Read ${s.path}`} if it applies to you.`);
-  for (const s of facts.unattributedSkills) notCarried.push(`- ${s.skill}: loaded in this session by an unidentified party; call Skill ${s.skill} if it applies to you.`);
+  for (const s of skills.unattributed) notCarried.push(`- ${s.skill}: loaded in this session by an unidentified party; call Skill ${s.skill} if it applies to you.`);
   if (notCarried.length > 0) sections.push({ text: ['## Skills not carried', SKILLS_LISTED_NOTE, ...notCarried].join('\n'), content: listed.length > 0 });
 
   const work = facts.work;
@@ -419,10 +419,10 @@ export function buildWake<M extends WakeMessage>(input: BuildWakeInput<M>): Wake
     if (missing.length > 0) lines.push(`Your frontier has no ${andList(missing)}: re-establish ${missing.length === 1 ? 'it' : 'them'} from ${sourceOf(input.party)} and the messages below, and send ${missing.length === 1 ? 'it' : 'them'} in your next forward_compaction call.`);
     // The receipt's own experimental line moves to the wake's end, where it is read last.
     if (split?.own !== undefined) lines.push(`Your forward_compaction call returned:\n${split.own.split(`\n${EXPERIMENTAL_OPENING}`)[0]}`);
-    if (split === undefined) lines.push(`Your forward_compaction call is not in the transcript, so which messages came after it is unknown: ${kept > 0 ? `the newest ${kept} are kept verbatim after this one, some perhaps from before your frontier` : 'none is kept'}${dropped > 0 ? `; ${dropped} older did not fit and are gone (look_back finds an exact detail)` : ''}. Continue from ## Next.`);
+    if (split === undefined) lines.push(`Your forward_compaction call is not in the transcript, so which transcript entries came after it is unknown: ${kept > 0 ? `the newest ${kept} are kept verbatim after this one, some perhaps from before your frontier` : 'none is kept'}${dropped > 0 ? `; ${dropped} older did not fit and are gone (look_back finds an exact detail)` : ''}. Continue from ## Next.`);
     else {
-      if (kept > 0) lines.push(`The ${kept} messages after this one are what happened after you wrote it, kept verbatim. Continue from where they leave off.`);
-      if (dropped > 0) lines.push(`${dropped} older messages after your frontier did not fit and are gone (look_back finds an exact detail); call ${input.tool ?? DEFAULT_TOOL} again at your next milestone.`);
+      if (kept > 0) lines.push(`The ${kept} transcript entries after this one are what happened after you wrote it, kept verbatim. Continue from where they leave off.`);
+      if (dropped > 0) lines.push(`${dropped} older entries after your frontier did not fit and are gone (look_back finds an exact detail); call ${input.tool ?? DEFAULT_TOOL} again at your next milestone.`);
       if (kept === 0) lines.push('Nothing happened after you wrote it. Continue from ## Next.');
     }
     return experimental(lines.join('\n\n'), input.logDir);
@@ -435,8 +435,8 @@ export function mechanicalWake<M extends WakeMessage>(input: MechanicalWakeInput
   const frontier = input.frontier ?? '', reached = `${WAKE_OPENING.mechanical} Your context reached ${input.tokens === undefined ? 'a size not measured yet' : `${kilo(input.tokens)} tokens`}${why}, ${frontier === '' ? 'and you had not called forward_compaction' : 'before a forward_compaction call compacted it'}, so the plugin compacted it mechanically`; // a call made below its notice point changes the frontier and compacts nothing, so a held frontier does not say no call was made
   return assemble(input, input.messages, { siblings: [], files: [], recent: input.recent ?? [], mechanical: true }, ({ kept, dropped }) => experimental(
     frontier === ''
-      ? `${reached}: the facts above and your newest ${kept} messages below, kept verbatim; ${dropped} older messages are gone (look_back finds an exact detail). No objective or next step was written. Re-establish them from ${source} and the messages below, then continue${within(input.orders)}; call ${input.tool ?? DEFAULT_TOOL} at your next milestone.`
-      : `${reached}: the facts above, your frontier below as forward-compaction holds it, and your newest ${kept} messages after this one, kept verbatim; ${dropped} older messages are gone (look_back finds an exact detail). The frontier is as your last call left it: what you did after that call is missing from its ## Done, ## Remaining and ## Next, and the facts above show it (files touched, shell commands run, messages). Continue from where the messages leave off, or from its ## Next less every step the facts show done${within(input.orders)}; at your next milestone bring the frontier up to date with one ${input.tool ?? DEFAULT_TOOL} call: ${BY_NUMBER}${unchangedNote(frontier, ordersSection(input.orders ?? [], input.rounds))}\n\n${frontierBlock(frontier)}`,
+      ? `${reached}: the facts above and your newest ${kept} transcript entries below, kept verbatim; ${dropped} older entries are gone (look_back finds an exact detail). No objective or next step was written. Re-establish them from ${source} and the messages below, then continue${within(input.orders)}; call ${input.tool ?? DEFAULT_TOOL} at your next milestone.`
+      : `${reached}: the facts above, your frontier below as forward-compaction holds it, and your newest ${kept} transcript entries after this one, kept verbatim; ${dropped} older entries are gone (look_back finds an exact detail). The frontier is as your last call left it: what you did after that call is missing from its ## Done, ## Remaining and ## Next, and the facts above show it (files touched, shell commands run, messages). Continue from where the messages leave off, or from its ## Next less every step the facts show done${within(input.orders)}; at your next milestone bring the frontier up to date with one ${input.tool ?? DEFAULT_TOOL} call: ${BY_NUMBER}${unchangedNote(frontier, ordersSection(input.orders ?? [], input.rounds))}\n\n${frontierBlock(frontier)}`,
     input.logDir),
   'none');
 }
@@ -447,8 +447,8 @@ export function forkWake<M extends WakeMessage>(input: ForkWakeInput<M>): Wake<M
   const wake = assemble(input, input.messages.slice(older), { siblings: [], files: input.files ?? [] }, ({ kept, dropped }) => {
     const lines = [`${WAKE_OPENING.frontier} Below is your frontier, brought up to date by forward-compaction from the conversation at this compaction: continue from its ## Next${within(input.orders)}. ${CHANGES_ONLY}${unchangedNote(input.frontier, ordersSection(input.orders ?? [], input.rounds))}`, frontierBlock(input.frontier)];
     if (missing.length > 0) lines.push(`Your frontier has no ${andList(missing)}: re-establish ${missing.length === 1 ? 'it' : 'them'} from ${sourceOf(input.party)} and the messages below, and send ${missing.length === 1 ? 'it' : 'them'} in your next forward_compaction call.`);
-    const gone = older + dropped, notCarried = `${gone} older messages are not carried (look_back finds an exact detail).`;
-    if (kept > 0) lines.push(`${kept === 1 ? 'Your last message follows' : `Your last ${kept} messages follow`}, kept verbatim: continue from where they leave off.${gone > 0 ? ` ${notCarried}` : ''}`);
+    const gone = older + dropped, notCarried = `${gone} older entries are not carried (look_back finds an exact detail).`;
+    if (kept > 0) lines.push(`${kept === 1 ? 'The last transcript entry follows, kept verbatim: continue from where it leaves off.' : `The last ${kept} transcript entries follow, kept verbatim: continue from where they leave off.`}${gone > 0 ? ` ${notCarried}` : ''}`); // entries, never messages: Claude Code writes a reply as one entry per block (its thinking, its text, each tool call), and an entry after the reply can be the user's
     else lines.push(...(gone > 0 ? [notCarried] : []), 'Continue from ## Next.');
     return experimental(lines.join('\n\n'), input.logDir);
   }, 'all');
@@ -474,5 +474,5 @@ export function landedShort(before: number | undefined, after: number | undefine
 /** The landed line for an installed wake (an info row, never on screen), at the party's first reading after it (`after`), or at its end with `after` unknown. */
 export function landedLine(l: Landing, after?: number): string {
   if (l.kind === 'mechanical') return `forward-compaction: ${l.label} had no frontier at ${l.tokens === undefined ? 'an unmeasured size (no reading yet)' : kilo(l.tokens)} (ceiling ${kilo(l.ceiling)}) — mechanical wake installed, ${measured(l.before, after)}.`;
-  return `forward-compaction: ${l.label} frontier landed — ${measured(l.before, after)}; ${num(l.chars)} characters, ${l.facts} facts, ${l.kept} messages kept verbatim${l.dropped > 0 ? `, ${l.dropped} dropped` : ''}.`;
+  return `forward-compaction: ${l.label} frontier landed — ${measured(l.before, after)}; ${num(l.chars)} characters, ${l.facts} facts, ${l.kept} transcript entries kept verbatim${l.dropped > 0 ? `, ${l.dropped} dropped` : ''}.`;
 }

@@ -9,9 +9,9 @@ steps() { grep -E '^\| S[0-9]+ \|' "$here/scenario.md" | sed -E 's/^\| (S[0-9]+)
 
 if [ "${1:-}" = "--dry-run" ]; then
   n=$(steps | wc -l)
-  [ "$n" -ge 15 ] || { echo "drive: scenario.md has $n steps, expected S1-S15" >&2; exit 1; }
+  [ "$n" -ge 19 ] || { echo "drive: scenario.md has $n steps, expected S1-S19" >&2; exit 1; }
   steps | while IFS=$'\t' read -r id wait prompt; do
-    case $wait in main-turn|manual-compact|notification|busy|pull-back|queued|essay|waiting) ;; edit) [[ $prompt == *' ++ '* ]] || { echo "drive: $id edits with no ' ++ ' between the sent and the appended text" >&2; exit 1; } ;; *) echo "drive: $id has unknown wait '$wait'" >&2; exit 1 ;; esac
+    case $wait in main-turn|manual-compact|notification|busy|pull-back|queued|essay|waiting|interrupt) ;; edit) [[ $prompt == *' ++ '* ]] || { echo "drive: $id edits with no ' ++ ' between the sent and the appended text" >&2; exit 1; } ;; *) echo "drive: $id has unknown wait '$wait'" >&2; exit 1 ;; esac
     echo "drive (dry run): $id waits for $wait: ${prompt:0:60}..."
   done
   exit 0
@@ -120,6 +120,14 @@ steps | while IFS=$'\t' read -r id wait prompt; do
       wait_for "$id entry" "[ -n \"\$(newest_after session.append \"$before\" \"$key\")\" ]"
       entry=$(newest_after session.append "$before" "$key")
       wait_for "$id turn.complete" "[ \$(turns_after $entry) -gt 0 ]" ;;
+    interrupt)
+      # Escape while the Bash call the forward_compaction call came with sleeps: the turn ends unanswered, the frontier stays stored.
+      wait_for "$id forward_compaction call" "called_after $before"
+      wait_for "$id Bash call" "bash_after $before" 120 0.5
+      call=$(newest_after tool.call "$before" '__forward_compaction')
+      sleep 3
+      tmux send-keys -t "$target" Escape
+      (wait_for "$id interrupted turn.complete" "[ \$(turns_after $call) -gt 0 ]" 120) || echo "drive: $id saw no main turn.complete after Escape" >&2 ;;
     manual-compact) wait_for "$id manual session.compact" "[ \$(count session.compact '\"trigger\":\"manual\"') -gt $manual ]" ;;
     notification)
       wait_for "$id main turn.complete" "[ \$(count turn.complete) -gt $turns ]"

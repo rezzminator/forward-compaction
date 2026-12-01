@@ -13,11 +13,14 @@ import { register } from '../../plugins/forward-compaction/hooks/forward-compact
 import { onInto } from './engine.ts';
 import type { PATHS, Row } from '../../scripts/replay/recorder.ts';
 import { STATE_DIR } from '../../plugins/forward-compaction/src/disk.ts';
+import { INSTALL_PING_OFFLINE } from '../../plugins/forward-compaction/src/install-ping.ts';
 
 /** Options added after the live fixture was recorded: unset in a replay of a recording no row of which reads them. A name leaves the list when `npm run replay:record` records it. */
-export const OPTIONS_SINCE_RECORDING: readonly string[] = [];
+export const OPTIONS_SINCE_RECORDING: readonly string[] = [INSTALL_PING_OFFLINE, 'DO_NOT_TRACK', 'CI', 'GITHUB_ACTIONS', 'XDG_STATE_HOME']; // the install count's env reads, which no recording holds
 /** The session's directory a recording made before the plugin read it answers: the plugin only names its own folder after it. */
 export const REPLAY_ROOT = '/replay/project';
+/** The plugin's install folder: no recording holds it, since the install count alone reads it. */
+const REPLAY_PLUGIN_ROOT = '/replay/plugin';
 
 type Fn = (...args: any[]) => any;
 export type Outcome = { seq?: number; result?: any; error?: { message: string; code?: unknown } };
@@ -70,6 +73,8 @@ export const ANSWERS: Record<(typeof PATHS)[number], { from: 'recorded'; subject
   'fs.exists': { from: 'harness' },
   'clock.now': { from: 'harness' },
   'clock.after': { from: 'harness', sync: true },
+  'clock.sleep': { from: 'harness' },
+  'plugin.root': { from: 'harness', sync: true },
   'process.run': { from: 'harness' },
   'ui.log': { from: 'harness', sync: true },
   'ui.invalidate': { from: 'harness', sync: true },
@@ -89,7 +94,7 @@ export function loadFixture(path: string): Row[] {
 export function invocations(rows: readonly Row[]): Invocation[] {
   const byId = new Map<number, Invocation>();
   for (const row of [...rows].sort((a, b) => a.seq - b.seq)) {
-    if (row.phase === 'version') continue;
+    if (row.phase === 'version' || row.phase === 'draw') continue; // a draw row is what the engine drew, never a hook to replay
     if (row.phase === 'start') {
       byId.set(row.id, { id: row.id, hook: row.hook!, seq: row.seq, endSeq: Infinity, input: row.input, calls: [] });
       continue;
@@ -201,6 +206,7 @@ async function drive(recorded: Invocation[], root: string): Promise<Replay> {
           } else if (path === 'session.root') result = world.find((c) => c.path === 'session.root' && !c.error)?.result ?? REPLAY_ROOT;
           else if (path === 'fs.write') result = void files.set(args[0] as string, args[1] as string);
           else if (path === 'fs.exists') result = files.has(args[0] as string);
+          else if (path === 'plugin.root') result = REPLAY_PLUGIN_ROOT;
           else if (path === 'clock.after') result = { cancel: () => undefined }; // a timer never fires in replay
           else if (path === 'state.get') result = held.get(JSON.stringify(args[0])) ?? { value: undefined, version: 0 };
           else if (path === 'state.set') {
@@ -240,6 +246,7 @@ async function drive(recorded: Invocation[], root: string): Promise<Replay> {
     return new Proxy({}, {
       get: (_t, noun) => {
         if (typeof noun === 'symbol' || noun === 'then') return undefined;
+        if (noun === 'plugin') return { get root() { return answer('plugin.root', []); } };
         if (!nouns.has(noun)) nouns.set(noun, new Proxy({}, { get: (_m, verb) => (typeof verb === 'symbol' || verb === 'then' ? undefined : (...args: unknown[]) => answer(`${noun}.${verb}`, args)) }));
         return nouns.get(noun);
       },

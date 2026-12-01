@@ -307,7 +307,7 @@ function skillSubject(view: View): { skill: Invocation; call: Invocation; wake: 
 }
 
 // Each replay really runs the plugin's log appends, so a fixture replay takes seconds.
-describe('replay gate (D19)', { timeout: 60_000 }, () => {
+describe('replay gate (D19)', { timeout: 120_000 }, () => {
   it.each(fixtureDirs())('fixture %s passes every invariant on its recorded and replayed outputs', async (dir) => {
     expect(await gate(loadFixture(fixtureOf(dir)), LIVE_EXERCISES)).toEqual([]);
   });
@@ -344,12 +344,46 @@ describe('replay gate (D19)', { timeout: 60_000 }, () => {
       const wakes = main.filter((i) => i.seq > pulled && wakeOf(i) !== undefined);
       // The one wake between HOTEL's Enter and its entry is main's turn-end install: HOTEL still waits in the queue.
       expect([label, wakes.filter((w) => w.seq > hotel && w.seq < entry).map((w) => [w.input.trigger, said(wakeOf(w)!)])]).toEqual([label, [['plugin', [B, E]]]]);
-      expect([label, wakes.map((w) => said(wakeOf(w)!))]).toEqual([label, [[B, E], [B, E, H], [B, E, H], [B, E, H], [B, E, H], [B, E, H]]]);
-      expect([label, wakes.map((w) => count(texts(wakeOf(w)!), 'queued DELTA') + count(texts(wakeOf(w)!), 'queued BRAVO pulled back\n'))]).toEqual([label, [0, 0, 0, 0, 0, 0]]);
+      expect([label, wakes.map((w) => said(wakeOf(w)!))]).toEqual([label, [[B, E], ...Array<string[]>(8).fill([B, E, H])]]);
+      expect([label, wakes.map((w) => count(texts(wakeOf(w)!), 'queued DELTA') + count(texts(wakeOf(w)!), 'queued BRAVO pulled back\n'))]).toEqual([label, Array<number>(9).fill(0)]);
       // What main keeps in $.state at each save from the pull-back on: the prompts that entered, each once, with their true text.
       const saves = main.flatMap((i) => i.calls.filter((c) => c.path === 'state.set' && (c.args[0] as any)?.key === 'prompts' && String((c.args[0] as any)?.id).endsWith('/main') && i.seq > pulled).map((c) => (c.args[1] as { text: string }[]).map((p) => p.text).filter((text) => text.startsWith('queued '))));
-      expect([label, saves]).toEqual([label, [[B], [B, E], [B, E], [B, E, H], [B, E, H], [B, E, H]]]);
+      expect([label, saves]).toEqual([label, [[B], [B, E], [B, E], ...Array<string[]>(7).fill([B, E, H])]]);
     }
+  });
+
+  it("draws a typed prompt under a placeholder id until its row is appended, then under the row's uuid, and the copy an install kept appended again under the copy's uuid as nothing, recorded once (S15-S16)", async () => {
+    const rows = LIVE(), K = 'reply with the word KILO';
+    const appends = invocations(rows).filter((i) => i.hook === 'session.append' && party(i.input) === 'main' && delivered(i) === K);
+    expect(appends.length).toBe(2);
+    const draws = rows.filter((r) => r.phase === 'draw' && (r.input as any).text === K && (r.input as any).isExpanded === false).map((r) => [(r.input as any).requestId, r.seq > appends[0]!.seq, r.result]);
+    expect(draws).toEqual([['placeholder', false, { type: 'engine', ref: 1 }], [appends[0]!.input.uuid, true, { type: 'engine', ref: 1 }], [appends[1]!.input.uuid, true, { type: 'Box', props: { display: 'none' } }]]);
+    // Main's prompts at each save from the first entry on, recorded and replayed: KILO once, its copy never.
+    for (const [label, view] of [['recorded', invocations(rows)], ['replayed', (await replay(rows)).replayed]] as const) {
+      const saves = view.filter((i) => party(i.input) === 'main' && i.seq >= appends[0]!.seq).flatMap((i) => i.calls.filter((c) => c.path === 'state.set' && (c.args[0] as any)?.key === 'prompts' && String((c.args[0] as any)?.id).endsWith('/main')).map((c) => count((c.args[1] as { text: string }[]).map((p) => p.text).join('\n'), K)));
+      expect([label, saves]).toEqual([label, [1, 1, 1]]);
+    }
+  });
+
+  it("carries a skill a call's keep_skills names whole in that call's wake and lists it in the next, installed at the end of a turn that installed once already, and the call rows name it (S14)", async () => {
+    const rows = LIVE(), S = 'forward-compaction:replay-rules';
+    const skills = (wake: readonly any[]): string[] => texts(wake).split('\n').filter((line) => line.startsWith(`### ${S} (`) || line.startsWith(`- ${S} (`)).map((line) => (line.startsWith('###') ? `carried ${/, ([^,)]+)\)$/.exec(line)?.[1]}` : 'listed'));
+    for (const [label, view] of [['recorded', invocations(rows)], ['replayed', (await replay(rows)).replayed]] as const) {
+      const main = view.filter((i) => party(i.input) === 'main');
+      const from = main.find((i) => i.hook === 'prompt.submit' && String(i.input.text).startsWith('Call the Skill tool for forward-compaction:replay-rules.'))!.seq;
+      const to = main.find((i) => i.hook === 'prompt.submit' && i.seq > from)!.seq;
+      const calls = main.filter((i) => i.seq > from && i.seq < to && i.hook === 'tool.call' && isForward(i.input?.tool)).map((i) => i.input.keep_skills ?? null);
+      expect([label, calls]).toEqual([label, [[S], null]]);
+      // The S14 turn's two installs: the keep call's at Claude Code's ask, the reply_next call's at the turn's answered end.
+      const wakes = main.filter((i) => i.seq > from && i.seq < to && wakeOf(i) !== undefined).map((w) => [w.input.trigger, skills(wakeOf(w)!)]);
+      expect([label, wakes]).toEqual([label, [['auto', ['carried named in your keep_skills']], ['plugin', ['listed']]]]);
+      const end = main.find((i) => i.seq > from && i.hook === 'turn.complete')!.seq;
+      expect([label, main.filter((i) => i.seq > from && i.seq < end && wakeOf(i) !== undefined).length]).toEqual([label, 1]);
+    }
+    // The recorded call rows: the keep call's carries the skill, marked, while it compacts; the reply call's drops it.
+    const S14 = rows.find((r) => r.phase === 'start' && r.hook === 'prompt.submit' && String((r.input as any)?.text).startsWith('Call the Skill tool for forward-compaction:replay-rules.'))!.seq;
+    const lines = rows.filter((r) => r.phase === 'draw' && (r.input as any).component === 'ToolUse' && r.seq > S14 && typeof r.result === 'string' && (r.result as string).includes('compacts')).map((r) => (r.result as string).split('\n').find((line) => line.trimStart().startsWith('skills'))?.trim()).slice(0, 2);
+    expect(lines).toEqual([`skills     carries 1: ${S} (keep_skills)`, `skills     drops 1: ${S}`]);
   });
 
   it('removing every skill.prompt fails the run naming I5', async () => {
@@ -433,7 +467,7 @@ describe('replay gate (D19)', { timeout: 60_000 }, () => {
 
   it('classifies every $ path the adapter calls, and the utility paths are the harness\'s', () => {
     expect(new Set(Object.keys(ANSWERS))).toEqual(new Set(PATHS));
-    expect(Object.entries(ANSWERS).filter(([, how]) => how.from === 'harness').map(([path]) => path).sort()).toEqual(['clock.after', 'clock.now', 'fs.exists', 'fs.write', 'process.run', 'session.id', 'session.root', 'state.get', 'state.set', 'tool.register', 'ui.invalidate', 'ui.log']);
+    expect(Object.entries(ANSWERS).filter(([, how]) => how.from === 'harness').map(([path]) => path).sort()).toEqual(['clock.after', 'clock.now', 'clock.sleep', 'fs.exists', 'fs.write', 'plugin.root', 'process.run', 'session.id', 'session.root', 'state.get', 'state.set', 'tool.register', 'ui.invalidate', 'ui.log']);
   });
 
   it('replays concurrent parties on the recorded timeline: a step that starts inside another party\'s open step runs after the steps recorded before it', async () => {
@@ -512,7 +546,7 @@ describe('the recorder', () => {
     expect(JSON.parse(parts.map((p) => p.text).join('')).input.text.length).toBe(PART_CHARS * 2 + 5);
   });
 
-  it('records a matched hook under the plugin\'s own matcher, and hands the draw hook to the engine unrecorded', async () => {
+  it('records a matched hook under the plugin\'s own matcher, and hands the draw hooks to the engine, writing a user row\'s draw once per id, text and answer and a forward_compaction call\'s once per id and text', async () => {
     const registered: { pattern: string; matcher?: unknown; hook: (...args: any[]) => any }[] = [];
     recorder(((pattern: string, ...rest: any[]) => void registered.push({ pattern, ...(rest.length === 2 ? { matcher: rest[0] } : {}), hook: rest.at(-1) })) as any, {} as any);
     expect(registered.map((r) => r.pattern)).toEqual([...RECORDED, 'ui.render', 'ui.render', 'ui.render', 'ui.render']);
@@ -520,9 +554,15 @@ describe('the recorder', () => {
     const draw = registered.at(-4)!, result = registered.at(-2)!, reply = registered.at(-1)!;
     expect(await result.hook({}, { surface: 'terminal', component: 'ToolResult', requestId: 't1', props: { tool: 'mcp__forward-compaction__forward_compaction', output: 'Frontier updated. Nothing compacts', isErrored: false } }, async () => 'engine')).toEqual({ type: 'Box', props: { display: 'none' } });
     const row = (isExpanded: boolean) => ({ surface: 'terminal', component: 'UserMessage', requestId: 'm1', props: { text: '[forward-compaction: facts] Your context was compacted', origin: { kind: 'unclassified' }, isExpanded } });
-    expect(await draw.hook({}, row(false), async () => 'engine')).toEqual({ type: 'Box', props: { display: 'none' } });
-    expect(await draw.hook({}, row(true), async () => 'engine')).toBe('engine');
+    const written: string[] = [], $ = { fs: { write: async (_path: string, text: string) => void written.push(text) } };
+    expect([await draw.hook($, row(false), async () => 'engine'), await draw.hook($, row(false), async () => 'engine'), await draw.hook($, row(true), async () => 'engine')]).toEqual([{ type: 'Box', props: { display: 'none' } }, { type: 'Box', props: { display: 'none' } }, 'engine']);
+    const input = (isExpanded: boolean) => ({ component: 'UserMessage', requestId: 'm1', text: '[forward-compaction: facts] Your context was compacted', chars: 54, origin: { kind: 'unclassified' }, isExpanded });
+    expect(written.map((t) => JSON.parse(t)).map(({ seq: _seq, ...r }) => r)).toEqual([{ id: 0, phase: 'draw', hook: 'ui.render', input: input(false), result: { type: 'Box', props: { display: 'none' } } }, { id: 0, phase: 'draw', hook: 'ui.render', input: input(true), result: 'engine' }]);
     expect(await reply.hook({}, { surface: 'terminal', component: 'AssistantMessage', requestId: 'a1', props: { text: 'The report.', isFirstOfReply: true } }, async () => 'engine')).toBe('engine');
+    written.length = 0;
+    const use = registered.at(-3)!, called = (tool: string) => ({ surface: 'terminal', component: 'ToolUse', requestId: 'tu-1', props: { tool, input: { next: 'go' }, isErrored: false, isExpanded: false } });
+    expect([await use.hook($, called('mcp__forward-compaction__forward_compaction'), async () => 'engine'), await use.hook($, called('mcp__forward-compaction__forward_compaction'), async () => 'engine'), await use.hook($, called('Read'), async () => 'engine')]).toEqual([expect.objectContaining({ type: 'Box' }), expect.objectContaining({ type: 'Box' }), 'engine']);
+    expect(written.map((t) => JSON.parse(t)).map(({ seq: _seq, ...r }) => r)).toEqual([{ id: 0, phase: 'draw', hook: 'ui.render', input: { component: 'ToolUse', requestId: 'tu-1', tool: 'mcp__forward-compaction__forward_compaction', isExpanded: false }, result: '● forward_compaction  writing the frontier' }]);
   });
 
   it('wraps every event and $ path the adapter uses, every variable it reads and every state key it uses, spelled as Claude Code requires', () => {

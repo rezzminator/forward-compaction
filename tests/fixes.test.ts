@@ -1,6 +1,6 @@
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { fakeEngine, usage, type Script } from './fakes/engine.ts';
 import { fromFacts, store, transcript } from './fakes/session.ts';
 
@@ -242,6 +242,21 @@ describe('L8 + L9: one row per registration failure, and every error and warning
     ]);
     expect(warnings.map((r) => [r.event, r.where])).toContainEqual(['compact-window', 'hooks/forward-compaction.ts#sessionBegins']);
     expect([...errors, ...warnings].filter((r) => r.event === 'error' || r.event === 'warning' || r.where === 'hooks/forward-compaction.ts#record')).toEqual([]);
+  });
+
+  it('logs a failed install ping as one warning row per session start naming its origin, and still starts the session', async () => {
+    const f = fakeEngine({ window: 1_000_000, env: { CLAUDE_CODE_AUTO_COMPACT_WINDOW: '100000' } });
+    fakes.push(f);
+    f.$.env.get = async (name: string) => { if (name === 'DO_NOT_TRACK') throw new Error('denied'); return f.vars[name]; };
+    const error = 'denied';
+    const detail = { step: 'env', endpoint: 'https://install-ping.rezzminator.workers.dev/v1/ping', path: '', error };
+    const row = [`forward-compaction: install ping failed at env: ${error}; nothing is sent until the next session start`, 'hooks/forward-compaction.ts#installPingStart', detail];
+    const failed = async () => (await levels(f, 'warnings.jsonl')).filter((r) => r.event === 'install-ping-failed').map((r) => [r.msg, r.where, r.detail]);
+    expect(await f.dispatch('session.start', { reason: 'startup' }, async () => ({ started: true }))).toMatchObject({ started: true });
+    await vi.waitFor(async () => { expect(await failed()).toEqual([row]); }, { timeout: 2000 });
+    // The next session start of the same plugin load tries again.
+    await f.dispatch('session.start', { reason: 'clear' }, async () => ({}));
+    await vi.waitFor(async () => { expect(await failed()).toEqual([row, row]); }, { timeout: 2000 });
   });
 
   it('tries a failed registration again on a later hook once its wait is over, past REGISTER_TRIES, so the tool comes back', async () => {

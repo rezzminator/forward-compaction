@@ -77,6 +77,18 @@ describe('a /compact typed in an idle main chat', () => {
     expect(picked(await rows(f), 'compact', ['decision', 'why'])).toEqual([{ decision: 'install', why: 'fork' }]);
   });
 
+  it("a fork's keep_skills carries a loaded skill whole in the wake it writes, its context small or not", async () => {
+    const f = await begin({ fork: () => ({ ...ANSWER, text: JSON.stringify({ ...SECTIONS, keep_skills: ['notes'] }) }) });
+    await f.dispatch('tool.call', { tool: 'Skill', tool_use_id: 'tu-notes', skill: 'notes' }, async () => {
+      await f.dispatch('skill.prompt', { skill: 'notes', text: 'NOTES BODY', frontmatter: {}, source: 'user', path: '/s/notes/SKILL.md' }, async () => ({ text: 'NOTES BODY' }));
+      return { result: 'loaded' };
+    });
+    await step(f, 20_000);
+    const out = await compact(f);
+    expect(out.messages.at(-3).text).toContain('## Skills in force, as loaded\n### notes (user, /s/notes/SKILL.md, named in your keep_skills)\nNOTES BODY\n\n');
+    expect(picked(await rows(f), 'stored', ['writer', 'compacts', 'keep'])).toEqual([{ writer: 'fork', compacts: false, keep: { kept: ['notes'], pinned: [], unknown: [] } }]);
+  });
+
   const failures: [string, Script['fork'], string, number][] = [
     ['nothing to fork', () => ({ isAnswered: false, reason: 'nothing-to-fork' }), 'nothing-to-fork', 1],
     ['aborted', () => ({ isAnswered: false, reason: 'aborted' }), 'aborted', 1],

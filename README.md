@@ -5,9 +5,9 @@
 **Claude Code compaction without the wait. The model writes its own handoff while it still remembers everything, so your exact words carry through.**
 
 [![Claude Code plugin](https://img.shields.io/badge/Claude%20Code-plugin-D97757)](https://docs.claude.com/en/docs/claude-code/plugins)
-[![Version](https://img.shields.io/badge/version-2.8.0-blue)](./CHANGELOG.md)
+[![Version](https://img.shields.io/badge/version-2.9.0-blue)](./CHANGELOG.md)
 [![License: MIT](https://img.shields.io/badge/license-MIT-green)](./LICENSE)
-[![Tests](https://img.shields.io/badge/tests-1219%20passing-brightgreen)](#development)
+[![Tests](https://img.shields.io/badge/tests-1263%20passing-brightgreen)](#development)
 [![Built with Professor](https://img.shields.io/badge/built%20with-Professor-8A2BE2)](https://github.com/rezzminator/professor)
 
 </div>
@@ -94,6 +94,8 @@ Inside a chat, the same two steps are `/plugin marketplace add rezzminator/forwa
 
 **3. Start a new Claude Code session**, so the variables and the plugin are both loaded.
 
+Optional: to send no anonymous install count, set `FORWARD_COMPACTION_INSTALL_PING_OFFLINE=1` (or `DO_NOT_TRACK=1`) in the environment Claude Code starts with: your shell profile, or the `env` block of `~/.claude/settings.json`. See [Install count](#install-count).
+
 To update later:
 
 ```sh
@@ -164,6 +166,7 @@ forward_compaction({
 | `decisions`, `done`, `remaining`, `blocked`, `findings` | Your rulings on how something gets done; the finished pieces, each with how it was verified; every step left, in order; what waits on whom; the model's own notes, errors and commands it will need again. |
 | `storage` | Markdown files the model keeps for a later step, each with a description; every compaction lists them, and the model reads or edits them with Read and Edit. |
 | `load_files` | Files to read back in after the compaction, up to 250 lines each; a binary file is named, never carried. |
+| `keep_skills` | Names of loaded skills or commands whose text the compaction this call feeds carries whole, for that call only: a later call without them keeps none. Every other skill is listed by name and description. |
 | `model` | The model the main chat continues on, set only when you ask for it in your own words. It applies from main's first request after its next compaction, never earlier: that request starts a new prompt cache, so the switch costs none. A call that compacts nothing leaves main on its model until then. A sub-agent's call ignores it. |
 
 `model` changes the model of each of main's requests as it goes out, and nothing else: Claude Code's own header and `/model` keep showing the earlier model, and your saved default model is never touched. The name is tried first with one small request, a one-word reply that counts toward the session's cost; a name Claude Code does not answer changes nothing, and the call's reply and one warning line say why. One screen line names the model that answers. A fork of the main chat started while the switch is on runs on the switched model too, as it reads main's cached context. The switch survives `/reload-plugins` and a resumed chat, and ends when Claude Code gives main another model (`/model`, a relaunch, or Claude Code's own fallback); a name the trial passes that Claude Code still does not take for main (an alias of the model main is on) is answered by the earlier model and ends the switch with a warning line.
@@ -174,7 +177,7 @@ Outside the expanded view (ctrl+o, `--verbose`, an export) the call's row in the
 
 <img src="docs/assets/forward-compaction-call.png" width="640" alt="A forward_compaction call's row in the transcript: frontier stored, compacts before the next request. orders 6; decisions 7; done 33, two added; remaining 1, one added and one removed; blocked 0; findings 10; objective unchanged; next replaced; storage none; load_files none; wrote 2,975 chars of arguments; frontier 44,233 chars in 57 items; done split, 14 newest in the wake and 19 earlier in done-earlier.md.">
 
-Each list takes `{add, remove, edit}`: texts to add, item numbers to remove, `{id, text}` to replace an item's text. An item's number never changes and is never reused. At a compaction each list item shows how many compactions it has passed unchanged (`[3 rounds unchanged]`), counted by the plugin, so the model sees what has gone stale and removes it. The done list shows its newest items while their texts fit `FORWARD_COMPACTION_DONE_MAX_CHARS`; the earlier ones stand whole in `done-earlier.md` beside the handoff's files, which the compaction names by its path, and are still edited or removed by their numbers. An item leaves that file only when it is removed, or once the model has read a compaction that shows it. The call is never refused: the reply gives the new numbers and one line per change, names anything it skipped, gives the handoff's size, and says when the handoff will install; past `FORWARD_COMPACTION_FRONTIER_WARN_CHARS` a handoff with no list item is also asked for a shorter objective and next. An item that left (removed, or the text an edit replaced) is shown by its first 80 characters, its whole text staying in the list's history file. A list, `storage` or `load_files` value sent as the text of its own JSON is read as that JSON, and one whose JSON does not parse is repaired, each with a note in the reply, and a repaired field makes the call wait one request before it installs; the reply says so and names when the frontier installs. Old call shapes are never refused: `standing_orders` entries are taken as `orders.add`, and `lifted`, `keep_skills`, `drop_files`, `drop_skills` and a `load_files` entry's `later` are answered by a note. Everything is written to disk as it arrives, and what leaves a list, a text or the storage goes to a history folder beside it, so a restarted chat keeps every number; [State on disk](./docs/spec.md#state-on-disk) has the layout.
+Each list takes `{add, remove, edit}`: texts to add, item numbers to remove, `{id, text}` to replace an item's text. An item's number never changes and is never reused. At a compaction each list item shows how many compactions it has passed unchanged (`[3 rounds unchanged]`), counted by the plugin, so the model sees what has gone stale and removes it. The done list shows its newest items while their texts fit `FORWARD_COMPACTION_DONE_MAX_CHARS`; the earlier ones stand whole in `done-earlier.md` beside the handoff's files, which the compaction names by its path, and are still edited or removed by their numbers. An item leaves that file only when it is removed, or once the model has read a compaction that shows it. The call is never refused: the reply gives the new numbers and one line per change, names anything it skipped, gives the handoff's size, and says when the handoff will install; past `FORWARD_COMPACTION_FRONTIER_WARN_CHARS` a handoff with no list item is also asked for a shorter objective and next. An item that left (removed, or the text an edit replaced) is shown by its first 80 characters, its whole text staying in the list's history file. A list, `storage` or `load_files` value sent as the text of its own JSON is read as that JSON, and one whose JSON does not parse is repaired, each with a note in the reply, and a repaired field makes the call wait one request before it installs; the reply says so and names when the frontier installs. Old call shapes are never refused: `standing_orders` entries are taken as `orders.add`, and `lifted`, `drop_files`, `drop_skills` and a `load_files` entry's `later` are answered by a note. Everything is written to disk as it arrives, and what leaves a list, a text or the storage goes to a history folder beside it, so a restarted chat keeps every number; [State on disk](./docs/spec.md#state-on-disk) has the layout.
 
 ### `look_back`
 
@@ -233,6 +236,23 @@ The plugin writes its logs to `~/.local/state/forward-compaction/logs/`, or to `
 - `issues.md`: notes a model appends when the plugin gave it trouble.
 
 Only errors reach the screen, besides the one line a model switch says when it begins, ends or refuses a name. Logs never hold handoff or transcript text, and the log files rotate on their own; [State on disk](./docs/spec.md#state-on-disk) has the sizes and retention.
+
+## Install count
+
+At each session start, forward-compaction sends at most one anonymous ping per UTC day, in the
+background, to `https://install-ping.rezzminator.workers.dev/v1/ping`, so the project can count real installs; the
+session start never waits for it. The ping carries exactly: a random id (a UUIDv4 generated once and kept in
+`${XDG_STATE_HOME:-$HOME/.local/state}/forward-compaction/install-id`, never derived from the machine or you), the product
+`forward-compaction`, the version from the plugin's manifest, the OS and CPU architecture (read with `uname -s -m`), an
+empty plugin list, and the event: `install` until a ping is stored, `daily` after that. The day of the last stored
+ping is kept beside the id in `install-ping-day`; both files are private (0600, in a 0700 directory). The counter
+stores one row per day and id, with the country Cloudflare places the request in (a two-letter code); it never stores your IP address, user name or request headers, and the ping carries
+no prompt, path, setting or session data. The start that creates the id says once on screen that the count is on.
+
+Set `FORWARD_COMPACTION_INSTALL_PING_OFFLINE=1` or `DO_NOT_TRACK=1` (any value but `0` or `false`) to turn it off: nothing
+is sent and no file is created. Nothing is sent under CI (`CI` set to anything but `0` or `false`, or
+`GITHUB_ACTIONS=true`) or from forward-compaction's own tests. A failed ping is logged as an `install-ping-failed` warning
+and not retried until the next session start.
 
 ## Limits
 

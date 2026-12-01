@@ -10,7 +10,7 @@ const ROWS = 'rows';
 /** Characters per written part: at most 1.5 MiB of UTF-8, far below the 4 MiB Claude Code refuses (A2). */
 export const PART_CHARS = 512 * 1024;
 
-export type Row = { seq: number; id: number; phase: 'version' | 'start' | 'call' | 'next' | 'nextResult' | 'end'; hook?: string; path?: string; input?: unknown; args?: unknown; result?: unknown; error?: unknown; sync?: true };
+export type Row = { seq: number; id: number; phase: 'version' | 'start' | 'call' | 'next' | 'nextResult' | 'end' | 'draw'; hook?: string; path?: string; input?: unknown; args?: unknown; result?: unknown; error?: unknown; sync?: true };
 
 let seq = 0;
 let invocations = 0;
@@ -56,7 +56,7 @@ async function writeVersion($: EngineInterface): Promise<void> {
 }
 
 /** The plugin's environment reads, each spelled as the literal Claude Code requires; `tests/replay.test.ts` holds this list to the adapter's. */
-export const ENV_NAMES = ['HOME', 'PLUGIN_LOG_DIR', 'CLAUDE_CONFIG_DIR', 'FORWARD_COMPACTION_MAIN_MAX_CONTEXT', 'FORWARD_COMPACTION_MAIN_CEILING', 'FORWARD_COMPACTION_MAIN_NUDGE_ROOM', 'FORWARD_COMPACTION_MAIN_NUDGE_START', 'FORWARD_COMPACTION_MAIN_NUDGE_EVERY', 'FORWARD_COMPACTION_MAIN_FINISH_START', 'FORWARD_COMPACTION_SUBAGENT_MAX_CONTEXT', 'FORWARD_COMPACTION_SUBAGENT_CEILING', 'FORWARD_COMPACTION_SUBAGENT_NUDGE_ROOM', 'FORWARD_COMPACTION_SUBAGENT_NUDGE_START', 'FORWARD_COMPACTION_SUBAGENT_NUDGE_EVERY', 'FORWARD_COMPACTION_CEILING_NATIVE', 'FORWARD_COMPACTION_IGNORE_MODELS', 'FORWARD_COMPACTION_KEEP_SKILLS', 'FORWARD_COMPACTION_SUBAGENT_CALL_COMPACTS', 'FORWARD_COMPACTION_FRONTIER_WARN_CHARS', 'FORWARD_COMPACTION_DONE_MAX_CHARS', 'FORWARD_COMPACTION_DEBUG', 'FORWARD_COMPACTION_MAIN_FORK', 'FORWARD_COMPACTION_MAIN_FORK_EFFORT'] as const;
+export const ENV_NAMES = ['HOME', 'PLUGIN_LOG_DIR', 'CLAUDE_CONFIG_DIR', 'FORWARD_COMPACTION_MAIN_MAX_CONTEXT', 'FORWARD_COMPACTION_MAIN_CEILING', 'FORWARD_COMPACTION_MAIN_NUDGE_ROOM', 'FORWARD_COMPACTION_MAIN_NUDGE_START', 'FORWARD_COMPACTION_MAIN_NUDGE_EVERY', 'FORWARD_COMPACTION_MAIN_FINISH_START', 'FORWARD_COMPACTION_SUBAGENT_MAX_CONTEXT', 'FORWARD_COMPACTION_SUBAGENT_CEILING', 'FORWARD_COMPACTION_SUBAGENT_NUDGE_ROOM', 'FORWARD_COMPACTION_SUBAGENT_NUDGE_START', 'FORWARD_COMPACTION_SUBAGENT_NUDGE_EVERY', 'FORWARD_COMPACTION_CEILING_NATIVE', 'FORWARD_COMPACTION_IGNORE_MODELS', 'FORWARD_COMPACTION_KEEP_SKILLS', 'FORWARD_COMPACTION_SUBAGENT_CALL_COMPACTS', 'FORWARD_COMPACTION_FRONTIER_WARN_CHARS', 'FORWARD_COMPACTION_DONE_MAX_CHARS', 'FORWARD_COMPACTION_DEBUG', 'FORWARD_COMPACTION_MAIN_FORK', 'FORWARD_COMPACTION_MAIN_FORK_EFFORT', 'FORWARD_COMPACTION_INSTALL_PING_OFFLINE', 'DO_NOT_TRACK', 'CI', 'GITHUB_ACTIONS', 'XDG_STATE_HOME'] as const;
 
 function envGet($: EngineInterface, name: string): Promise<string | undefined> {
   switch (name) {
@@ -83,6 +83,11 @@ function envGet($: EngineInterface, name: string): Promise<string | undefined> {
     case 'FORWARD_COMPACTION_DEBUG': return $.env.get('FORWARD_COMPACTION_DEBUG');
     case 'FORWARD_COMPACTION_MAIN_FORK': return $.env.get('FORWARD_COMPACTION_MAIN_FORK');
     case 'FORWARD_COMPACTION_MAIN_FORK_EFFORT': return $.env.get('FORWARD_COMPACTION_MAIN_FORK_EFFORT');
+    case 'FORWARD_COMPACTION_INSTALL_PING_OFFLINE': return $.env.get('FORWARD_COMPACTION_INSTALL_PING_OFFLINE');
+    case 'DO_NOT_TRACK': return $.env.get('DO_NOT_TRACK');
+    case 'CI': return $.env.get('CI');
+    case 'GITHUB_ACTIONS': return $.env.get('GITHUB_ACTIONS');
+    case 'XDG_STATE_HOME': return $.env.get('XDG_STATE_HOME');
     default: throw new Error(`recorder: env ${name} is not in ENV_NAMES (scripts/replay/recorder.ts)`);
   }
 }
@@ -122,7 +127,7 @@ const given = (...args: unknown[]): unknown[] => {
  * this list to the adapter's. Each call is answered by the engine and written with its path, arguments and outcome;
  * a path missing here is written as an error row and throws, so the recording shows it.
  */
-export const PATHS = ['agent.list', 'clock.after', 'clock.now', 'env.get', 'fs.exists', 'fs.read', 'fs.stat', 'fs.write', 'http.fetch', 'model.complete', 'model.fork', 'process.run', 'session.authorize', 'session.compact', 'session.cwd', 'session.id', 'session.messages', 'session.root', 'session.usage', 'state.get', 'state.set', 'tool.register', 'ui.invalidate', 'ui.log'] as const;
+export const PATHS = ['agent.list', 'clock.after', 'clock.now', 'clock.sleep', 'env.get', 'fs.exists', 'fs.read', 'fs.stat', 'fs.write', 'http.fetch', 'model.complete', 'model.fork', 'plugin.root', 'process.run', 'session.authorize', 'session.compact', 'session.cwd', 'session.id', 'session.messages', 'session.root', 'session.usage', 'state.get', 'state.set', 'tool.register', 'ui.invalidate', 'ui.log'] as const;
 /** Written to a row in place of the handle `$.session.authorize()` answers, in that answer and in the request that spends it: the handle stands for the session's credential, so no row carries it, and a replayed lookup passes this word back as recorded. */
 export const CREDENTIAL_HANDLE = 'credential-handle';
 
@@ -148,11 +153,12 @@ function engineFor($: EngineInterface, id: number): any {
       },
     );
   };
-  const surface: Record<string, Record<string, (...args: any[]) => unknown>> = {
+  const surface: Record<string, Record<string, unknown>> = {
     agent: { list: () => call('agent.list', [], () => $.agent.list()) },
     clock: {
       now: () => call('clock.now', [], () => $.clock.now()),
       after: (ms: number, fn: () => void) => call('clock.after', [ms, fn], () => $.clock.after(ms, fn)),
+      sleep: (ms: number) => call('clock.sleep', [ms], () => $.clock.sleep(ms)),
     },
     env: { get: (name: string) => call('env.get', [name], () => envGet($, name)) },
     fs: {
@@ -166,6 +172,7 @@ function engineFor($: EngineInterface, id: number): any {
       complete: (request: any, options?: any) => call('model.complete', given(request, options), () => (options === undefined ? $.model.complete(request) : $.model.complete(request, options))),
       fork: (request: any) => call('model.fork', [request], () => $.model.fork(request)),
     },
+    plugin: { get root() { return call('plugin.root', [], () => $.plugin.root); } },
     process: { run: (argv: string[], init?: any) => call('process.run', given(argv, init), () => $.process.run(argv, init)) },
     session: {
       authorize: () => call('session.authorize', [], () => $.session.authorize(), (auth: any) => (auth ? { ...auth, handle: CREDENTIAL_HANDLE } : auth)),
@@ -262,9 +269,35 @@ export const RECORDED = ['session.start', 'tool.call', 'session.compact', 'turn.
 let unrecorded: string[] = [];
 /** The recorded events the plugin registers under a matcher, each recorded under that same matcher: what the engine narrows to is what the recording holds. */
 export const MATCHED: Partial<Record<(typeof RECORDED)[number], Record<string, string | readonly string[]>>> = { 'session.append': { door: ['delivery', 'prompt', 'command'] } };
-/** The plugin's draw hooks reach the engine as registered and are never recorded: a draw decides nothing a replay holds, and tests/wake-row.test.ts and tests/call-row.test.ts hold what they draw. */
+/** The plugin's draw hooks reach the engine as registered and are never replayed: a draw decides nothing a replay holds, and tests/wake-row.test.ts and tests/call-row.test.ts hold what they draw. A `UserMessage` draw is written as a `draw` row (`userDraw`), so the recording holds the id Claude Code draws each user row under, and so is a forward_compaction call's `ToolUse` draw (`callDraw`), so it holds what the call's row drew. */
 export const DRAWN = { event: 'ui.render', matchers: [{ component: 'UserMessage' }, { component: 'ToolUse' }, { component: 'ToolResult' }, { component: 'AssistantMessage' }] } as const;
 const draws = new Map<string, (...args: any[]) => any>();
+const drawn = new Set<string>();
+/** A `UserMessage` draw: the plugin's answer, written once per id, text and answer (`engine` when it passed the row on), with the head of the text. */
+function userDraw($: EngineInterface, e: any, next: (e: any) => unknown): unknown {
+  let passed: unknown, called = false;
+  const answer = (draws.get('UserMessage') ?? passOn)(undefined, e, (x: unknown) => ((called = true), (passed = next(x))));
+  const write = (result: unknown): unknown => {
+    const text = String(e?.props?.text ?? ''), drew = called && result === passed ? 'engine' : result, key = json([e?.requestId, text, e?.props?.isExpanded, drew]);
+    if (!drawn.has(key)) (drawn.add(key), writeRow($, { id: 0, phase: 'draw', hook: 'ui.render', input: { component: 'UserMessage', requestId: e?.requestId, text: text.slice(0, 200), chars: text.length, origin: e?.props?.origin, isExpanded: e?.props?.isExpanded }, result: drew }));
+    return result;
+  };
+  return answer instanceof Promise ? answer.then(write) : write(answer);
+}
+/** A drawn tree's text: a column's children one line each, a row's run together. */
+const flat = (node: unknown): string => (typeof node === 'string' ? node : typeof node === 'object' && node !== null ? ((node as any).children ?? []).map(flat).join((node as any).props?.flexDirection === 'column' ? '\n' : '') : '');
+/** A forward_compaction call's `ToolUse` draw: the plugin's answer as its text (`engine` when it passed the row on), written once per id, expansion and text; every other tool's row passes unrecorded. */
+function callDraw($: EngineInterface, e: any, next: (e: any) => unknown): unknown {
+  let passed: unknown, called = false;
+  const answer = (draws.get('ToolUse') ?? passOn)(undefined, e, (x: unknown) => ((called = true), (passed = next(x))));
+  if (typeof e?.props?.tool !== 'string' || !e.props.tool.endsWith('__forward_compaction')) return answer;
+  const write = (result: unknown): unknown => {
+    const drew = called && result === passed ? 'engine' : flat(result), key = json(['ToolUse', e?.requestId, e?.props?.isExpanded, drew]);
+    if (!drawn.has(key)) (drawn.add(key), writeRow($, { id: 0, phase: 'draw', hook: 'ui.render', input: { component: 'ToolUse', requestId: e?.requestId, tool: e.props.tool, isExpanded: e?.props?.isExpanded }, result: drew }));
+    return result;
+  };
+  return answer instanceof Promise ? answer.then(write) : write(answer);
+}
 
 export const register: Register = (on: On, options) => {
   const result = plugin(((pattern: string, ...rest: any[]) => {
@@ -295,8 +328,8 @@ export const register: Register = (on: On, options) => {
   on('classic.Stop', async ($, e, next) => invoke('classic.Stop', $, e, next) as any);
   on('classic.SubagentStop', async ($, e, next) => invoke('classic.SubagentStop', $, e, next) as any);
   on('session.end', async ($, e, next) => invoke('session.end', $, e, next) as any);
-  on('ui.render', { component: 'UserMessage' }, (_$, e, next) => (draws.get('UserMessage') ?? passOn)(undefined, e, next)); // a draw reads no `$`
-  on('ui.render', { component: 'ToolUse' }, (_$, e, next) => (draws.get('ToolUse') ?? passOn)(undefined, e, next));
+  on('ui.render', { component: 'UserMessage' }, ($, e, next) => userDraw($, e, next) as any); // the draw's own `$` writes its row; the plugin's draw reads none
+  on('ui.render', { component: 'ToolUse' }, ($, e, next) => callDraw($, e, next) as any);
   on('ui.render', { component: 'ToolResult' }, (_$, e, next) => (draws.get('ToolResult') ?? passOn)(undefined, e, next));
   on('ui.render', { component: 'AssistantMessage' }, (_$, e, next) => (draws.get('AssistantMessage') ?? passOn)(undefined, e, next));
   return result;

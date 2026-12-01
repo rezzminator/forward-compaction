@@ -1,6 +1,7 @@
 // A frontier without its objective or next, and a call a broken field may have ended early, are stored, never refused: the install waits one request for the rest, then the frontier installs as it is, its wake naming what it lacks.
 import { afterEach, describe, expect, it } from 'vitest';
 import { begin, cleanup, fromFacts, rows, spawn, step, store, transcript, A1, FORWARD, SECTIONS, type Fake } from './fakes/session.ts';
+import { typePrompt } from './fakes/engine.ts';
 
 afterEach(cleanup);
 
@@ -139,6 +140,63 @@ describe('a call that sets reply_next holds one ask for the reply, and installs 
     expect([await draw(f, 'm-copy'), await draw(f, 'm-copy'), await draw(f, 'm-reply'), await draw(f, 'm-later'), await draw(f, 'm-other', 'another reply')]).toEqual([NOTHING, NOTHING, ENGINE, ENGINE, ENGINE]);
     expect(await asks(f)).toEqual([['main', 'skip', 'reply-next'], ['main', 'install', 'stored']]);
     expect((await rows(f)).filter((row) => row.event === 'stored').map((row) => [row.replyNext ?? null, row.waits ?? null])).toEqual([[true, null]]);
+  });
+
+  it('installs at the turn end a reply_next call made after an install earlier in the same turn, the reply kept', async () => {
+    const f = await begin();
+    await step(f, 64_000);
+    await store(f, undefined, 'tu-1');
+    await f.dispatch('session.compact', { trigger: 'auto', messages: transcript('tu-1') }, async () => ({ skip: 'native ran' }));
+    for (const tokens of [20_000, 21_000, 64_000]) await step(f, tokens);
+    await replying(f);
+    expect(await ask(f)).toEqual({ skip: HELD });
+    await step(f, 66_000);
+    await answer(f);
+    expect(f.compactCalls).toEqual([[]]);
+    expect(fromFacts(await ask(f, 'plugin')).slice(2).map((m) => m.text)).toEqual([REPLY]);
+    expect(await asks(f)).toEqual([['main', 'install', 'stored'], ['main', 'skip', 'reply-next'], ['main', 'install', 'stored']]);
+    expect((await rows(f)).filter((row) => row.event === 'stored').map((row) => [row.replyNext ?? null, row.compacts])).toEqual([[null, true], [true, true]]);
+  });
+
+  it("installs a frontier an interrupted turn left stored at the next prompt's first ask, and the kept prompt's copy is no new message and draws nothing", async () => {
+    const NEXT = 'now ship the parser';
+    const drawUser = (requestId: string, text = NEXT) => f.dispatch('ui.render', { surface: 'terminal', component: 'UserMessage', requestId, props: { text, origin: { kind: 'composer' }, isExpanded: false } }, async () => ENGINE);
+    const f = await begin();
+    await step(f, 64_000);
+    await replying(f);
+    expect(await ask(f)).toEqual({ skip: HELD });
+    await step(f, 66_000);
+    await f.dispatch('turn.complete', { reason: 'aborted', answer: '', durationMs: 1, isAborted: true, turnId: 't1' }, async () => ({ text: '' }));
+    expect(f.compactCalls).toEqual([]);
+    await typePrompt(f, NEXT);
+    expect(await drawUser('placeholder')).toBe(ENGINE); // a typed prompt draws under a placeholder id until its row is appended, and under its row's uuid after (recorded on Claude Code 2.1.325), which can come after the install
+    const wake = await f.dispatch('session.compact', { trigger: 'auto', messages: [...transcript().slice(0, 4), { role: 'user', text: NEXT, toolUses: [], handle: 'h5' }] }, async () => ({ skip: 'native ran' }));
+    expect(fromFacts(wake).slice(2).map((m) => m.text)).toEqual([REPLY, NEXT]);
+    await f.dispatch('session.append', { door: 'prompt', origin: { kind: 'composer' }, uuid: 'u-copy', message: { type: 'user', role: 'user', content: [{ type: 'text', text: NEXT }] } }, async (e) => e);
+    expect([await drawUser(`u-${NEXT}`), await drawUser('u-copy'), await drawUser('u-copy'), await drawUser('placeholder'), await drawUser('u-other', 'another prompt')]).toEqual([ENGINE, NOTHING, NOTHING, ENGINE, ENGINE]);
+    for (const tokens of [20_000, 21_000, 64_000]) await step(f, tokens);
+    await store(f, undefined, 'tu-2');
+    const next = await f.dispatch('session.compact', { trigger: 'auto', messages: transcript('tu-2') }, async () => ({ skip: 'native ran' }));
+    expect(fromFacts(next)[0]!.text.split(NEXT).length - 1).toBe(1);
+  });
+
+  it("keeps a prompt a mechanical wake kept verbatim as one message: its copy is no new message and draws nothing", async () => {
+    const NEXT = 'now ship the parser';
+    const drawUser = (requestId: string) => f.dispatch('ui.render', { surface: 'terminal', component: 'UserMessage', requestId, props: { text: NEXT, origin: { kind: 'composer' }, isExpanded: false } }, async () => ENGINE);
+    let live = 12_000; // main's live window in characters (`$.session.messages({ as: 'api' })`), so the wake measures a ratio and keeps a tail
+    const f = await begin({ messages: () => [{ role: 'user', content: [{ type: 'text', text: 'x'.repeat(live) }] }] });
+    await step(f, 64_000);
+    await typePrompt(f, NEXT);
+    live = 300_000;
+    await step(f, 125_000);
+    const wake = await f.dispatch('session.compact', { trigger: 'auto', messages: [...transcript().slice(0, 4), { role: 'user', text: NEXT, toolUses: [], handle: 'h5' }] }, async () => ({ skip: 'native ran' }));
+    expect([wake.messages[1].text.startsWith('[forward-compaction: no frontier written by the model]'), wake.messages.at(-1).text]).toEqual([true, NEXT]);
+    await f.dispatch('session.append', { door: 'prompt', origin: { kind: 'composer' }, uuid: 'u-copy', message: { type: 'user', role: 'user', content: [{ type: 'text', text: NEXT }] } }, async (e) => e);
+    expect([await drawUser(`u-${NEXT}`), await drawUser('u-copy')]).toEqual([ENGINE, NOTHING]);
+    for (const tokens of [20_000, 21_000, 64_000]) await step(f, tokens);
+    await store(f, undefined, 'tu-2');
+    const next = await f.dispatch('session.compact', { trigger: 'auto', messages: transcript('tu-2') }, async () => ({ skip: 'native ran' }));
+    expect(fromFacts(next)[0]!.text.split(NEXT).length - 1).toBe(1);
   });
 
   it('draws a kept reply this process never drew before the install, as a resumed or reloaded chat draws it', async () => {

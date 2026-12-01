@@ -167,9 +167,9 @@ describe('forkWake: the frontier a fork wrote', () => {
   const head = (kept: string) => `${opening}\n\n=== frontier ===\n${frontier}\n=== end of frontier ===\n\n${kept}${exp}`;
 
   it.each([
-    { name: 'a turn end keeps only the final reply', messages: () => [user('a'), ...tail(3), assistant('done')], trailing: 1, askPoint: 67_000, kept: () => [assistant('done')], counts: [1, 4], line: 'Your last message follows, kept verbatim: continue from where they leave off. 4 older messages are not carried (look_back finds an exact detail).' },
-    { name: 'keeps the last assistant message and what follows it', messages: () => [user('a'), ...tail(10), useA, answer], trailing: 2, askPoint: 67_000, kept: () => [useA, answer], counts: [2, 11], line: 'Your last 2 messages follow, kept verbatim: continue from where they leave off. 11 older messages are not carried (look_back finds an exact detail).' },
-    { name: 'a last message over the budget goes with its results, as after a call', messages: () => [user('a'), ...tail(10), useA, answer], trailing: 2, askPoint: 4000, kept: () => [], counts: [0, 13], line: '13 older messages are not carried (look_back finds an exact detail).\n\nContinue from ## Next.' },
+    { name: 'a turn end keeps only the final reply', messages: () => [user('a'), ...tail(3), assistant('done')], trailing: 1, askPoint: 67_000, kept: () => [assistant('done')], counts: [1, 4], line: 'The last transcript entry follows, kept verbatim: continue from where it leaves off. 4 older entries are not carried (look_back finds an exact detail).' },
+    { name: 'keeps the last assistant message and what follows it', messages: () => [user('a'), ...tail(10), useA, answer], trailing: 2, askPoint: 67_000, kept: () => [useA, answer], counts: [2, 11], line: 'The last 2 transcript entries follow, kept verbatim: continue from where they leave off. 11 older entries are not carried (look_back finds an exact detail).' },
+    { name: 'a last message over the budget goes with its results, as after a call', messages: () => [user('a'), ...tail(10), useA, answer], trailing: 2, askPoint: 4000, kept: () => [], counts: [0, 13], line: '13 older entries are not carried (look_back finds an exact detail).\n\nContinue from ## Next.' },
   ])('$name', ({ messages, trailing, askPoint, kept, counts, line }) => {
     const wake = forkWake({ ...mainInput(messages()), askPoint, frontier, trailing });
     expect([wake.kept, wake.dropped]).toEqual(counts);
@@ -182,7 +182,7 @@ describe('forkWake: the frontier a fork wrote', () => {
     expect(forkWake({ ...mainInput(messages), charsPerToken: undefined, frontier, trailing: 2 }).messages.slice(2)).toEqual([useA, answer]);
     const none = forkWake({ ...mainInput(messages), charsPerToken: undefined, frontier, trailing: 0 });
     expect([none.kept, none.dropped]).toEqual([0, 6]);
-    expect((none.messages[1] as BuiltMessage).text).toBe(head('6 older messages are not carried (look_back finds an exact detail).\n\nContinue from ## Next.'));
+    expect((none.messages[1] as BuiltMessage).text).toBe(head('6 older entries are not carried (look_back finds an exact detail).\n\nContinue from ## Next.'));
   });
 
   it('names a missing objective or next and asks for it in the next call', () => {

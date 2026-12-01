@@ -91,10 +91,11 @@ const wraps = (outer: string, inner: string): boolean => inner !== '' && outer.i
  * a paragraph of Claude Code's reminder (its own lines, a blank line after); a slash command enters at door `command`, naming
  * `<command-name>/{name}</command-name>`. The held submission it is (the longest text, the newest on a tie) gives the fact
  * its words and is let go; a prompt or delivery none is held for (one a plugin reload forgot) is its row's text as the model
- * reads it, a delivery's reminder whole. Every fact is at `now`, when the row entered, so the ledger's order is its time's. A row of a sub-agent or of anyone but the person, a meta prompt, a command none is held for or a
+ * reads it, a delivery's reminder whole. A prompt none is held for whose text is one of `kept`, the prompts an install handed
+ * back whose copy has not entered yet (kept.ts `KeptCopies`), is that copy: no new message, named by `copy`. Every fact is at `now`, when the row entered, so the ledger's order is its time's. A row of a sub-agent or of anyone but the person, a meta prompt, a command none is held for or a
  * row with no text is none: a submission is said once it entered, so one pulled back from the queue, or still waiting, never is.
  */
-export function enteredOf(held: readonly Submitted[], row: AppendedRow, now: number): { entry?: EntryInput; held: Submitted[] } {
+export function enteredOf(held: readonly Submitted[], row: AppendedRow, now: number, kept: readonly string[] = []): { entry?: EntryInput; held: Submitted[]; copy?: string } {
   const none = { held: [...held] };
   if (keyOf(row.agentId) !== 'main' || !isUserOrigin(originKind(row.origin)) || (row.door === 'prompt' && row.message.isMeta === true)) return none;
   const text = rowText(row.message);
@@ -104,6 +105,7 @@ export function enteredOf(held: readonly Submitted[], row: AppendedRow, now: num
     return row.door === 'prompt' ? text === s.text : row.door === 'delivery' && wraps(text, s.text);
   };
   const found = held.reduce((best, s, i) => (is(s) && (best < 0 || s.text.length >= held[best]!.text.length) ? i : best), -1);
+  if (found < 0 && row.door === 'prompt' && kept.includes(text.trim())) return { ...none, copy: text.trim() };
   if (found < 0) return (row.door === 'prompt' || row.door === 'delivery') && text !== '' ? { entry: { kind: 'user', party: 'main', at: now, text }, held: [...held] } : none;
   const s = held[found]!;
   return { entry: { kind: 'user', party: 'main', at: now, text: s.text, ...(s.command !== undefined ? { command: s.command } : {}) }, held: held.filter((_, i) => i !== found) };

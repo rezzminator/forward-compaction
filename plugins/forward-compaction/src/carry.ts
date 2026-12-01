@@ -1,6 +1,11 @@
 // Which skills a wake carries whole and which it only lists. A skill or command is listed by name, description and
 // source unless its file's frontmatter sets FRONTMATTER_KEEP or FORWARD_COMPACTION_KEEP_SKILLS names it (KEEP_ALL names
-// every one). A skill carried whole fits Claude Code's own post-compaction limits (fitSkills).
+// every one), or the keep_skills of the call whose frontier the wake installs names it (keepOutcome, for that wake only).
+// A skill carried whole fits Claude Code's own post-compaction limits (fitSkills); skillSplit splits them for the
+// wake and the call's row alike.
+
+import { andList } from './nudge';
+import { kind } from './lists';
 
 /** The frontmatter key that pins a skill or command whole in every wake: `forward-compaction-keep: true`. */
 export const FRONTMATTER_KEEP = 'forward-compaction-keep';
@@ -44,6 +49,56 @@ export function pinnedBy(frontmatter: unknown): boolean {
 /** Whether a loaded skill is carried whole in every wake: its frontmatter pinned it when it loaded (`keep`, pinnedBy), or `keepSkills` (FORWARD_COMPACTION_KEEP_SKILLS) names it or KEEP_ALL, read at each wake, so a pin set after the skill loaded, a reload's included, holds. */
 export function pinned(skill: { skill: string; keep?: true }, keepSkills: readonly string[]): boolean {
   return skill.keep === true || keepSkills.includes(KEEP_ALL) || keepSkills.includes(skill.skill);
+}
+
+/**
+ * Which loaded skills a wake carries whole and which it lists under `## Skills not carried` (wake.ts), and so which the
+ * call's row names (call-row.ts): the pinned ones and those `kept` names (the installing call's keep_skills, keepOutcome)
+ * that fit the room (`fitSkills`), in load order together, are carried; every other one is listed, as is a carried one past
+ * the room (`skipped`) and every one an unidentified party loaded. `kept` (the split's) names the carried ones only `kept` carries.
+ */
+export function skillSplit<S extends { skill: string; text: string; keep?: true }, U extends { skill: string }>(skills: readonly S[], unattributed: readonly U[], keepSkills: readonly string[], kept: readonly string[] = []): { carried: S[]; listed: S[]; skipped: S[]; unattributed: U[]; kept: string[] } {
+  const whole = (s: S): boolean => pinned(s, keepSkills) || kept.includes(s.skill);
+  const fitted = fitSkills(skills.filter(whole));
+  return { carried: fitted.carried, listed: skills.filter((s) => !whole(s)), skipped: fitted.skipped, unattributed: [...unattributed], kept: fitted.carried.filter((s) => !pinned(s, keepSkills)).map((s) => s.skill) };
+}
+
+/** The skills a split's wake drops (every one it lists as not carried) and carries whole, by name, for the call's row; `kept` the carried ones the call's keep_skills carries. */
+export type SkillNames = { drops: string[]; carries: string[]; kept?: string[] };
+export const skillsNamed = (split: ReturnType<typeof skillSplit>): SkillNames => ({ drops: [...split.listed, ...split.skipped, ...split.unattributed].map((s) => s.skill), carries: split.carried.map((s) => s.skill), kept: split.kept });
+
+/** One keep_skills name as the call sent it: `at` its place in the array, absent for a name sent as one string (frontier.ts `parseCall`). */
+export type KeepName = { name: string; at?: number };
+/** `keep_skills` as read: an array's non-blank strings, each with its place, one note per entry that is none; a single string one name; any other value none, with a note. */
+export const keepNamesOf = (v: unknown, notes: string[]): KeepName[] => {
+  if (typeof v === 'string') return v.trim() === '' ? [] : [{ name: v.trim() }];
+  if (!Array.isArray(v)) return (notes.push(`keep_skills must be an array of skill or command names; got ${kind(v)}: none kept.`), []);
+  return v.flatMap((name: unknown, at) => (typeof name === 'string' && name.trim() !== '' ? [{ name: name.trim(), at }] : (notes.push(`keep_skills[${at}] must be a non-blank string; got ${kind(name)}: skipped.`), [])));
+};
+/** What one call's keep_skills did: the loaded names its wake carries whole, those pinned already, and those the party never loaded. */
+export type KeepOutcome = { kept: string[]; pinned: string[]; unknown: KeepName[] };
+
+/** Sorts one call's keep_skills against the party's loaded skills (`pinned` by `keepSkills`, FORWARD_COMPACTION_KEEP_SKILLS): kept, pinned already, or never loaded; a repeated name counts once, at its first place. */
+export function keepOutcome(loaded: readonly { skill: string; keep?: true }[], asked: readonly KeepName[], keepSkills: readonly string[]): KeepOutcome {
+  const outcome: KeepOutcome = { kept: [], pinned: [], unknown: [] }, seen = new Set<string>();
+  for (const k of asked) {
+    if (seen.has(k.name)) continue;
+    seen.add(k.name);
+    const skill = loaded.find((s) => s.skill === k.name);
+    if (skill === undefined) outcome.unknown.push(k);
+    else (pinned(skill, keepSkills) ? outcome.pinned : outcome.kept).push(k.name);
+  }
+  return outcome;
+}
+
+/** The result's lines for a call's keep_skills (keepOutcome), none when it named nothing; `compacts`: whether the call compacts (frontier.ts `receipt`). */
+export function keepLines(outcome: KeepOutcome, compacts: boolean): string[] {
+  const { kept, pinned: pins, unknown } = outcome;
+  return [
+    ...(kept.length === 0 ? [] : [compacts ? `keep_skills: the compaction this call feeds carries ${andList(kept)} whole.` : `keep_skills: this call compacts nothing, so nothing is carried for it: ${andList(kept)}.`]),
+    ...(pins.length === 0 ? [] : [`keep_skills: ${andList(pins)} ${pins.length === 1 ? 'is' : 'are'} pinned: carried whole in every compaction already.`]),
+    ...unknown.map((k) => `keep_skills${k.at === undefined ? '' : `[${k.at}]`} "${k.name}" is no skill or command loaded in your context: skipped.`),
+  ];
 }
 
 /** A skill's frontmatter `description`, trimmed; undefined when it has none, or one that is no string or blank. */

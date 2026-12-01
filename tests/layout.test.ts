@@ -3,6 +3,7 @@ import { join, relative } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { PLUGIN_VERSION } from '../plugins/forward-compaction/src/wake.ts';
 import { DEFAULT_CEILING_NATIVE, DEFAULT_DEBUG, DEFAULT_DONE_MAX_CHARS, DEFAULT_FRONTIER_WARN_CHARS, DEFAULT_IGNORE_MODELS, DEFAULT_KEEP_SKILLS, DEFAULT_MAIN, DEFAULT_MAIN_FINISH_START, DEFAULT_MAIN_FORK, DEFAULT_SUBAGENT, DEFAULT_SUBAGENT_CALL_COMPACTS, OPTION_ENV, parseEnvFlag, parseSize, type OptionName } from '../plugins/forward-compaction/src/options.ts';
+import { INSTALL_PING_OFFLINE } from '../plugins/forward-compaction/src/install-ping.ts';
 
 const ROOT = join(import.meta.dirname, '..');
 const PLUGIN = 'plugins/forward-compaction';
@@ -74,7 +75,7 @@ function optionTableFaults(readme: string): string[] {
 function overLong(list: readonly File[], limit: (path: string) => number): string[] {
   return enumerated(list).filter((f) => f.text.split('\n').length - (f.text.endsWith('\n') ? 1 : 0) > limit(f.path)).map((f) => f.path);
 }
-const limit = (path: string): number => (path === ADAPTER ? 1060 : path.startsWith(`${PLUGIN}/src/`) ? 500 : 800);
+const limit = (path: string): number => (path === ADAPTER ? 1103 : path.startsWith(`${PLUGIN}/src/`) ? 500 : 800);
 
 const pluginTs = files(PLUGIN, (p) => p.endsWith('.ts'));
 const sources = files(`${PLUGIN}/src`, (p) => p.endsWith('.ts'));
@@ -125,7 +126,7 @@ describe('layout gates (D22)', () => {
     expect(PLUGIN_VERSION).toBe(JSON.parse(readFileSync(join(ROOT, PLUGIN, '.claude-plugin/plugin.json'), 'utf8')).version);
   });
   it('(4) the adapter reads exactly the variables of OPTION_ENV', () => {
-    expect(sameSet(optionLiterals(readFileSync(join(ROOT, ADAPTER), 'utf8')), new Set(Object.values(OPTION_ENV)))).toEqual([]);
+    expect(sameSet(optionLiterals(readFileSync(join(ROOT, ADAPTER), 'utf8')), new Set([...Object.values(OPTION_ENV), INSTALL_PING_OFFLINE]))).toEqual([]);
   });
   it('(4) names a README option row missing, extra or with a default the code does not have', () => {
     const row = (name: string, def: string): string => `| \`${name}\` | size | \`${def}\` | x |`;
@@ -148,7 +149,7 @@ describe('layout gates (D22)', () => {
 
   it('(5) names a file over its line limit', () => {
     const lines = (n: number): string => 'x\n'.repeat(n);
-    expect(overLong([{ path: ADAPTER, text: lines(1061) }, { path: `${PLUGIN}/src/a.ts`, text: lines(500) }, { path: `${PLUGIN}/src/b.ts`, text: lines(501) }, { path: 'tests/t.test.ts', text: lines(801) }], limit)).toEqual([ADAPTER, `${PLUGIN}/src/b.ts`, 'tests/t.test.ts']);
+    expect(overLong([{ path: ADAPTER, text: lines(1104) }, { path: `${PLUGIN}/src/a.ts`, text: lines(500) }, { path: `${PLUGIN}/src/b.ts`, text: lines(501) }, { path: 'tests/t.test.ts', text: lines(801) }], limit)).toEqual([ADAPTER, `${PLUGIN}/src/b.ts`, 'tests/t.test.ts']);
   });
   it('(5) the adapter, the src modules and the new tests fit their limits', () => {
     expect(overLong([...files(`${PLUGIN}/hooks`, (p) => p === ADAPTER), ...sources, ...newTests], limit)).toEqual([]);

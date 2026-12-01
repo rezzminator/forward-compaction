@@ -122,18 +122,15 @@ export type TurnEndInput = {
   reason: string;
   /** A frontier is stored for the party. */
   stored: boolean;
-  /** `parties.get(key).installedThisTurn`. */
-  installedThisTurn: boolean;
 };
 
-export type TurnEnd = { compact: true } | { compact: false; why: 'not-main' | 'not-answered' | 'nothing-stored' | 'installed-this-turn' };
+export type TurnEnd = { compact: true } | { compact: false; why: 'not-main' | 'not-answered' | 'nothing-stored' };
 
 /** Row P1: whether main's turn end calls `$.session.compact()`: a frontier stored. Everything else keeps the frontier stored for the next door. */
-export function turnEndDoor({ main, reason, stored, installedThisTurn }: TurnEndInput): TurnEnd {
+export function turnEndDoor({ main, reason, stored }: TurnEndInput): TurnEnd {
   if (!main) return { compact: false, why: 'not-main' };
   if (reason !== 'answer') return { compact: false, why: 'not-answered' };
   if (!stored) return { compact: false, why: 'nothing-stored' };
-  if (installedThisTurn) return { compact: false, why: 'installed-this-turn' };
   return { compact: true };
 }
 
