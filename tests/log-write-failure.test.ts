@@ -57,6 +57,36 @@ describe('a decision log that cannot be written, through the adapter', () => {
     expect(failures(cc.texts())).toEqual([]);
   });
 
+  it.each(['.lock', '.lock.done', '.lock.released'])('takes a timed-out append whose %s reads its token done as written: nothing on screen, no row written twice', async (lock) => {
+    const ok = { exitCode: 0, stdout: '', stderr: '' };
+    const files: Record<string, { content: string }> = {};
+    const batches: string[][] = [];
+    let runs = 0;
+    const f = fakeEngine({
+      env: { CLAUDE_CODE_AUTO_COMPACT_WINDOW: '100000', PLUGIN_LOG_DIR: '/logs' },
+      files,
+      run: (argv, init) => {
+        if (argv[3] === 'plugin-log') return ok;
+        if (argv[3] !== 'decision-log') return undefined;
+        batches.push((init?.stdin ?? '').split('\n').filter(Boolean));
+        if (runs++ > 0) return ok;
+        // The append landed, the release exec stalled: the lock reads the batch's token done when the timeout kills the run.
+        files[`${argv[4]}${lock}`] = { content: `4242 ${argv[6]} ${argv[7]} done\n` }; // `.lock.done`: another writer broke that lock and kept it aside
+        return { exitCode: 1, stdout: '', stderr: 'forward-compaction: $.process.run(/bin/sh) aborted: still running after 15000ms\n' };
+      },
+    });
+    fakes.push(f);
+    await f.dispatch('session.start', { reason: 'startup' }, async () => ({}));
+    for (let i = 0; i < 2; i++) await f.dispatch('session.compact', { trigger: 'manual', messages: [{ role: 'user', text: 'go', toolUses: [], handle: 'm0' }] }, async () => ({ messages: [] }));
+    await f.dispatch('session.end', { reason: 'other' }, async () => ({}));
+    expect(runs).toBeGreaterThanOrEqual(2);
+    // The killed batch is never sent again (its rows are the session's first, each distinct).
+    expect(batches[0]!.length).toBeGreaterThan(0);
+    expect(batches.slice(1).flat().filter((row) => batches[0]!.includes(row))).toEqual([]);
+    expect(failures(f.texts())).toEqual([]);
+    expect(lost(f.texts())).toEqual([]);
+  });
+
   it('tells the user once when the same failure carries a varying number', async () => {
     let size = 4_194_304;
     const cc = engine(() => `EFBIG: ${size++} bytes, over the 4 MiB limit`);
@@ -158,17 +188,17 @@ describe('only errors reach the screen', () => {
     const lookByHand = async () => { await f.dispatch('tool.call', { tool: 'Read', tool_use_id: 'tu-r', file_path: '/t/session-1.jsonl' }, async () => ({ result: 'x' })); await settle(); };
     return { f, failing, step, lookByHand, settle };
   }
-  const streak = (texts: string[]) => texts.filter((line) => /^plugin log .* failed: lock held by another writer/.test(line));
+  const streak = (texts: string[]) => texts.filter((line) => /^plugin log .* failed 3 times in a row: lock held by another writer/.test(line));
 
-  it('keeps info rows off the screen while the plugin log fails, and says the failing log once per streak', async () => {
+  it('keeps info rows off the screen while the plugin log fails, and says the failing log once per streak, at its third failure', async () => {
     const { f, failing, lookByHand } = await engine();
     failing.on = true;
-    await lookByHand(); await lookByHand();
+    await lookByHand(); await lookByHand(); await lookByHand(); await lookByHand();
     expect(streak(f.texts())).toHaveLength(1);
     failing.on = false;
     await lookByHand();
     failing.on = true;
-    await lookByHand();
+    await lookByHand(); await lookByHand(); await lookByHand();
     expect(streak(f.texts())).toHaveLength(2);
     expect(f.texts().filter((line) => line.includes('look back by hand'))).toEqual([]);
   });

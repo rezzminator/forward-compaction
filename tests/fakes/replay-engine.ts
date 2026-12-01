@@ -5,7 +5,7 @@
 // call sequence: each `$` path is answered by its class in ANSWERS. A format-bearing call the recording cannot answer
 // is `unrecorded $ call {path} in {hook} #{id}`: re-record. `#{id}` is the invocation's number, the recorder's `id`.
 import { spawnSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { gunzipSync } from 'node:zlib';
@@ -13,6 +13,7 @@ import { register } from '../../plugins/forward-compaction/hooks/forward-compact
 import { onInto } from './engine.ts';
 import type { PATHS, Row } from '../../scripts/replay/recorder.ts';
 import { STATE_DIR } from '../../plugins/forward-compaction/src/disk.ts';
+import { pluginLogDir } from '../../plugins/forward-compaction/src/plugin-log.ts';
 import { INSTALL_PING_OFFLINE } from '../../plugins/forward-compaction/src/install-ping.ts';
 
 /** Options added after the live fixture was recorded: unset in a replay of a recording no row of which reads them. A name leaves the list when `npm run replay:record` records it. */
@@ -41,7 +42,8 @@ export type Replay = { replayed: Invocation[]; unrecorded: string[] };
  *   reorder these calls: session.id the recorded id, clock.now the recorded timeline time, clock.after a timer that
  *   never fires, process.run the plugin's argv really run in the replay sandbox, ui.log captured, tool.register the
  *   recorded registration of that tool name, fs.write and fs.exists the plugin's own files, held by the harness,
- *   session.root the recorded answer or, in a recording made before the plugin asked, REPLAY_ROOT.
+ *   session.root the recorded answer or, in a recording made before the plugin asked, REPLAY_ROOT; an fs.stat or fs.read
+ *   in the plugin's log folder (a level file's size, a lock's token) the sandbox's real file process.run wrote.
  * Two reads a recording made before the plugin asked cannot hold: an fs.read of a file the harness holds is answered
  * from it, and one of the plugin's own frontier folder never recorded is ENOENT (the build that recorded kept none);
  * an env.get of a variable in OPTIONS_SINCE_RECORDING that no row reads is unset (the build that recorded had no such option).
@@ -152,6 +154,7 @@ async function drive(recorded: Invocation[], root: string): Promise<Replay> {
   const held = new Map<string, { value: unknown; version: number }>();
   const files = new Map<string, string>();
   const home = world.find((c) => c.path === 'env.get' && c.args[0] === 'HOME' && typeof c.result === 'string')?.result as string | undefined;
+  const logDir = pluginLogDir(world.find((c) => c.path === 'env.get' && c.args[0] === 'PLUGIN_LOG_DIR' && typeof c.result === 'string')?.result as string | undefined, home, 'forward-compaction');
   /** The seq of the next timeline event: every call recorded before it happened by now. */
   let now = 0;
 
@@ -224,6 +227,19 @@ async function drive(recorded: Invocation[], root: string): Promise<Replay> {
         }
         out.calls.push({ path, args, result });
         return how.sync ? result : Promise.resolve(result);
+      }
+      // The plugin's own log folder, which its process.run writes for real in the sandbox: a level file's size (fs.stat) or a lock's token (fs.read) is read there.
+      if ((path === 'fs.stat' || path === 'fs.read') && logDir !== undefined && String(args[0]).startsWith(`${logDir}/`)) {
+        const real = `${root}${String(args[0])}`;
+        try {
+          const result = path === 'fs.read' ? readFileSync(real, 'utf8') : { kind: 'file', size: statSync(real).size, mtimeMs: statSync(real).mtimeMs, isLink: false };
+          out.calls.push({ path, args, result });
+          return Promise.resolve(result);
+        } catch (error) {
+          const failed = { message: error instanceof Error ? error.message : String(error), code: (error as NodeJS.ErrnoException).code ?? 'EIO' };
+          out.calls.push({ path, args, error: failed });
+          return Promise.reject(failure(failed));
+        }
       }
       const subject = (c: Call): boolean => !how.subject || norm(c.args[0]) === norm(args[0]);
       const exact = pool.find((p) => !p.used && p.call.path === path && norm(p.call.args) === norm(args));

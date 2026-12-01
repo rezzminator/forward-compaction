@@ -4,7 +4,7 @@ import { bounded, unlessAborted } from '../src/bounded';
 import { applyCall, experimental, isAbsolutePath, parseCall, loadFileNote, readLoadFiles, receipt, LOAD_FILE_MAX_CHARS, toolInput, type FileCheck, type LoadFile } from '../src/frontier';
 import { descriptionOf, keepLines, keepOutcome, pinnedBy, skillSplit, skillsNamed } from '../src/carry';
 import { doneLines, doneSizes, emptyHeld, frontierSize, sizeLines, TEXTS } from '../src/lists';
-import { absent, DONE_EARLIER_FILES, loadParty, partyRoot, notSaved, NO_FOLDER, unreadMeans, type FileProblem, type Fs } from '../src/disk';
+import { absent, DONE_EARLIER_FILES, loadParty, partyRoot, stateRetentionArgv, STATE_DIR, STATE_RETENTION_DAYS, notSaved, NO_FOLDER, unreadMeans, type FileProblem, type Fs } from '../src/disk';
 import { storageApply, storageHeld } from '../src/storage';
 import { keptOrders } from '../src/orders';
 import { answersOf, workOf, type CallAnswer } from '../src/work';
@@ -22,8 +22,8 @@ import { heldShown, Parties, type Judging } from '../src/parties';
 import { askPointOf, charsPerToken, partyMarks, startWarnings, apiChars, type AskPoint, type Marks, type UsageBreakdown } from '../src/window';
 import { unseenCompaction } from '../src/unseen';
 import { parseLookBack, boundaryArgv, boundaryLine, searchArgv, entryArgv, namesArgv, processOutput, parseEntries, toolNames, resultIds, searchResults, entryResult, manualTranscriptCall, lookBackNotice, findTranscriptArgv, firstFound, type LookBackResult } from '../src/look-back';
-import { DecisionWriteError, hookRow, sessionLogPath, runCwd, decisionAppendArgv, retentionArgv, DECISION_HOLD_ROWS, decisionFailure, endReport, SkipFold, pluginLogEvent, pluginLogDiagnostic } from '../src/log';
-import { levelRow, onScreen, pluginLogDir, PluginLogQueue, requeueRows, type PluginLogLevel, type PluginLogFields } from '../src/plugin-log';
+import { DecisionWriteError, hookRow, sessionLogPath, runCwd, retentionArgv, DECISION_HOLD_ROWS, decisionFailure, endReport, SkipFold, sessionLogId, pluginLogEvent, pluginLogDiagnostic, decisionAppend, levelShown, outsideCause, type LogHost } from '../src/log';
+import { levelRow, onScreen, pluginLogDir, PluginLogQueue, requeueRows, type PluginLogIo, type PluginLogLevel, type PluginLogFields } from '../src/plugin-log';
 import { resolveOptions, subagentWindow, type OptionEnvironment, type ResolvedOptions, type SubagentWindow, readOptionVarInto } from '../src/options';
 import { ModelWindows } from '../src/model-window';
 import { switchAnswered, switchAsk, switchCompacted, switchFollow, switchFollowed, switchMissed, switchPassed, switchStep, switchUnrestored, SWITCH_RESTORE_WAIT_MS, SWITCH_TRIAL, type ModelSwitch, type SwitchFollow, type SwitchOutcome, type SwitchTrial } from '../src/model-switch'; import { cacheAsk, cacheForced, cachePassed, cacheSetLine, type CacheTtl } from '../src/cache-ttl';
@@ -115,7 +115,7 @@ function plog(st: State, $: EngineInterface, fields: Omit<PluginLogFields, 'plug
     st.levelBatched += rows;
     if (st.levelLinks > 1) return void (held = true); // a burst of rows is one append process: the burst's last row writes them all
     [rows, st.levelBatched] = [st.levelBatched, 0];
-    const out = await queue.flush((argv) => $.process.run(argv, { ...runCwd(st.pluginLogDir ?? ''), timeoutMs: 15_000 }));
+    const out = await queue.flush(pluginLogIo($));
     // The library says its own line once per failing streak, and writes the rows its hold let go as an error row.
     if (out.screen !== undefined) pluginLogFailed(st, $, out.screen, out.error ?? '', out.held);
     st.pluginFailing = out.held !== 0;
@@ -126,6 +126,11 @@ function plog(st: State, $: EngineInterface, fields: Omit<PluginLogFields, 'plug
   }).finally(() => { st.levelLinks--; if (!held) st.levelRowsWriting -= rows; });
 }
 
+/** The plugin-log writer's host doors: runs with the cwd `pluginLogCwd` gives (`/` for an absolute log folder) under a 15 s bound, a timeout harmless to v2. */
+function pluginLogIo($: EngineInterface): PluginLogIo {
+  return { run: (argv, cwd) => $.process.run(argv, { ...(cwd === undefined ? {} : { cwd }), timeoutMs: 15_000 }).catch((error) => { throw new Error(`$.process.run failed: ${message(error)}`); }), read: (path) => $.fs.read(path), stat: (path) => $.fs.stat(path) };
+}
+/** The decision-log append's host doors, built here so no `$` crosses an import. */ function decisionLogHost($: EngineInterface): LogHost { return { process: { run: (argv, init) => $.process.run([...argv], init) }, fs: { read: (path) => $.fs.read(path), stat: (path) => $.fs.stat(path) } }; }
 /** Once per failing streak: the line on the screen, and a decision row that maps to no level, so it never recurses into the failing log. */
 function pluginLogFailed(st: State, $: EngineInterface, line: string, error: string, held: number): void {
   show($, line);
@@ -136,7 +141,7 @@ function pluginLogFailed(st: State, $: EngineInterface, line: string, error: str
 function record(st: State, $: EngineInterface, row: Row, levelRow = true): void {
   dbg(st, $, `row:${String(row.event)}`, row); // every decision row, whole, before any fold
   const ts = new Date().toISOString(); // one stamp for both logs. Folded first: a held-ask streak reaches the level log as its first row and one `skips` row.
-  if (levelRow) for (const diagnostic of st.levelSkips.add({ ts, ...row }).map(pluginLogEvent)) if (diagnostic !== undefined) plog(st, $, diagnostic);
+  if (levelRow) for (const event of st.levelSkips.add({ ts, ...row }).map(pluginLogEvent)) { const diagnostic = levelShown(event, st.warned, st.pluginInitialized && !st.config.debug); if (diagnostic !== undefined) plog(st, $, diagnostic); }
   // The decision log's file may come from the environment, which `start` reads: a row before that waits, so the session's one file is chosen from the full config. `settleConfig` writes what waited.
   if (!st.configured) {
     st.pendingLost += holdPending(st.pending, st.skips.add({ ts, ...row }).map((out) => JSON.stringify(out)));
@@ -191,8 +196,7 @@ function flushDecisions(st: State, $: EngineInterface, last = false): void {
     },
   );
   // Taken now: rows queued before a /clear go to the ending session's file even when they are written after startOver.
-  const logPath = st.logPath;
-  const pending = st.pending;
+  const logPath = st.logPath, pending = st.pending;
   // The failure line names the session's own file: the configured logFile is only its template (`decisions/.jsonl`).
   let named: string = file;
   st.writing = st.writing
@@ -202,19 +206,14 @@ function flushDecisions(st: State, $: EngineInterface, last = false): void {
       const rows = pending.splice(0);
       if (!path || rows.length === 0) return;
       st.rowsWriting = rows.length;
-      try {
-        const out = await $.process.run(decisionAppendArgv(path), { ...runCwd(path), stdin: rows.map((line) => `${line}\n`).join(''), timeoutMs: 15_000 });
-        if (out.exitCode !== 0) throw new Error(out.stderr.split('\n')[0]?.trim() || `the append script exited ${out.exitCode}`);
-        st.writeError = undefined;
-      } catch (error) {
+      try { await decisionAppend(decisionLogHost($), path, rows, st.writeError !== undefined || !st.retained); st.writeError = undefined; } catch (error) {
         // The `$` of an abandoned dispatch (an interrupt, a rejected tool) aborts its run: the batch goes back to the front of the queue and the next flush, under a live dispatch, writes it. A run rejected after its child appended them writes them twice: a duplicate row, never a lost one; a child killed mid-row leaves a torn line, and the append script starts the retried rows on a line of their own.
         st.writeError = message(error);
         const dropped = requeueRows(pending, rows, DECISION_HOLD_ROWS);
         if (dropped > 0) st.rowsDropped = { rows: (st.rowsDropped?.rows ?? 0) + dropped, error: message(error) };
         throw new DecisionWriteError(message(error), rows.length, dropped);
       }
-      // Written: no longer in flight while the cleanup runs.
-      st.rowsWriting = 0;
+      st.rowsWriting = 0; // written: no longer in flight while the cleanup runs
       // Once per session, after its first rows are written: they never wait behind the cleanup.
       if (!st.retained) {
         st.retained = true;
@@ -232,14 +231,15 @@ function flushDecisions(st: State, $: EngineInterface, last = false): void {
     });
 }
 
-/** Once per session, after its first append: old sessions' logs beside this one go; a failure is told once, in both logs, and the log goes on. */
+/** Once per session, after its first append: old sessions' logs beside this one go, then old sessions' state folders; each failure is told once, in both logs, and the log goes on. */
 async function retainLogs(st: State, $: EngineInterface, file: string, path: string): Promise<void> {
-  try {
-    const out = await $.process.run(retentionArgv(file, path), { ...runCwd(file, path), timeoutMs: 15_000 });
+  const runs = [{ argv: retentionArgv(file, path), cwd: runCwd(file, path), what: `old decision logs beside ${path}`, event: 'decision-retention-failed' }, ...(st.home === undefined ? [] : [{ argv: stateRetentionArgv(st.home, sessionLogId(file, path)), cwd: { cwd: '/' }, what: `session folders unchanged for ${STATE_RETENTION_DAYS} days under ~/${STATE_DIR}`, event: 'state-retention-failed' }])];
+  for (const { argv, cwd, what, event } of runs) try {
+    const out = await $.process.run(argv, { ...cwd, timeoutMs: 15_000 });
     if (out.exitCode !== 0) throw new Error(out.stderr.split('\n')[0]?.trim() || `the retention script exited ${out.exitCode}`);
   } catch (error) {
-    const line = `forward-compaction: cleaning up old decision logs beside ${path} failed: ${message(error)}; they stay`;
-    say(st, $, line, 'warning', { event: 'decision-retention-failed', where: 'retainLogs', file, error: message(error), line: screenLine(line) });
+    const line = `forward-compaction: cleaning up ${what} failed: ${message(error)}; they stay`;
+    say(st, $, line, 'warning', { event, where: 'retainLogs', file, error: message(error), line: screenLine(line) });
   }
 }
 
@@ -331,6 +331,8 @@ async function registerTool(st: State, $: EngineInterface, kind: ToolKind): Prom
     record(st, $, { event: 'tool-registered', tool });
   } catch (error) {
     const row = { event: 'tool-register-failed', where: 'registerTool', tool: spec.name, error: message(error), tries: st.toolTries[kind], next: (st.toolDue[kind] = nextTry(st.toolTries[kind], await $.clock.now())) };
+    // A mode with no session bound, or a session started with no built-in tools (--tools ""), takes no plugin tool: its decision row, one debug row a process, never an error. shortcut: Claude Code says so only in the message; match a typed error once it has one.
+    if (/no session is bound|has no built-in tools/.test(message(error))) return void (record(st, $, row, false), !st.warned.has('register-unavailable') && (st.warned.add('register-unavailable'), dbg(st, $, 'tool-register-unavailable', row)));
     if (st.warned.has(`register-failed:${kind}`)) return record(st, $, row); // a retry's failure: its row, the user told once
     st.warned.add(`register-failed:${kind}`);
     say(st, $, `forward-compaction: registering the ${spec.name} tool failed: ${message(error)}; ${lost} until a later hook registers it`, 'error', row);
@@ -374,8 +376,8 @@ async function answerLookBackTool(st: State, $: EngineInterface, e: Record<strin
     result = { text: `Look back failed: ${reason}`, error: reason };
   }
   const row = { event: 'look-back', where: 'answerLookBackTool', party, ...(args.query !== undefined ? { query: args.query } : {}), ...(args.entry !== undefined ? { entry: args.entry } : {}), ...(result.hits !== undefined ? { hits: result.hits } : {}), boundary, ...(result.error !== undefined ? { error: result.error } : {}) };
-  // A failure the caller's input caused is a warning; only the plugin's own fault is an error.
-  say(st, $, lookBackNotice(label, args, result), result.error === undefined ? 'info' : result.input ? 'warning' : 'error', row);
+  // A failure the caller's input caused (an entry that is bookkeeping, a number past the end) is the model's: info; only the plugin's own fault is an error.
+  say(st, $, lookBackNotice(label, args, result), result.error === undefined || result.input ? 'info' : 'error', row);
   return result.text;
 }
 
@@ -442,7 +444,7 @@ async function ensureTools(st: State, $: EngineInterface, signal?: AbortSignal):
   }, resume);
   // An interrupted wait is no slow registration: nothing to tell.
   if (outcome.aborted) return;
-  warnOnce(st, $, 'ensureTools', 'tools-timeout', `forward-compaction: registering the tools did not finish within ${ENSURE_TOOLS_TIMEOUT_MS / 1000}s; it goes on, turns do not wait for it, and the tools come into use once it finishes`);
+  warnOnce(st, $, 'ensureTools', 'tools-timeout', `forward-compaction: registering the tools did not finish within ${ENSURE_TOOLS_TIMEOUT_MS / 1000}s; it goes on, turns do not wait for it, and the tools come into use once it finishes`, 'info');
 }
 
 /** D9: a hook's own work never throws out of the plugin; a failure is said with the hook it came from, and the event goes on. */
@@ -584,7 +586,7 @@ async function nudged(st: State, $: EngineInterface, key: PartyKey, result: Tool
     await judge(st, $, key);
     const tokens = st.parties.get(key).reading, m = marks(st, key); // measured only: a step late at worst, never an estimate
     const { level, withheld, sent } = noticeFor(st.parties, key, tokens, m, st.config.ignoreModels, st.toolNames.forward_compaction);
-    if (withheld !== undefined) dbg(st, $, 'nudge-withheld', { party: key, why: withheld, tokens: tokens ?? null, level, start: m?.start ?? null, room: m?.room ?? null, floor: st.parties.get(key).held?.floor ?? null, every: m?.every ?? null, finish: sent !== undefined });
+    if (withheld !== undefined && !st.warned.has(`withheld:${key}:${withheld}`) && st.warned.add(`withheld:${key}:${withheld}`)) dbg(st, $, 'nudge-withheld', { party: key, why: withheld, tokens: tokens ?? null, level, start: m?.start ?? null, room: m?.room ?? null, floor: st.parties.get(key).held?.floor ?? null, every: m?.every ?? null, finish: sent !== undefined });
     if (sent === undefined) return result;
     record(st, $, sent.row);
     return { ...result, context: [...(result.context ?? []), sent.text] };
@@ -708,7 +710,7 @@ async function compactAsk(st: State, $: EngineInterface, e: SessionCompactInput,
     : mechanicalWake({ ...shared, briefFiles: briefDocs, tool: st.toolNames.forward_compaction, recent: await readLoadFiles(fsOf($).read, recentFiles(own.work.files).filter((path) => !named.includes(path)).map((path) => ({ path })), LOAD_FILE_MAX_CHARS), reason: action.why === 'ceiling' ? { kind: 'ceiling', ceiling: m!.ceiling } : { kind: 'reactive' } });
   dbg(st, $, 'wake', { party: key, kind: forked !== undefined ? 'fork' : action.action, ratio: shared.charsPerToken ?? null, askPoint: shared.askPoint, sizes: wake.sizes, headChars: wake.headChars, briefFiles: named, carried: wake.carried, notCarried: wake.notCarried, start: wake.start, kept: wake.kept, dropped: wake.dropped, skills: wake.skills, storage: wake.storage });
   installed(st, $, key, install ? { kind: 'frontier', label, before: tokens, row: wakeHead(wake.messages), chars: shared.frontier.length, facts: wake.facts, kept: wake.kept, dropped: wake.dropped } : { kind: 'mechanical', label, before: tokens, row: wakeHead(wake.messages), tokens, ceiling: m?.ceiling ?? 0 }, signal); await writeDue(st, $, key, 'compactAsk'); // the round count the install moved
-  { const kept = st.copies.keep(wake.messages, { prompts: key === 'main', replies: install && trigger === 'plugin' }); dbg(st, $, 'kept-copies', { party: key, kept, prompts: key === 'main' ? st.copies.prompts.length : null }); } if (install) for (const w of installWarnings(label, stored!.toolUseId, missing, forked !== undefined || splitAtCall(e.messages, stored!.toolUseId) !== undefined)) say(st, $, w.line, 'warning', { ...w.row, where: 'compactAsk', party: key });
+  { const kept = st.copies.keep(wake.messages, { prompts: key === 'main', replies: install && trigger === 'plugin' }); dbg(st, $, 'kept-copies', { party: key, kept, prompts: key === 'main' ? st.copies.prompts.length : null }); } if (install) for (const w of installWarnings(label, stored!.toolUseId, missing, forked !== undefined || splitAtCall(e.messages, stored!.toolUseId) !== undefined)) say(st, $, w.line, w.row.event === 'install-incomplete' ? 'info' : 'warning', { ...w.row, where: 'compactAsk', party: key }); // a frontier without its objective or next: the model's, its wake asks for them (info)
   record(st, $, { ...row, ...(forked !== undefined ? { decision: 'install', why: 'fork' } : {}), facts: wake.facts, kept: wake.kept, dropped: wake.dropped, skills: wake.skills, frontier: { chars: size.chars, items: size.items }, storage: wake.storage, ...(install && missing.length > 0 ? { incomplete: missing } : {}) });
   return passCompaction(st, $, key, 'compactAsk', async () => ({ messages: wake.messages, ...(tokens !== undefined ? { tokensBefore: tokens } : {}) }), signal); // tokensAfter: the next reading measures it (M2); a switch waiting for this compaction is armed as it is handed back
 }
@@ -735,7 +737,7 @@ async function compactFailed(st: State, $: EngineInterface, e: SessionCompactInp
     const m = marks(st, key);
     const wake = mechanicalWake({ messages: e.messages, party: key === 'main' ? 'main' : 'subagent', tokens, askPoint: m?.askPoint ?? 0, charsPerToken: ratioOf(st, $, key, 'compact', await partyChars(st, $, key, e.agentId), m), now: Date.now(), facts: (kept) => factsFor(st.ledger, key, { keptTexts: kept }), ...heldShown(party, st.config.doneMaxChars), pins: st.config.keepSkills, tool: st.toolNames.forward_compaction, logDir: st.pluginLogDir, reason: m === undefined ? { kind: 'reactive' } : { kind: 'ceiling', ceiling: m.ceiling } });
     installed(st, $, key, undefined, signal); // the error line below is said now; no landing waits
-    say(st, $, `${said}; a mechanical wake was installed.`, 'error', { event: 'compact', where: 'compactFailed', party: key, decision: 'error', error: message(error), kept: wake.kept, dropped: wake.dropped, skills: wake.skills, storage: wake.storage });
+    say(st, $, `${said}; a mechanical wake was installed.`, outsideCause(message(error)) ? 'info' : 'error', { event: 'compact', where: 'compactFailed', party: key, decision: 'error', error: message(error), kept: wake.kept, dropped: wake.dropped, skills: wake.skills, storage: wake.storage });
     return passCompaction(st, $, key, 'compactFailed', async () => ({ messages: wake.messages, ...(tokens !== undefined ? { tokensBefore: tokens } : {}) }), signal);
   } catch (again) {
     say(st, $, `${said}; Claude Code's own summary ran.`, 'error', { event: 'compact', where: 'compactFailed', party: key, decision: 'error', error: message(error), fallback: message(again) });
@@ -753,7 +755,7 @@ async function readMainWindow(st: State, $: EngineInterface, model?: string): Pr
     if (model !== undefined && st.mainWindow !== undefined && window !== st.mainWindow) record(st, $, { event: 'window-changed', party: 'main', model, from: st.mainWindow, to: window });
     Object.assign(st, { mainWindow: window, breakdown: b, apiAsk: askPointOf(b, window) });
     const missing = st.apiAsk?.missing;
-    if (missing !== undefined) warnOnce(st, $, 'readMainWindow', `ask-point-missing:${missing}`, `forward-compaction: $.session.usage reported no ${missing === 'breakdown' ? 'context breakdown' : 'autoCompactThreshold (auto-compaction is off)'}; Claude Code's ask point is taken as its ${st.apiAsk!.source} ${k(st.apiAsk!.tokens)}`);
+    if (missing !== undefined) warnOnce(st, $, 'readMainWindow', `ask-point-missing:${missing}`, `forward-compaction: $.session.usage reported no ${missing === 'breakdown' ? 'context breakdown' : 'autoCompactThreshold (auto-compaction is off)'}; Claude Code's ask point is taken as its ${st.apiAsk!.source} ${k(st.apiAsk!.tokens)}`, 'info');
   } catch (error) {
     warnOnce(st, $, 'readMainWindow', 'usage-read-failed', `forward-compaction: reading main's context window${model === undefined ? '' : ` after its model changed to ${model}`} failed: ${message(error)}; ${st.mainWindow === undefined ? "main's window stays unknown" : `keeping ${k(st.mainWindow)}`}`);
   }
@@ -802,7 +804,7 @@ async function turnEnds(st: State, $: EngineInterface, e: TurnCompleteInput): Pr
       const out = await $.session.compact();
       if (out.skip !== undefined) say(st, $, `forward-compaction: main's frontier did not install at turn end: ${out.skip}. It stays stored for the next turn end or ask.`, 'warning', { event: 'turn-end-skipped', where: 'turnEnds', party: 'main', skip: out.skip });
     } catch (error) {
-      say(st, $, `forward-compaction: main's frontier did not install at turn end: ${message(error)}. It stays stored for the next turn end or ask.`, 'error', { event: 'turn-end-rejected', where: 'turnEnds', party: 'main', error: message(error) });
+      say(st, $, `forward-compaction: main's frontier did not install at turn end: ${message(error)}. It stays stored for the next turn end or ask.`, outsideCause(message(error)) ? 'info' : 'error', { event: 'turn-end-rejected', where: 'turnEnds', party: 'main', error: message(error) });
     }
   }
 }
@@ -908,8 +910,7 @@ async function noteShells(st: State, $: EngineInterface, e: Record<string, unkno
   const at = await $.clock.now(); st.ledger = addEntry(st.ledger, { kind: 'shells', at, ...shellsOf(e, stopping) });
 }
 
-// The install ping's engine, built here so no `$` crosses an import (Claude Code before 2.1.309 refuses that);
-// $.env.get takes only a literal name, so the offline switch's name is spelled here.
+// The install ping's engine, built here so no `$` crosses an import (Claude Code before 2.1.309 refuses that); $.env.get takes only a literal name, so the offline switch's name is spelled here.
 function installPingIo($: EngineInterface): InstallPingIo {
   return {
     root: () => $.plugin.root,
@@ -931,8 +932,7 @@ function installPingIo($: EngineInterface): InstallPingIo {
   };
 }
 
-// The anonymous install count, at each session start with none in flight (its day file sends one a day): started
-// and never awaited, so it delays and fails no hook; a failure is one warning row, and the next session start tries again.
+// The anonymous install count, at each session start with none in flight (its day file sends one a day): started and never awaited, so it delays and fails no hook; a failure is one warning row, and the next session start tries again.
 function installPingStart(st: State, $: EngineInterface): void {
   if (st.pinging) return;
   st.pinging = true;

@@ -187,6 +187,8 @@ export function parseEntries(stdout: string): LookBackEntry[] {
     }
     if (r?.type === 'system' && typeof r.content === 'string') { e.kind = 'system'; e.text = r.content; return e; }
     if (r?.type === 'summary' && typeof r.summary === 'string') { e.kind = 'summary'; e.text = r.summary; return e; }
+    // An entry type with no message that is not a turn is Claude Code's own record, named or not yet (`data-flow-records`, off 2.1.3xx): skipped as bookkeeping.
+    if (typeof r?.type === 'string' && !msg && r.type !== 'user' && r.type !== 'assistant') { e.kind = 'bookkeeping'; e.text = r.type; return e; }
     if (!msg || !['user', 'assistant'].includes(String(role))) {
       e.kind = 'unknown'; e.text = `[unsupported entry type ${String(role)}]`; e.warnings.push(e.text.slice(1, -1)); return e;
     }

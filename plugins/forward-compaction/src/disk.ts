@@ -3,13 +3,36 @@
 // the live lists and texts, the storage listing and files, the count of compactions installed (`rounds.json`), the party's floor (`floor.json`), main's model switch (`model-switch.json`, model-switch.ts), the
 // history every value that left is appended to, and `done-earlier.md`, the done items a wake names instead of showing, with
 // `done-earlier.json`, the highest number that file holds.
-// The plugin alone writes them, and deletes nothing. A file that cannot be written loses no change: it stays dirty
+// The plugin alone writes them; a session's whole folder goes only by `stateRetentionArgv`, 30 days after its last change. A file that cannot be written loses no change: it stays dirty
 // in memory and the next call writes it again. Pure but for the file calls, which arrive as `Fs`.
 import { doneFiled, doneSplit, emptyHeld, listApply, LISTS, TEXTS, type DoneWake, type Held, type Item, type Left, type List, type ListName, type StorageEntry, type TextName } from './lists';
 import { switchRead } from './model-switch';
 
 /** The file calls the adapter hands in: `$.fs.read`, `$.fs.write` (which creates directories) and `$.fs.exists`. The API has no append, move or delete. */
 export type Fs = { read: (path: string) => Promise<string>; write: (path: string, text: string) => Promise<void>; exists: (path: string) => Promise<boolean> };
+
+/** Days a session's folder is kept after its last change: Claude Code keeps a transcript 30 days by default (`cleanupPeriodDays`), so a chat that can still be resumed keeps its stored frontier. */
+export const STATE_RETENTION_DAYS = 30;
+
+/**
+ * Removes each session folder (`{project}/{session}`) under the state root none of whose entries changed within the age:
+ * never the running session's own, the log folder (`logs/`) or a symlinked folder; one `find` per folder, stopping at its first
+ * recent entry. A folder `find` cannot read stays, and the run exits 1.
+ */
+export const STATE_RETENTION_SCRIPT = `root=$1; self=$2; minutes=$3; s=0
+[ -d "$root" ] || exit 0
+for d in "$root"/*/*/; do
+  d=\${d%/}
+  [ -d "$d" ] && [ ! -L "$d" ] && [ ! -L "\${d%/*}" ] || continue
+  case $d in "$root"/logs/*|*/"$self") continue;; esac
+  if recent=$(find "$d" -mmin -"$minutes" -print -quit 2>/dev/null); then [ -n "$recent" ] || rm -rf "$d" || s=$?; else s=1; fi
+done
+exit $s`;
+
+/** The state retention process for the session `session`, run from `/`. */
+export function stateRetentionArgv(home: string, session: string, days: number = STATE_RETENTION_DAYS): string[] {
+  return ['/bin/sh', '-c', STATE_RETENTION_SCRIPT, 'state-retention', `${home.replace(/\/+$/, '')}/${STATE_DIR}`, segment(session), String(days * 1440)];
+}
 
 /** Where every session's folder lives, under the home directory. */
 export const STATE_DIR = '.local/state/forward-compaction';

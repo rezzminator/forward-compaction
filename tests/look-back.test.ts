@@ -98,17 +98,14 @@ describe('look_back readable transcript entries (R4)', () => {
     expect(out.text.length).toBeLessThanOrEqual(12_000);
     expect(out.text.endsWith(`${count - out.hits} more matches: quote a phrase or use rarer words to narrow it, or fetch one with entry`)).toBe(true);
   });
-  it('distinguishes zero matches and reports unrecognized transcript shapes', () => {
+  it('skips an entry type it does not know that carries no message, as bookkeeping: the search finds zero matches and fails nothing', () => {
     const out = api('searchResults')(entries('1:{"type":"future_entry","payload":"needle"}'), ['needle'], 2);
     expect(out.hits).toBe(0);
     expect(out.text).toContain('No entry before the compaction at line 2 matches: needle');
-    expect(out.text).toContain('Try other words.');
-    expect(out.text).toContain('unsupported entry type future_entry');
-    expect(out.error).toBe('1 entry could not be read: #1: unsupported entry type future_entry');
+    expect(out.error).toBeUndefined();
   });
-  it('fails an entry fetch of an entry it cannot read, never returning its placeholder as the entry', () => {
-    const out = api('entryResult')(entries('1:{"type":"future_entry","payload":"needle"}'), 1, 2);
-    expect(out.error).toBe('entry 1 could not be read: unsupported entry type future_entry');
+  it('names an unknown non-conversation entry fetched by number as bookkeeping, a caller input error', () => {
+    expect(api('entryResult')(entries('1:{"type":"future_entry","payload":"needle"}'), 1, 2)).toMatchObject({ error: 'entry 1 is Claude Code bookkeeping (future_entry), not part of the conversation', input: true });
   });
   it.each([
     ['a task notification', { type: 'attachment', attachment: { type: 'queued_command', prompt: '<task-notification>child result needle</task-notification>', commandMode: 'task-notification' } }, 'task-notification', '<task-notification>child result needle</task-notification>'],
@@ -122,6 +119,8 @@ describe('look_back readable transcript entries (R4)', () => {
   });
   // Claude Code 2.1.300's own non-message entries, shaped as a real transcript writes them (secrets and paths invented).
   const BOOKKEEPING = [
+    // Recorded off a 2.1.3xx transcript (records trimmed to two): an entry type look_back has no name for, skipped all the same.
+    { type: 'data-flow-records', v: 1, sessionId: '00000000-1111-4222-8333-444444444444', records: [{ tool_name: 'PluginHookText', event_id: 'event_00000000-0000-4000-8000-000000000001', no_message: true, plugin_id: 'unknown' }, { tool_name: 'Bash', tool_use_id: 'toolu_01AAAAAAAAAAAAAAAAAAAAAA', no_message: true }] },
     { type: 'queue-operation', operation: 'dequeue', timestamp: '2026-10-14T23:48:35.247Z' },
     { type: 'queue-operation', operation: 'remove', timestamp: '2026-10-14T23:37:23.772Z', content: 'needle prompt', reason: 'absorbed_mid_turn', commandUuid: 'c1', deliveryId: 'd1' },
     { type: 'queue-operation', operation: 'popAll', timestamp: '2026-10-13T22:15:17.059Z', content: 'needle prompt' },

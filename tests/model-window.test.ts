@@ -191,19 +191,27 @@ describe("a sub-agent measured against its own model's window, no max context se
     expect(f.fetches).toEqual([request('claude-haiku-4-5-20251001')]);
   });
 
-  it('measures a sub-agent on a model the Models API does not list against the 200k fallback, says so in its window row and in warnings.jsonl, and never asks again', async () => {
+  it('measures a sub-agent on a model the Models API does not list against the 200k fallback, says so in its window row and once a session in warnings.jsonl, and never asks again', async () => {
     const f = await begin({ window: 1_000_000 });
     const why = 'the Models API does not list this model (404 not_found_error)';
+    const A2 = 'f9e8d7c6b5';
     await step(f, 20_000, 'claude-fable-5-2');
     for (const tokens of [40_000, 80_000, 120_000, 160_000]) await step(f, tokens, 'claude-no-such-model-9', A1);
     expect(fromFacts(await ask(f))[1]!.text).toMatch(/Your context reached 160k tokens, past the 160k ceiling/);
+    // A second sub-agent on another unlisted model: the standing condition is a debug row, never a second warning.
+    await f.dispatch('agent.spawn', { tool_use_id: 'tu-spawn-2', prompt: 'Brief for agent two', description: 'two', subagentType: 'general-purpose', provider: { kind: 'local' } }, async () => ({ model: 'sonnet', agentId: A2 }));
+    for (const tokens of [20_000, 25_000]) await step(f, tokens, 'claude-no-such-model-8', A2);
     const all = await rows(f);
-    expect(windowRows(all)).toEqual([{ event: 'window', party: PARTY, label: LABEL, model: 'claude-no-such-model-9', maxContext: 200_000, source: 'fallback', unknown: why, ceiling: 160_000 }]);
-    expect(f.fetches).toEqual([request('claude-no-such-model-9')]);
+    expect(windowRows(all)).toEqual([
+      { event: 'window', party: PARTY, label: LABEL, model: 'claude-no-such-model-9', maxContext: 200_000, source: 'fallback', unknown: why, ceiling: 160_000 },
+      { event: 'window', party: `agent:${A2}`, label: 'general-purpose f9e8d7', model: 'claude-no-such-model-8', maxContext: 200_000, source: 'fallback', unknown: why, ceiling: 160_000 },
+    ]);
+    expect(f.fetches).toEqual([request('claude-no-such-model-9'), request('claude-no-such-model-8')]);
     const path = join(f.home, '.local/state/forward-compaction/logs/warnings.jsonl');
     for (let i = 0; i < 50 && !existsSync(path); i++) await new Promise((resolve) => setTimeout(resolve, 10));
     const warned = readFileSync(path, 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l)).filter((r) => r.event === 'window-unknown');
-    expect(warned.map((r) => [r.level, r.msg, r.detail])).toEqual([['warning', why, { party: PARTY, label: LABEL, model: 'claude-no-such-model-9', maxContext: 200_000, source: 'fallback', ceiling: 160_000, unknown: why }]]);
+    const msg = `${LABEL}'s context window is unknown: ${why}; it is measured against the 200000-token fallback — fix: give the session an Anthropic credential the Models API takes, or pin the window with FORWARD_COMPACTION_SUBAGENT_MAX_CONTEXT`;
+    expect(warned.map((r) => [r.level, r.msg, r.detail])).toEqual([['warning', msg, { party: PARTY, label: LABEL, model: 'claude-no-such-model-9', maxContext: 200_000, source: 'fallback', ceiling: 160_000, unknown: why }]]);
   });
 
   it('takes the fallback while the Models API fails, asks again a step later, and measures against the real window once it answers', async () => {

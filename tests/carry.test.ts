@@ -124,7 +124,7 @@ describe('a sub-agent\'s skills through the hooks', { timeout: 30_000 }, () => {
   async function decisions(f: Fake): Promise<Record<string, unknown>[]> {
     await f.dispatch('session.end', { reason: 'other' }, async () => ({}));
     const dir = join(f.home, '.local/state/forward-compaction/logs/decisions');
-    return readdirSync(dir).flatMap((n) => readFileSync(join(dir, n), 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l) as Record<string, unknown>));
+    return readdirSync(dir).filter((n) => n.endsWith('.jsonl')).flatMap((n) => readFileSync(join(dir, n), 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l) as Record<string, unknown>));
   }
   /** The decision log's installing `compact` rows, once session.end has flushed them. */
   const installs = async (f: Fake): Promise<Record<string, unknown>[]> => (await decisions(f)).filter((r) => r.event === 'compact' && r.decision === 'install');
