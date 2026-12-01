@@ -56,7 +56,7 @@ async function writeVersion($: EngineInterface): Promise<void> {
 }
 
 /** The plugin's environment reads, each spelled as the literal Claude Code requires; `tests/replay.test.ts` holds this list to the adapter's. */
-export const ENV_NAMES = ['HOME', 'PLUGIN_LOG_DIR', 'CLAUDE_CONFIG_DIR', 'FORWARD_COMPACTION_MAIN_MAX_CONTEXT', 'FORWARD_COMPACTION_MAIN_CEILING', 'FORWARD_COMPACTION_MAIN_NUDGE_ROOM', 'FORWARD_COMPACTION_MAIN_NUDGE_START', 'FORWARD_COMPACTION_MAIN_NUDGE_EVERY', 'FORWARD_COMPACTION_MAIN_FINISH_START', 'FORWARD_COMPACTION_SUBAGENT_MAX_CONTEXT', 'FORWARD_COMPACTION_SUBAGENT_CEILING', 'FORWARD_COMPACTION_SUBAGENT_NUDGE_ROOM', 'FORWARD_COMPACTION_SUBAGENT_NUDGE_START', 'FORWARD_COMPACTION_SUBAGENT_NUDGE_EVERY', 'FORWARD_COMPACTION_CEILING_NATIVE', 'FORWARD_COMPACTION_IGNORE_MODELS', 'FORWARD_COMPACTION_KEEP_SKILLS', 'FORWARD_COMPACTION_SUBAGENT_CALL_COMPACTS', 'FORWARD_COMPACTION_FRONTIER_WARN_CHARS', 'FORWARD_COMPACTION_DONE_MAX_CHARS', 'FORWARD_COMPACTION_DEBUG', 'FORWARD_COMPACTION_MAIN_FORK', 'FORWARD_COMPACTION_MAIN_FORK_EFFORT', 'FORWARD_COMPACTION_INSTALL_PING_OFFLINE', 'DO_NOT_TRACK', 'CI', 'GITHUB_ACTIONS', 'XDG_STATE_HOME'] as const;
+export const ENV_NAMES = ['HOME', 'PLUGIN_LOG_DIR', 'CLAUDE_CONFIG_DIR', 'FORWARD_COMPACTION_MAIN_MAX_CONTEXT', 'FORWARD_COMPACTION_MAIN_CEILING', 'FORWARD_COMPACTION_MAIN_NUDGE_ROOM', 'FORWARD_COMPACTION_MAIN_NUDGE_START', 'FORWARD_COMPACTION_MAIN_NUDGE_EVERY', 'FORWARD_COMPACTION_MAIN_FINISH_START', 'FORWARD_COMPACTION_SUBAGENT_MAX_CONTEXT', 'FORWARD_COMPACTION_SUBAGENT_CEILING', 'FORWARD_COMPACTION_SUBAGENT_NUDGE_ROOM', 'FORWARD_COMPACTION_SUBAGENT_NUDGE_START', 'FORWARD_COMPACTION_SUBAGENT_NUDGE_EVERY', 'FORWARD_COMPACTION_CEILING_NATIVE', 'FORWARD_COMPACTION_IGNORE_MODELS', 'FORWARD_COMPACTION_KEEP_SKILLS', 'FORWARD_COMPACTION_SUBAGENT_CALL_COMPACTS', 'FORWARD_COMPACTION_FRONTIER_WARN_CHARS', 'FORWARD_COMPACTION_DONE_MAX_CHARS', 'FORWARD_COMPACTION_DEBUG', 'FORWARD_COMPACTION_MAIN_FORK', 'FORWARD_COMPACTION_MAIN_FORK_EFFORT', 'FORWARD_COMPACTION_INSTALL_PING_OFFLINE', 'DO_NOT_TRACK', 'CI', 'GITHUB_ACTIONS', 'XDG_STATE_HOME', 'FORCE_PROMPT_CACHING_5M'] as const;
 
 function envGet($: EngineInterface, name: string): Promise<string | undefined> {
   switch (name) {
@@ -88,7 +88,16 @@ function envGet($: EngineInterface, name: string): Promise<string | undefined> {
     case 'CI': return $.env.get('CI');
     case 'GITHUB_ACTIONS': return $.env.get('GITHUB_ACTIONS');
     case 'XDG_STATE_HOME': return $.env.get('XDG_STATE_HOME');
+    case 'FORCE_PROMPT_CACHING_5M': return $.env.get('FORCE_PROMPT_CACHING_5M');
     default: throw new Error(`recorder: env ${name} is not in ENV_NAMES (scripts/replay/recorder.ts)`);
+  }
+}
+
+/** `$.env.set` of a variable the plugin writes: Claude Code requires each name as a string literal, so each is spelled out. */
+function envSet($: EngineInterface, name: string, value: string | undefined): unknown {
+  switch (name) {
+    case 'CLAUDE_CODE_PROMPT_CACHE_TTL': return $.env.set('CLAUDE_CODE_PROMPT_CACHE_TTL', value);
+    default: throw new Error(`recorder: env ${name} is set by no case in envSet (scripts/replay/recorder.ts)`);
   }
 }
 
@@ -127,7 +136,7 @@ const given = (...args: unknown[]): unknown[] => {
  * this list to the adapter's. Each call is answered by the engine and written with its path, arguments and outcome;
  * a path missing here is written as an error row and throws, so the recording shows it.
  */
-export const PATHS = ['agent.list', 'clock.after', 'clock.now', 'clock.sleep', 'env.get', 'fs.exists', 'fs.read', 'fs.stat', 'fs.write', 'http.fetch', 'model.complete', 'model.fork', 'plugin.root', 'process.run', 'session.authorize', 'session.compact', 'session.cwd', 'session.id', 'session.messages', 'session.root', 'session.usage', 'state.get', 'state.set', 'tool.register', 'ui.invalidate', 'ui.log'] as const;
+export const PATHS = ['agent.list', 'clock.after', 'clock.now', 'clock.sleep', 'env.get', 'env.set', 'fs.exists', 'fs.read', 'fs.stat', 'fs.write', 'http.fetch', 'model.complete', 'model.fork', 'plugin.root', 'process.run', 'session.authorize', 'session.compact', 'session.cwd', 'session.id', 'session.messages', 'session.root', 'session.usage', 'state.get', 'state.set', 'tool.register', 'ui.invalidate', 'ui.log'] as const;
 /** Written to a row in place of the handle `$.session.authorize()` answers, in that answer and in the request that spends it: the handle stands for the session's credential, so no row carries it, and a replayed lookup passes this word back as recorded. */
 export const CREDENTIAL_HANDLE = 'credential-handle';
 
@@ -160,7 +169,7 @@ function engineFor($: EngineInterface, id: number): any {
       after: (ms: number, fn: () => void) => call('clock.after', [ms, fn], () => $.clock.after(ms, fn)),
       sleep: (ms: number) => call('clock.sleep', [ms], () => $.clock.sleep(ms)),
     },
-    env: { get: (name: string) => call('env.get', [name], () => envGet($, name)) },
+    env: { get: (name: string) => call('env.get', [name], () => envGet($, name)), set: (name: string, value: string | undefined) => call('env.set', [name, value], () => envSet($, name, value)) },
     fs: {
       read: (path: string, options?: any) => call('fs.read', given(path, options), () => (options === undefined ? $.fs.read(path) : $.fs.read(path, options))),
       stat: (path: string) => call('fs.stat', [path], () => $.fs.stat(path)),

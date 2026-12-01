@@ -1,7 +1,7 @@
 // Main's frontier written by a fork (FORWARD_COMPACTION_MAIN_FORK) at one point only: a /compact the user types in an
 // idle main chat. Whether main is idle, the prompt `$.model.fork` is sent, how its reply is read as one forward_compaction
 // call, and the rows and lines that record it. Pure: the adapter awaits the fork and hands its reply in.
-import { FORWARD_INPUT_SCHEMA } from './frontier';
+import { FORWARD_INPUT_SCHEMA } from './frontier-schema';
 import { repairJson } from './repair';
 import { doneEarlierLine, itemLines, LISTS, num, type DoneWake, type Held, type StorageEntry } from './lists';
 import type { WakeMessage } from './kept';

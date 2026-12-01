@@ -5,7 +5,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterEach, describe, expect, it } from 'vitest';
 import { register } from '../plugins/forward-compaction/hooks/forward-compaction.ts';
-import { FORWARD_INPUT_SCHEMA, FORWARD_TOOL_DESCRIPTION } from '../plugins/forward-compaction/src/frontier.ts';
+import { FORWARD_INPUT_SCHEMA, FORWARD_TOOL_DESCRIPTION } from '../plugins/forward-compaction/src/frontier-schema.ts';
 import { LOOK_BACK_DESCRIPTION, LOOK_BACK_INPUT_SCHEMA } from '../plugins/forward-compaction/src/look-back.ts';
 import { OPTION_ENV } from '../plugins/forward-compaction/src/options.ts';
 import { holdPending, nextTry, PENDING_BEFORE_CONFIG, REGISTER_BACKOFF_MAX_MS, REGISTER_BACKOFF_MS, REGISTER_TRIES, toolsToRegister } from '../plugins/forward-compaction/src/register.ts';
