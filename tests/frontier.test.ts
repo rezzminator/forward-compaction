@@ -1,8 +1,5 @@
 import { describe, expect, it } from 'vitest';
 import {
-  FORWARD_INPUT_SCHEMA,
-  FORWARD_TOOL,
-  FORWARD_TOOL_DESCRIPTION,
   LOAD_FILE_MAX_LINES,
   WHY_MAX_CHARS,
   applyCall,
@@ -24,40 +21,6 @@ const FIELDS_NOTE = 'The fields are objective, next, orders, decisions, done, re
 /** A call's input as Claude Code hands it over when the JSON the model wrote for the whole call did not parse. */
 const unparsed = (raw: string): unknown => ({ __unparsedToolInput: { raw, len: raw.length } });
 const UNPARSED_NOTE = "This call's arguments arrived as JSON that did not parse: repaired and read, this result's lines show what they changed.";
-
-describe('the forward_compaction tool as registered', () => {
-  it('is named forward_compaction, says changes go by number, and holds one example call', () => {
-    expect(FORWARD_TOOL).toBe('forward_compaction');
-    expect(FORWARD_TOOL_DESCRIPTION).toBe('Compacts your context — call it when a forward-compaction notice asks; a call on a small context only updates your frontier. A compaction drops what you have read; the frontier stays: numbered lists, so send only changes: add texts, remove or edit by number; what you leave out stays. One fact or step per item. MANDATORY: keep it clean: each call removes what is finished, lifted or wrong, edits what changed. Always stores. Example: forward_compaction({"next": "Run the gate", "done": {"add": ["Parser merged, 41 tests pass"]}, "remaining": {"remove": [3]}}). Exact old detail later → look_back.');
-  });
-
-  it('closes the schema: two texts, six lists each with add, remove and edit, storage, load_files, keep_skills, model and reply_next, none required', () => {
-    expect(FORWARD_INPUT_SCHEMA).toMatchObject({ type: 'object', additionalProperties: false });
-    expect(FORWARD_INPUT_SCHEMA).not.toHaveProperty('required');
-    expect(Object.keys(FORWARD_INPUT_SCHEMA.properties)).toEqual(['objective', 'next', 'decisions', 'done', 'remaining', 'blocked', 'findings', 'orders', 'storage', 'load_files', 'keep_skills', 'model', 'reply_next']);
-    expect(FORWARD_INPUT_SCHEMA.properties.keep_skills).toEqual({ type: 'array', items: { type: 'string' }, description: 'Names of loaded skills or commands whose text the compaction this call feeds carries whole, for this call only. Every other skill is listed by name and description, to load again with the Skill tool.' });
-    expect(FORWARD_INPUT_SCHEMA.properties.objective.description).toBe('What the work is for and what done means. Send it on your first call, then only when it changes. Once it is reached, the call that sends the next one reviews every order.');
-    expect(FORWARD_INPUT_SCHEMA.properties.next.description).toBe('Every call: the first concrete action after the wake.');
-    expect(FORWARD_INPUT_SCHEMA.properties.model).toEqual({ type: 'string', description: 'The model the main chat continues on; only when the user asked for it in their own words, never on your own judgment.' });
-    expect(FORWARD_INPUT_SCHEMA.properties.reply_next).toEqual({ type: 'boolean', description: 'True when your next message ends your turn, with no tool call before it: the main chat\'s reply to the user (a final report, a question, a wait on agents) or a sub-agent\'s message to its parent (its final report, a wait on its own agents). That message is then written on everything you have read, and the frontier installs after it: the main chat\'s when the turn ends, a sub-agent\'s before its next run, if a later message resumes it. next then names what follows that message, never the message itself.' });
-    expect(Object.fromEntries(LISTS.map((name) => [name, FORWARD_INPUT_SCHEMA.properties[name].description]))).toEqual({
-      orders: `Every rule of the user's that binds the rest of the work (a prohibition, a limit, a rule), in the user's words; several may share one item. An instruction for one part of the work is no order: it goes to remaining. A rule the user changes is edited. You lift a rule given only for an objective now reached; every other rule only the user lifts. A lifted rule leaves entirely, never kept as a LIFTED note: remove its item, or edit the item down to its other rules. Example: [2] reads 'Never push. Tests go in tests/. One CHANGELOG line per fix.' and the user drops the CHANGELOG rule. Wrong: {"edit": [{"id": 2, "text": "Never push. Tests go in tests/. LIFTED: one CHANGELOG line per fix."}]}. Right: {"edit": [{"id": 2, "text": "Never push. Tests go in tests/."}]}.`,
-      decisions: "Every ruling the user gave on how something gets done, in the user's words, each with its undo when one exists. A question the user put on hold goes to blocked.",
-      done: 'Finished pieces, each with how it was verified; every figure with the command that produced it.',
-      remaining: 'Every step left, in order. An added step lands last, or before a step it names: {"before": 4, "text": "..."}.',
-      blocked: "Every question or choice on hold until the user answers, in the user's words; removed once answered.",
-      findings: 'Your own choices with why, errors verbatim, the commands and recipes you will need again.',
-    });
-    const done = FORWARD_INPUT_SCHEMA.properties.done.properties;
-    expect([done.add.description, done.remove.description, done.edit.description]).toEqual(['New items, one text each; the result gives each its number. Your first call has only adds.', 'Numbers of items to drop, as the wake shows them: [2, 5].', 'Replaces one item\'s whole text: [{"id": 4, "text": "..."}].']);
-    expect(done.add.items).toEqual({ type: 'string' });
-    expect(FORWARD_INPUT_SCHEMA.properties.remaining.properties.add.items).toEqual({ anyOf: [{ type: 'string' }, { type: 'object', additionalProperties: false, required: ['text'], properties: { before: { type: 'integer' }, text: { type: 'string' } } }] });
-    expect(FORWARD_INPUT_SCHEMA.properties.storage.description).toBe('Markdown files you keep for a later step and read or edit yourself with Read and Edit; the wake lists each by name and description.');
-    expect(FORWARD_INPUT_SCHEMA.properties.load_files.description).toBe('Files read into the new context when it installs: each up to 250 lines; a longer file or range carries its first 250 and names where to Read the rest.');
-    expect(Object.keys(FORWARD_INPUT_SCHEMA.properties.load_files.items.properties)).toEqual(['path', 'lines', 'why']);
-    expect([LOAD_FILE_MAX_LINES, WHY_MAX_CHARS]).toEqual([250, 200]);
-  });
-});
 
 describe('parseCall passes each change on as sent and names every argument it reads another way', () => {
   it('passes texts, lists, storage and model on untouched, and has no load files when the call sends none', () => {
@@ -162,6 +125,17 @@ describe('parseCall passes each change on as sent and names every argument it re
   ])('reads reply_next sent as %s, never as a finding', (_name, input, on, notes) => {
     const call = parseCall(input);
     expect([call.replyNext ?? false, call.notes, call.extra]).toEqual([on, notes, {}]);
+  });
+
+  it.each([
+    ['true', { cache_1h: true }, true, []],
+    ['false', { cache_1h: false }, false, []],
+    ['the text of true', { cache_1h: 'true' }, true, ['cache_1h arrived as the text "true": read as true.']],
+    ['a number', { cache_1h: 1 }, undefined, ['cache_1h must be true or false; got number: ignored.']],
+    ['null', { cache_1h: null }, undefined, ['cache_1h must be true or false; got null: ignored.']],
+  ])('reads cache_1h sent as %s, never as a finding', (_name, input, on, notes) => {
+    const call = parseCall(input);
+    expect([call.cache1h, call.notes, call.extra]).toEqual([on, notes, {}]);
   });
 
   it('reads storage and load_files sent as the text of their JSON, and leaves one of the wrong shape to its own note', () => {

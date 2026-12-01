@@ -1,5 +1,5 @@
-// The forward_compaction tool contract: what the model may send, how a call changes the frontier the plugin holds
-// (lists.ts), and what the result says. A call is never refused: whatever cannot be read is one note.
+// The forward_compaction call as read: what the model sent (its schema in frontier-schema.ts), how a call changes the
+// frontier the plugin holds (lists.ts), and what the result says. A call is never refused: whatever cannot be read is one note.
 
 import { k, andList } from './nudge';
 import type { WakeFile } from './wake';
@@ -7,84 +7,6 @@ import { kind, LISTS, listApply, textApply, TEXTS, type Held, type Left, type Li
 import { repairJson, unparsedCall } from './repair';
 import { callWaits, replyNextHolds } from './decide';
 import { keepNamesOf, type KeepName } from './carry';
-
-/** The tool's name as registered; the model sees `mcp__forward-compaction__forward_compaction`. */
-export const FORWARD_TOOL = 'forward_compaction';
-
-export const FORWARD_TOOL_DESCRIPTION =
-  'Compacts your context — call it when a forward-compaction notice asks; a call on a small context only updates your frontier. A compaction drops what you have read; the frontier stays: numbered lists, so send only changes: add texts, remove or edit by number; what you leave out stays. One fact or step per item. MANDATORY: keep it clean: each call removes what is finished, lifted or wrong, edits what changed. Always stores. Example: forward_compaction({"next": "Run the gate", "done": {"add": ["Parser merged, 41 tests pass"]}, "remaining": {"remove": [3]}}). Exact old detail later → look_back.';
-
-/** What each list holds, as its field's description says it. */
-const LIST_DESCRIPTION: Record<ListName, string> = {
-  decisions: "Every ruling the user gave on how something gets done, in the user's words, each with its undo when one exists. A question the user put on hold goes to blocked.",
-  done: 'Finished pieces, each with how it was verified; every figure with the command that produced it.',
-  remaining: 'Every step left, in order. An added step lands last, or before a step it names: {"before": 4, "text": "..."}.',
-  blocked: "Every question or choice on hold until the user answers, in the user's words; removed once answered.",
-  findings: 'Your own choices with why, errors verbatim, the commands and recipes you will need again.',
-  orders:
-    "Every rule of the user's that binds the rest of the work (a prohibition, a limit, a rule), in the user's words; several may share one item. An instruction for one part of the work is no order: it goes to remaining. A rule the user changes is edited. You lift a rule given only for an objective now reached; every other rule only the user lifts. A lifted rule leaves entirely, never kept as a LIFTED note: remove its item, or edit the item down to its other rules. Example: [2] reads 'Never push. Tests go in tests/. One CHANGELOG line per fix.' and the user drops the CHANGELOG rule. Wrong: {\"edit\": [{\"id\": 2, \"text\": \"Never push. Tests go in tests/. LIFTED: one CHANGELOG line per fix.\"}]}. Right: {\"edit\": [{\"id\": 2, \"text\": \"Never push. Tests go in tests/.\"}]}.",
-};
-
-/** One list field: its three operations, each optional. */
-const listSchema = (name: ListName) => ({
-  type: 'object',
-  additionalProperties: false,
-  description: LIST_DESCRIPTION[name],
-  properties: {
-    add: {
-      type: 'array',
-      description: 'New items, one text each; the result gives each its number. Your first call has only adds.',
-      items: name === 'remaining' ? { anyOf: [{ type: 'string' }, { type: 'object', additionalProperties: false, required: ['text'], properties: { before: { type: 'integer' }, text: { type: 'string' } } }] } : { type: 'string' },
-    },
-    remove: { type: 'array', description: 'Numbers of items to drop, as the wake shows them: [2, 5].', items: { type: 'integer' } },
-    edit: { type: 'array', description: 'Replaces one item\'s whole text: [{"id": 4, "text": "..."}].', items: { type: 'object', additionalProperties: false, required: ['id', 'text'], properties: { id: { type: 'integer' }, text: { type: 'string' } } } },
-  },
-});
-
-export const FORWARD_INPUT_SCHEMA = {
-  type: 'object',
-  additionalProperties: false,
-  properties: {
-    objective: { type: 'string', description: 'What the work is for and what done means. Send it on your first call, then only when it changes. Once it is reached, the call that sends the next one reviews every order.' },
-    next: { type: 'string', description: 'Every call: the first concrete action after the wake.' },
-    decisions: listSchema('decisions'),
-    done: listSchema('done'),
-    remaining: listSchema('remaining'),
-    blocked: listSchema('blocked'),
-    findings: listSchema('findings'),
-    orders: listSchema('orders'),
-    storage: {
-      type: 'object',
-      additionalProperties: false,
-      description: 'Markdown files you keep for a later step and read or edit yourself with Read and Edit; the wake lists each by name and description.',
-      properties: {
-        add: {
-          type: 'array',
-          description: '[{"name": "survey.md", "description": "one line the wake shows", "value": "the whole content"}] writes the file; without value it lists a file you wrote in the storage folder, or changes a listed entry\'s description.',
-          items: { type: 'object', additionalProperties: false, required: ['name'], properties: { name: { type: 'string' }, description: { type: 'string' }, value: { type: 'string' } } },
-        },
-        remove: { type: 'array', description: 'Names to stop listing: ["survey.md"].', items: { type: 'string' } },
-      },
-    },
-    load_files: {
-      type: 'array',
-      description: 'Files read into the new context when it installs: each up to 250 lines; a longer file or range carries its first 250 and names where to Read the rest.',
-      items: {
-        type: 'object',
-        additionalProperties: false,
-        required: ['path'],
-        properties: {
-          path: { type: 'string', description: 'Absolute path.' },
-          lines: { type: 'string', description: 'Line ranges, like "10-40" or "1-60,160-185".' },
-          why: { type: 'string', description: "One line, shown as the caption above the file's content." },
-        },
-      },
-    },
-    keep_skills: { type: 'array', items: { type: 'string' }, description: 'Names of loaded skills or commands whose text the compaction this call feeds carries whole, for this call only. Every other skill is listed by name and description, to load again with the Skill tool.' },
-    model: { type: 'string', description: 'The model the main chat continues on; only when the user asked for it in their own words, never on your own judgment.' },
-    reply_next: { type: 'boolean', description: 'True when your next message ends your turn, with no tool call before it: the main chat\'s reply to the user (a final report, a question, a wait on agents) or a sub-agent\'s message to its parent (its final report, a wait on its own agents). That message is then written on everything you have read, and the frontier installs after it: the main chat\'s when the turn ends, a sub-agent\'s before its next run, if a later message resumes it. next then names what follows that message, never the message itself.' },
-  },
-} as const;
 
 // Format caps: design budgets on what the model may send, never a measured size.
 /** Lines one load file carries: a plan, a spec or a module in hand reads whole, and a longer one names where to Read the rest. */
@@ -115,7 +37,9 @@ export type ParsedCall = {
   endedBroken?: true;
   /** The call's `model` as sent, read by the adapter's model switch (model-switch.ts `switchAsk`); absent when the call sent none. */
   model?: unknown;
-  /** The call's `reply_next` read as true (`replyNextOf`): the party's next message ends its turn (main's reply to the user, a sub-agent's report to its parent), and one automatic ask is held for it (decide.ts `decide`); absent otherwise. */
+  /** The call's `cache_1h` as read (`flagOf`), read by the adapter for main's prompt-cache length (cache-ttl.ts `cacheAsk`); absent when the call sent none or no flag. */
+  cache1h?: boolean;
+  /** The call's `reply_next` read as true (`flagOf`): the party's next message ends its turn (main's reply to the user, a sub-agent's report to its parent), and one automatic ask is held for it (decide.ts `decide`); absent otherwise. */
   replyNext?: true;
   keepSkills?: KeepName[]; // its keep_skills names as read (carry.ts `keepNamesOf`), for `keepOutcome`; absent when the call sent none
 };
@@ -128,10 +52,12 @@ const JSON_FIELDS = [...LISTS, 'storage', 'load_files', KEEP_FIELD, ...OLD_FIELD
 const FIELDS_ARE = `The fields are ${FIELDS.slice(0, -1).join(', ')} and ${FIELDS.at(-1)}.`;
 /** A value that holds nothing to keep: null, a blank text, an empty array or object. */
 const hollow = (v: unknown): boolean => v === null || (typeof v === 'string' && v.trim() === '') || (Array.isArray(v) && v.length === 0) || (isObject(v) && Object.keys(v).length === 0);
-/** `reply_next` as read: a boolean as sent, the text of one read as it with a note, any other value false with a note. */
-const replyNextOf = (v: unknown): { on: boolean; note?: string } => {
+/** A flag field as read: a boolean as sent, the text of one read as it with a note, any other value `fallback` with a note (none: ignored). */
+const flagOf = (field: string, v: unknown, fallback?: boolean): { on?: boolean; note?: string } => {
   const text = typeof v === 'string' ? v.trim().toLowerCase() : undefined;
-  return typeof v === 'boolean' ? { on: v } : text === 'true' || text === 'false' ? { on: text === 'true', note: `reply_next arrived as the text "${v as string}": read as ${text}.` } : { on: false, note: `reply_next must be true or false; got ${kind(v)}: read as false.` };
+  if (typeof v === 'boolean') return { on: v };
+  if (text === 'true' || text === 'false') return { on: text === 'true', note: `${field} arrived as the text "${v as string}": read as ${text}.` };
+  return { ...(fallback !== undefined ? { on: fallback } : {}), note: `${field} must be true or false; got ${kind(v)}: ${fallback === undefined ? 'ignored' : `read as ${String(fallback)}`}.` };
 };
 /** Whether `p` is absolute, POSIX or Windows. */
 export const isAbsolutePath = (p: string): boolean => /^(\/|[A-Za-z]:[\\/]|\\\\)/.test(p);
@@ -279,7 +205,8 @@ export function parseCall(input: unknown, cwd?: string): ParsedCall {
     const value = fields[key];
     if (key === 'model') call.model = value; // main's model switch (model-switch.ts): a schema field FIELDS_ARE never names, so no note invites it
     else if (key === KEEP_FIELD) call.keepSkills = keepNamesOf(value, notes);
-    else if (key === 'reply_next') { const flag = replyNextOf(value); if (flag.on) call.replyNext = true; if (flag.note !== undefined) notes.push(flag.note); } // like model, a schema field FIELDS_ARE never names
+    else if (key === 'cache_1h') { const flag = flagOf(key, value); if (flag.on !== undefined) call.cache1h = flag.on; if (flag.note !== undefined) notes.push(flag.note); } // like model, a schema field FIELDS_ARE never names
+    else if (key === 'reply_next') { const flag = flagOf(key, value, false); if (flag.on) call.replyNext = true; if (flag.note !== undefined) notes.push(flag.note); } // like model, a schema field FIELDS_ARE never names
     else if (key === 'standing_orders') {
       const entries = Array.isArray(value) ? value : [value];
       const orders = entries.map((o) => (typeof o === 'string' ? o : isObject(o) && typeof o.order === 'string' ? o.order : '')).filter((o) => o.trim() !== '');

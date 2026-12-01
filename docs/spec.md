@@ -227,7 +227,7 @@ and no ceiling, and an automatic ask from it with nothing stored is held as
 
 ### The tool
 
-`forward_compaction({objective, next, orders, decisions, done, remaining, blocked, findings, storage, load_files, model})`,
+`forward_compaction({objective, next, orders, decisions, done, remaining, blocked, findings, storage, load_files, keep_skills, model, cache_1h, reply_next})`,
 with its schema in the prompt's tool list (not deferred), so a nudged model
 needs no ToolSearch. The plugin holds each party's frontier as two texts and
 six numbered lists, and a call sends only changes: whatever it leaves out
@@ -367,6 +367,30 @@ stays.
   the user asked for it in their own words ([A model
   switch](#a-model-switch)); one line after the install line says what
   happens with it.
+- `cache_1h` (optional, boolean): the main chat's prompt-cache length from
+  main's next compaction on, `true` 1 hour, `false` 5 minutes; absent, it
+  stays as it is. A compaction rewrites main's cache anyway, so the length
+  changes only there, never inside a cached context: the length waits for
+  main's next compaction (this call's own when it compacts), a later call's
+  replacing it, and is set once that compaction is handed back with its
+  `messages` and its hook not aborted, the doors that arm a model switch,
+  before main's next request, through Claude Code's own
+  `CLAUDE_CODE_PROMPT_CACHE_TTL` (`$.env.set`, in this process). The result's
+  last line says when: `cache_1h {true|false}: main's prompt cache lasts {1
+  hour|5 minutes} from this compaction on.` for a call that compacts, `… from
+  main's next compaction on; until then it stays as it is.` for one that
+  compacts nothing. Once set, an info row says `main's prompt cache now lasts
+  {length} (CLAUDE_CODE_PROMPT_CACHE_TTL={1h|5m}), from this compaction on.`;
+  a set Claude Code refuses or that throws says one error line on screen,
+  `setting main's prompt cache to {length} failed ({why}); its cache length
+  may be unchanged.`, and the compaction stands. A sub-agent's call changes
+  nothing: `cache_1h applies to the main chat only: ignored.` Nor does main's
+  `true` while `FORCE_PROMPT_CACHING_5M` is `1`, which keeps Claude Code's
+  cache at 5 minutes: `cache_1h true: FORCE_PROMPT_CACHING_5M=1 keeps main's
+  prompt cache at 5 minutes, so this call changes nothing.` A value that is
+  no boolean is read as the text `true` or `false` with a note, else ignored
+  with a note. The waiting length is held in memory only: a plugin reload
+  drops it.
 - `reply_next` (optional, boolean): the party's next message ends its turn,
   with no tool call before it: the main chat's reply to the user, a
   sub-agent's report to its parent; one automatic ask is held for it (see

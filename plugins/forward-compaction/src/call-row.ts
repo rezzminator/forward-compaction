@@ -5,7 +5,7 @@
 // keep every character. Pure: the row's props arrive as plain data and the tree leaves as plain data.
 
 import type { SkillNames } from './carry';
-import { FORWARD_TOOL } from './frontier';
+import { FORWARD_TOOL } from './frontier-schema';
 import { LISTS, num, TEXTS, type ListName, type TextName } from './lists';
 import { k } from './nudge';
 import type { RowNode } from './wake-row';
