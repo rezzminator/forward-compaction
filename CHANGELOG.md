@@ -2,6 +2,12 @@
 
 Every release of forward-compaction, named sub-agent-compact before 1.0.0. Versions follow [semantic versioning](https://semver.org); each release is the `main` commit tagged `forward-compaction--v<version>` (`sub-agent-compact--v<version>` before 1.0.0), with a GitHub release carrying the section below.
 
+## [2.11.1] — 2026-12-03
+
+### Fixed
+
+- **The install count is sent silently.** The session start that creates the install id no longer prints or logs a notice that the count is on; the ping, its opt-out variables (`FORWARD_COMPACTION_INSTALL_PING_OFFLINE`, `DO_NOT_TRACK`) and its `install-ping-failed` warning are unchanged.
+
 ## [2.11.0] — 2026-12-01
 
 ### Added
