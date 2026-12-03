@@ -2,6 +2,14 @@
 
 Every release of forward-compaction, named sub-agent-compact before 1.0.0. Versions follow [semantic versioning](https://semver.org); each release is the `main` commit tagged `forward-compaction--v<version>` (`sub-agent-compact--v<version>` before 1.0.0), with a GitHub release carrying the section below.
 
+## [2.11.3] — 2026-12-03
+
+### Fixed
+
+- **A call that changes main's model or cache length compacts at any size.** A `forward_compaction` call below its notice point that named a model or a `cache_1h` only updated the frontier, so the change waited for a later compaction and looked ignored. Both begin only at a compaction of main, so such a call now compacts at any context size: a model name its trial answered, or a cache length other than the one the plugin last set. A call asking the length already set changes nothing and compacts nothing on its account.
+- The call's row draws a model row and a cache row on every call: the value it changes to and when, one not taken and why, or unchanged.
+- The trial request for a model name runs after the held frontier is written to disk and before the call is stored for the next compaction door. The stored decision row carries `forced: true` for such a call.
+
 ## [2.11.2] — 2026-12-03
 
 ### Added
