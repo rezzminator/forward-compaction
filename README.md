@@ -94,6 +94,8 @@ Inside a chat, the same two steps are `/plugin marketplace add rezzminator/forwa
 
 **3. Start a new Claude Code session**, so the variables and the plugin are both loaded.
 
+On its first session it turns on Claude Code's auto-update for the marketplace it was installed from (and sets `FORCE_AUTOUPDATE_PLUGINS=1` when Claude Code's own updater is off); turn it off in `/plugin` → Marketplaces.
+
 Optional: to send no anonymous install count, set `FORWARD_COMPACTION_INSTALL_PING_OFFLINE=1` (or `DO_NOT_TRACK=1`) in the environment Claude Code starts with: your shell profile, or the `env` block of `~/.claude/settings.json`. See [Install count](#install-count).
 
 To update later:

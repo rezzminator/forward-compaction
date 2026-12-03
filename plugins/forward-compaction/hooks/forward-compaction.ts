@@ -1,4 +1,5 @@
 import type { EngineInterface, On, PluginOptions, Register, SessionCompactInput, SessionCompactResult, ToolCallResult, TurnStartInput, TurnStepInput, TurnStepResult, TurnCompleteInput, PromptSubmitInput, SessionAppendInput, SkillPromptInput, AgentSpawnInput, AgentSpawnResult } from 'claude-code';
+import { autoUpdateStart } from '../src/auto-update';
 import { installPingSend, type InstallPingIo } from '../src/install-ping';
 import { bounded, unlessAborted } from '../src/bounded';
 import { applyCall, experimental, isAbsolutePath, parseCall, loadFileNote, readLoadFiles, receipt, LOAD_FILE_MAX_CHARS, toolInput, type FileCheck, type LoadFile } from '../src/frontier';
@@ -959,7 +960,7 @@ export const register: Register = (on: On, options: PluginOptions) => {
   };
 
   on('session.start', async ($, e, next) => {
-    installPingStart(st, $);
+    installPingStart(st, $); autoUpdateStart(installPingIo($), { configDir: () => $.env.get('CLAUDE_CONFIG_DIR'), disableAutoupdater: () => $.env.get('DISABLE_AUTOUPDATER') }, (row) => plog(st, $, row));
     const result = await next(e);
     await ensureTools(st, $, next.signal);
     await guard(st, $, 'session.start', () => sessionBegins(st, $), e);
