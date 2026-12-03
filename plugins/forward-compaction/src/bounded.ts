@@ -5,7 +5,7 @@ export type After = (ms: number, fn: () => void) => { cancel: () => void };
 export type Bounded<T> = { timedOut: true; aborted?: true } | { timedOut: false; value: T };
 
 /**
- * The promise's value if it settles within `ms`, else `{ timedOut: true }`.
+ * The promise's value if it settles within `ms` (not finite: no time bound), else `{ timedOut: true }`.
  * A rejection passes on. The timer is cancelled whichever way it ends; the
  * promise itself is not cancelled and may settle later.
  *
@@ -22,7 +22,7 @@ export async function bounded<T>(promise: Promise<T>, ms: number, after: After, 
       if (signal.aborted) onAbort();
       else signal.addEventListener('abort', onAbort, { once: true });
     }
-    if (signal?.aborted !== true) timer = after(ms, () => resolve({ timedOut: true }));
+    if (signal?.aborted !== true && Number.isFinite(ms)) timer = after(ms, () => resolve({ timedOut: true })); // no finite bound: only the abort ends the wait
   });
   try {
     return await Promise.race([promise.then((value) => ({ timedOut: false as const, value })), limit]);
@@ -48,5 +48,41 @@ export async function unlessAborted<T>(promise: Promise<T>, signal: AbortSignal)
     return await Promise.race([promise.then((value) => ({ value })), aborted]);
   } finally {
     if (onAbort !== undefined) signal.removeEventListener('abort', onAbort);
+  }
+}
+
+/** A wait a hook gave up because its dispatch aborted: the hook settles at once, and the work after the wait never runs. */
+export class HookAborted extends Error {
+  constructor(what: string) {
+    super(`${what}: the hook's dispatch was aborted while it waited`);
+    this.name = 'HookAborted';
+  }
+}
+
+export const hookAborted = (error: unknown): error is HookAborted => error instanceof HookAborted;
+
+/**
+ * The work's value, or a `HookAborted` rejection naming `what` once `signal` aborts first (at once when it already has),
+ * for a wait on work another dispatch drives (a shared restore, a queued call): the waiting hook's budget runs on through it.
+ * Work passed as a function is never started once `signal` has aborted; work the abort left running goes on detached,
+ * and a failure of it after the abort goes to `late`, never to an unhandled rejection. No signal waits on unbounded:
+ * the caller is no hook's own path.
+ */
+export async function untilAborted<T>(work: Promise<T> | (() => T | PromiseLike<T>), signal: AbortSignal | undefined, what: string, late?: (error: unknown) => void): Promise<T> {
+  if (typeof work === 'function' && signal?.aborted === true) throw new HookAborted(what);
+  const promise = typeof work === 'function' ? Promise.resolve().then(work) : work;
+  if (signal === undefined) return promise;
+  const out = await unlessAborted(promise, signal);
+  if (out !== undefined) return out.value;
+  if (late !== undefined) promise.catch((error: unknown) => void (hookAborted(error) || late(error)));
+  throw new HookAborted(what);
+}
+
+/** Settles once every chain `chains` names has settled with none replaced meanwhile: a write queued while it waits is waited for too. */
+export async function chainsSettled(chains: () => readonly Promise<unknown>[]): Promise<void> {
+  for (;;) {
+    const seen = chains();
+    await Promise.all(seen);
+    if (chains().every((chain, i) => chain === seen[i])) return;
   }
 }

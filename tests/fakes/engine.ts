@@ -35,8 +35,8 @@ export type Script = {
   agents?: () => unknown;
   compact?: (args?: unknown) => unknown;
   now?: number;
-  /** Answers a `$.process.run` in place of running it; `undefined` runs it for real. */
-  run?: (argv: string[], init?: { stdin?: string; cwd?: string }) => { exitCode: number; stdout: string; stderr: string } | undefined;
+  /** Answers a `$.process.run` in place of running it (a promise that never settles: a run that never returns); `undefined` runs it for real. */
+  run?: (argv: string[], init?: { stdin?: string; cwd?: string }) => { exitCode: number; stdout: string; stderr: string } | Promise<never> | undefined;
   /** `$` calls that never settle. */
   hang?: ('session.id' | 'tool.register')[];
   /** `$.tool.register` rejects with this message (a session run with `--tools ""`); a function is asked at each call, undefined letting it succeed. */
@@ -45,6 +45,8 @@ export type Script = {
   state?: Map<string, { value: unknown; version: number }>;
   /** Answers a `$.state.get` in place of the host's map (one that never settles, or rejects); undefined reads the map. */
   stateGet?: (ref: { key: string; id?: string }) => Promise<unknown> | undefined;
+  /** Answers `$.session.cwd()` in place of the home folder: a test holds the read while it aborts the hook. */
+  cwd?: () => Promise<string>;
   /** What the Models API answers per model id, read at each request: its `max_input_tokens` (a listed model), a whole `{ status, text }`, or an Error the request rejects with; an id not here gets the API's 404. MODELS by default. */
   models?: Record<string, number | { status: number; text: string } | Error | Promise<{ status: number; text: string }>>;
   /** What `$.session.authorize()` answers: null is a session with no first-party credential. A bearer handle by default. */
@@ -98,7 +100,7 @@ export function fakeEngine(script: Script = {}) {
   const base = {
     session: {
       id: () => (hangs('session.id') ? never : Promise.resolve('session-1')),
-      cwd: async () => home,
+      cwd: async () => (script.cwd !== undefined ? script.cwd() : home),
       root: async () => home,
       usage: async () => ({
         context: {

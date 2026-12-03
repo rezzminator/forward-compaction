@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { bounded, unlessAborted } from '../plugins/forward-compaction/src/bounded.ts';
+import { bounded, chainsSettled, HookAborted, hookAborted, unlessAborted, untilAborted } from '../plugins/forward-compaction/src/bounded.ts';
 
 // The hooks' environment has no setTimeout: the wait is `$.clock.after`, passed in.
 function clock() {
@@ -69,5 +69,75 @@ describe('unlessAborted', () => {
     const waiting = unlessAborted(new Promise<string>(() => {}), controller.signal);
     controller.abort();
     expect(await Promise.race([waiting, new Promise((resolve) => setTimeout(() => resolve(hung), 50))])).toBeUndefined();
+  });
+});
+
+describe('untilAborted', () => {
+  it('gives the value or the rejection of a promise that settles first, and waits on unbounded with no signal', async () => {
+    const controller = new AbortController();
+    await expect(untilAborted(Promise.resolve('read'), controller.signal, 'reading')).resolves.toBe('read');
+    await expect(untilAborted(Promise.reject(new Error('no')), controller.signal, 'reading')).rejects.toThrow('no');
+    await expect(untilAborted(Promise.resolve('read'), undefined, 'reading')).resolves.toBe('read');
+  });
+
+  it('rejects with a hook abort naming the wait once the signal aborts, though the promise never settles', async () => {
+    const controller = new AbortController();
+    const waiting = untilAborted(new Promise<string>(() => {}), controller.signal, "restoring what agent:a1 kept");
+    controller.abort();
+    const error = await waiting.then(() => undefined, (e: unknown) => e);
+    expect(hookAborted(error)).toBe(true);
+    expect((error as Error).message).toBe("restoring what agent:a1 kept: the hook's dispatch was aborted while it waited");
+    expect(hookAborted(new Error("restoring what agent:a1 kept: the hook's dispatch was aborted while it waited"))).toBe(false);
+  });
+
+  it('never starts work handed as a function once the signal has aborted, and starts it while the signal stands', async () => {
+    const started: string[] = [];
+    const error = await untilAborted(() => void started.push('aborted'), AbortSignal.abort(), 'tool.call work').then(() => undefined, (e: unknown) => e);
+    expect(hookAborted(error)).toBe(true);
+    await expect(untilAborted(() => (started.push('standing'), 'noted'), new AbortController().signal, 'tool.call work')).resolves.toBe('noted');
+    expect(started).toEqual(['standing']);
+  });
+
+  it('hands a failure of the work the abort left running to late, once, and never a later hook abort', async () => {
+    const lateErrors: unknown[] = [];
+    let fail: (error: Error) => void = () => {};
+    for (const thrown of [new Error('the state write failed'), new HookAborted('reading the session id')]) {
+      const controller = new AbortController();
+      const waiting = untilAborted(() => new Promise<never>((_, reject) => (fail = reject)), controller.signal, 'tool.call work', (e) => lateErrors.push(e));
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      controller.abort();
+      expect(hookAborted(await waiting.then(() => undefined, (e: unknown) => e))).toBe(true);
+      fail(thrown);
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    }
+    expect(lateErrors.map((e) => (e as Error).message)).toEqual(['the state write failed']);
+  });
+});
+
+describe('bounded with no finite bound', () => {
+  it('sets no timer: only the value or the abort ends the wait', async () => {
+    const { timers, after } = clock();
+    await expect(bounded(Promise.resolve('flushed'), Infinity, after)).resolves.toEqual({ timedOut: false, value: 'flushed' });
+    const controller = new AbortController();
+    const waiting = bounded(new Promise<string>(() => {}), Infinity, after, controller.signal);
+    controller.abort();
+    await expect(waiting).resolves.toEqual({ timedOut: true, aborted: true });
+    expect(timers).toEqual([]);
+  });
+});
+
+describe('chainsSettled', () => {
+  it('waits for a write queued on a chain while it waited, and settles once no chain was replaced', async () => {
+    let release: () => void = () => {}, queued: () => void = () => {};
+    const chains = { writing: new Promise<void>((resolve) => (release = resolve)) as Promise<unknown>, logging: Promise.resolve() as Promise<unknown> };
+    let settled = false;
+    const waiting = chainsSettled(() => [chains.writing, chains.logging]).then(() => void (settled = true));
+    chains.writing = chains.writing.then(() => new Promise<void>((resolve) => (queued = resolve)));
+    release();
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    expect(settled, 'settled before the queued write').toBe(false);
+    queued();
+    await waiting;
+    expect(settled).toBe(true);
   });
 });

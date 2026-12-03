@@ -113,6 +113,15 @@ export function decide({ trigger, party, stored = false, waits = false, replyNex
  */
 export const callWaits = (missing: readonly string[], endedBroken: boolean): boolean => missing.length > 0 || endedBroken;
 
+/** A compaction ask whose hook's dispatch aborted while it waited on work another hook drives: Claude Code went on without its answer, so it installs nothing and holds nothing. */
+export const askAborted = (label: string): { skip: string } => ({ skip: `forward-compaction: the compaction ask for ${label} was abandoned while it waited; nothing was installed` });
+
+/** A forward_compaction call whose hook's dispatch aborted while it waited (`what` names the call): before its apply began, the call stops and nothing is stored; once begun, its apply goes on, as stopping it would leave the frontier half-written. */
+export const forwardAborted = (what: string, applying: boolean): string =>
+  applying
+    ? `forward_compaction: ${what} was being applied when the hook's dispatch was aborted; it goes on and is stored once applied, and a failure is said then`
+    : `forward_compaction failed, nothing stored: ${what}: the hook's dispatch was aborted while it waited`;
+
 /** Whether a call that set reply_next holds an ask (`decide`): main's always, its turn end installing; a sub-agent's only at or past its ask point, as below it no ask comes before its report and a later one is no longer the report's. */
 export const replyNextHolds = (main: boolean, tokens: number | undefined, askPoint: number | undefined): boolean => main || (tokens !== undefined && askPoint !== undefined && tokens >= askPoint);
 

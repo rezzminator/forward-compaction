@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
 import { afterEach, describe, expect, it } from 'vitest';
-import { appendArgv, levelRow, PLUGIN_LOG_CAP_BYTES, PLUGIN_LOG_HOLD_ROWS, PluginLogQueue, runAborted, type PluginLogIo } from '../plugins/forward-compaction/src/plugin-log';
+import { APPEND_BATCH_ROWS, appendArgv, LEVEL_STALL_MS, levelFlushDue, levelRow, LevelStall, levelStalled, PLUGIN_LOG_CAP_BYTES, PLUGIN_LOG_HOLD_ROWS, PluginLogQueue, runAborted, type PluginLogIo } from '../plugins/forward-compaction/src/plugin-log';
 
 const exec = promisify(execFile);
 const TIMEOUT = '$.process.run failed: $.process.run(/bin/sh) aborted: still running after 15000ms';
@@ -375,5 +375,38 @@ describe('plugin log writer', () => {
       expect(names).toEqual(['info.jsonl', 'info.jsonl.1']);
       expect((await stat(join(dir, 'info.jsonl'))).size).toBe(size + row('one').length);
     }
+  });
+});
+
+describe('a burst of level rows', () => {
+  // A link alone in the chain writes; a burst writes once it holds a batch's worth, so rows arriving faster than the chain drains never wait forever.
+  it.each([
+    ['the only link, one row', 1, 1, true],
+    ['a link with more behind it, one row short of a batch', 5, APPEND_BATCH_ROWS - 1, false],
+    ['a link with more behind it, a batch held', 5, APPEND_BATCH_ROWS, true],
+    ['a link with more behind it, past a batch', 5, APPEND_BATCH_ROWS + 1, true],
+  ])('%s', (_name, links, batched, due) => {
+    expect(levelFlushDue(links, batched)).toBe(due);
+  });
+});
+
+describe('a level log that has written nothing while rows wait', () => {
+  it.each([
+    ['no rows waiting', undefined, 1_000_000, false],
+    ['one step short of the bound', 1_000, 1_000 + LEVEL_STALL_MS - 1, false],
+    ['at the bound', 1_000, 1_000 + LEVEL_STALL_MS, true],
+    ['past the bound', 1_000, 1_000 + LEVEL_STALL_MS + 1, true],
+  ])('%s', (_name, since, now, stalled) => {
+    expect(levelStalled(since, now)).toBe(stalled);
+  });
+  it('says a stall once, from the wait of the rows that entered first, and again after a write finished', () => {
+    const stall = new LevelStall();
+    const said = (now: number, rows: number) => stall.arrive(now, '/logs', rows);
+    const line = (s: number, rows: number) => ({ line: `forward-compaction: plugin log /logs has written nothing for ${s} s; ${rows} ${rows === 1 ? 'row waits' : 'rows wait'} in memory, lost if the hooks worker ends`, row: { event: 'plugin-log-stalled', dir: '/logs', rows, waitedMs: s * 1000, boundMs: LEVEL_STALL_MS } });
+    expect([said(1_000, 0), said(1_000 + LEVEL_STALL_MS, 1), said(2_000 + LEVEL_STALL_MS, 2)]).toEqual([undefined, line(60, 1), undefined]);
+    stall.wrote(1, 100_000);
+    expect([said(100_000 + LEVEL_STALL_MS - 1, 3), said(100_000 + LEVEL_STALL_MS, 4)]).toEqual([undefined, line(60, 4)]);
+    stall.wrote(0, 200_000);
+    expect(said(200_000 + 2 * LEVEL_STALL_MS, 0)).toBe(undefined);
   });
 });
