@@ -183,7 +183,12 @@ and no ceiling, and an automatic ask from it with nothing stored is held as
    by its context size either: `callCompacts` passes `always` to
    `Parties.compacts` and its call compacts at any size, for an agent whose
    definition tells it when to shed its context; it installs as any
-   sub-agent's stored frontier does, at Claude Code's next compaction ask. The
+   sub-agent's stored frontier does, at Claude Code's next compaction ask. A
+   main chat call that changes the model main continues on or its prompt-cache
+   length (a `model` name taken, a `cache_1h` other than the length last set)
+   is not judged by its context size either: both begin only at a compaction
+   of main, so the call compacts at any size, and its `stored` row carries
+   `forced: true`. The
    `start` decision row carries `subagentCallCompacts`. The stored
    call carries `compacts` (`StoredFrontier.compacts`), and the `stored`
    decision row logs `compacts: true|false` (`true` at any `tokens` for such a
@@ -368,18 +373,20 @@ stays.
   switch](#a-model-switch)); one line after the install line says what
   happens with it.
 - `cache_1h` (optional, boolean): the main chat's prompt-cache length from
-  main's next compaction on, `true` 1 hour, `false` 5 minutes; absent, it
-  stays as it is. A compaction rewrites main's cache anyway, so the length
-  changes only there, never inside a cached context: the length waits for
-  main's next compaction (this call's own when it compacts), a later call's
-  replacing it, and is set once that compaction is handed back with its
+  the compaction the call feeds on, `true` 1 hour, `false` 5 minutes; absent,
+  it stays as it is. A compaction rewrites main's cache anyway, so the length
+  changes only there, never inside a cached context: a call asking a length
+  other than the one the plugin last set in this process (unknown before its
+  first) compacts at any size, the length waits for that compaction, a later
+  call's replacing it, and is set once it is handed back with its
   `messages` and its hook not aborted, the doors that arm a model switch,
   before main's next request, through Claude Code's own
   `CLAUDE_CODE_PROMPT_CACHE_TTL` (`$.env.set`, in this process). The result's
   last line says when: `cache_1h {true|false}: main's prompt cache lasts {1
-  hour|5 minutes} from this compaction on.` for a call that compacts, `… from
-  main's next compaction on; until then it stays as it is.` for one that
-  compacts nothing. Once set, an info row says `main's prompt cache now lasts
+  hour|5 minutes} from this compaction on.` A call asking the length last set
+  changes nothing, compacts nothing on its account and drops a length still
+  waiting: `cache_1h {true|false}: main's prompt cache already lasts
+  {length}; nothing changes.` Once set, an info row says `main's prompt cache now lasts
   {length} (CLAUDE_CODE_PROMPT_CACHE_TTL={1h|5m}), from this compaction on.`;
   a set Claude Code refuses or that throws says one error line on screen,
   `setting main's prompt cache to {length} failed ({why}); its cache length
@@ -551,6 +558,8 @@ changed or not, empty or not (`statLines`, `callStats`):
      next       set
      storage    1 file: notes.md  +notes.md
      load_files none
+     model      unchanged
+     cache      unchanged
      skills     drops 1: dataviz  ·  carries 0
      wrote      221 chars of arguments · its request wrote 208 tokens
      frontier   70 chars · 2 items
@@ -571,6 +580,8 @@ and a call that leaves the frontier as it was:
      next       replaced
      storage    1 file: notes.md
      load_files none
+     model      unchanged
+     cache      unchanged
      skills     drops 1: dataviz  ·  carries 0
      wrote      15 chars of arguments · its request wrote 62 tokens
      frontier   61 chars · 2 items
@@ -596,6 +607,13 @@ compacts {when}`.
   (dim) for a result written by a build before the storage line. `load_files`
   reads `none` (dim) or `{n} read in at the install`. `reply_next`, after
   `load_files`, is drawn only when the call sent it, as the value it sent.
+- `model` and `cache` are drawn on every call: `unchanged` (dim) when the call
+  sent none; else the model name or the length (`1 hour`, `5 minutes`), green
+  with when it begins (`from the first request after this compaction`, `from
+  this compaction on`), yellow with `waits for main's next compaction` for a
+  result written by a build before such a call compacted at any size, `{value}
+  not taken` (red) with why for a name its trial did not answer or a `true`
+  under a forced 5-minute cache, and dim for one already so or ignored.
 - `skills` names, as of the call, the loaded skills the party's coming wake
   drops (red: listed as not carried) and those it carries whole, split by the
   wake's own rule (`skillSplit`, carry.ts), a skill this call's `keep_skills`
@@ -920,11 +938,12 @@ the option off, and sub-agents and ignored models never fork.
 
 - A main chat call carrying `model`, a model name or alias, asks that main
   continue on that model. The switch never costs a prompt cache: it begins at
-  main's first request after main's next compaction that the plugin knows of
-  before that request leaves, whose new context has no cache yet; it never
-  forces a compaction. A call below its notice point compacts nothing, and the
-  switch waits; a call that leads to a compaction (a fork's always does) waits
-  for that one. The doors that arm it: this plugin's wake or mechanical wake,
+  main's first request after a compaction of main that the plugin knows of
+  before that request leaves, whose new context has no cache yet. A name taken
+  makes its call compact at any size (`switchCompacts`), so the switch begins
+  at the compaction the call feeds; when that one never stands (the user's own
+  `/compact` drops the stored frontier, a skip or an abort compacted nothing),
+  it waits for main's next. The doors that arm it: this plugin's wake or mechanical wake,
   and Claude Code's own summary, each once the `session.compact` result
   handed back holds the compacted `messages` and its hook was not aborted (a
   skip compacted nothing, and an aborted dispatch went on without the hook's
@@ -933,14 +952,13 @@ the option off, and sub-agents and ignored models never fork.
   request already went out on the model main is on and cached the new context
   there, and a rewind falls the same with its old cache alive; the switch
   waits for a later compaction. The result's line after the install line says
-  when: `model {name}: taken; you continue on it from the first request after
-  your next compaction, and stay on {model} until then.` for a call that
-  compacts nothing, `model {name}: you continue on it from the first request
-  after this compaction.` for one that compacts.
+  when: `model {name}: you continue on it from the first request after this
+  compaction.`
 - A name main is not on is set only once Claude Code answered one trial
   request naming it: a request rewritten to a name Claude Code does not serve
-  is dropped and run again on its fallback model. After the frontier is
-  stored, the call awaits `$.model.complete` with `SWITCH_TRIAL`
+  is dropped and run again on its fallback model. After the held frontier is
+  written to disk, and before the call is stored for the next door, the call
+  awaits `$.model.complete` with `SWITCH_TRIAL`
   (`src/model-switch.ts`: the prompt `Reply with the single word OK.`, a
   4-token reply cap, a 30 s limit), which counts toward the session's cost. A
   trial not answered (an API error such as `model_not_found`, an empty reply,

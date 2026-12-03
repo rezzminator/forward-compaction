@@ -1,5 +1,5 @@
-// Main's prompt-cache length: the one a `forward_compaction` call asks in `cache_1h`, held until main's next compaction
-// and set once that compaction is handed back, before main's next request, through Claude Code's own
+// Main's prompt-cache length: the one a `forward_compaction` call asks in `cache_1h`, held until the compaction that
+// call feeds, which it makes at any size, and set once that compaction is handed back, before main's next request, through Claude Code's own
 // `CLAUDE_CODE_PROMPT_CACHE_TTL`. A compaction rewrites main's cache anyway, so a length changed there costs no extra
 // write, and one changed mid-cache would. Pure: the adapter holds the length waiting (in memory only, lost on a plugin
 // reload), sets the variable, writes each row as a debug row and says the line.
@@ -9,20 +9,21 @@ import { compactionStood } from './model-switch';
 /** The variable's two values: 1 hour, 5 minutes. */
 export type CacheTtl = '1h' | '5m';
 
-/** A `forward_compaction` call's `cache_1h` as `cacheAsk` reads it: `compacts`, the call leads to a compaction; `forced5m`, Claude Code keeps a 5-minute cache whatever the variable says (`cacheForced`). */
-export type CacheCall = { party: 'main' | 'subagent'; asked: boolean; compacts: boolean; forced5m?: boolean; forceReadError?: string };
+/** A `forward_compaction` call's `cache_1h` as `cacheAsk` reads it: `set`, the length the plugin last set in this process, unknown before its first; `forced5m`, Claude Code keeps a 5-minute cache whatever the variable says (`cacheForced`). */
+export type CacheCall = { party: 'main' | 'subagent'; asked: boolean; set?: CacheTtl; forced5m?: boolean; forceReadError?: string };
 
 type Row = Record<string, unknown>;
 
 const SAID: Record<CacheTtl, string> = { '1h': '1 hour', '5m': '5 minutes' };
 const row = (party: string, phase: string, detail: Row): Row => ({ event: 'cache-ttl', party, phase, ...detail });
 
-/** A call's `cache_1h`: main's waits for its next compaction (this call's own when it compacts), replacing one still waiting; a sub-agent's, or main's true while a 5-minute cache is forced, changes nothing. The result's one line says when it takes effect. */
-export function cacheAsk(pending: CacheTtl | undefined, call: CacheCall): { pending: CacheTtl | undefined; result: string; row: Row } {
-  if (call.party === 'subagent') return { pending, result: 'cache_1h applies to the main chat only: ignored.', row: row('subagent', 'ignored', { why: 'subagent' }) };
-  if (call.asked && call.forced5m === true) return { pending, result: "cache_1h true: FORCE_PROMPT_CACHING_5M=1 keeps main's prompt cache at 5 minutes, so this call changes nothing.", row: row('main', 'ignored', { why: 'force-5m' }) };
-  const ttl: CacheTtl = call.asked ? '1h' : '5m', when = call.compacts ? 'this compaction on.' : "main's next compaction on; until then it stays as it is.";
-  return { pending: ttl, result: `cache_1h ${String(call.asked)}: main's prompt cache lasts ${SAID[ttl]} from ${when}`, row: row('main', 'pending', { ttl, compacts: call.compacts, replaced: pending ?? null, ...(call.forceReadError !== undefined ? { forceReadError: call.forceReadError } : {}) }) };
+/** A call's `cache_1h`: main's waits for the compaction the call feeds, which the call then makes at any size (`compacts`), replacing one still waiting; one asking the length last set changes nothing and drops one still waiting; a sub-agent's, or main's true while a 5-minute cache is forced, changes nothing. The result's one line says when it takes effect. */
+export function cacheAsk(pending: CacheTtl | undefined, call: CacheCall): { pending: CacheTtl | undefined; result: string; row: Row; compacts: boolean } {
+  if (call.party === 'subagent') return { pending, result: 'cache_1h applies to the main chat only: ignored.', row: row('subagent', 'ignored', { why: 'subagent' }), compacts: false };
+  if (call.asked && call.forced5m === true) return { pending, result: "cache_1h true: FORCE_PROMPT_CACHING_5M=1 keeps main's prompt cache at 5 minutes, so this call changes nothing.", row: row('main', 'ignored', { why: 'force-5m' }), compacts: false };
+  const ttl: CacheTtl = call.asked ? '1h' : '5m';
+  if (ttl === call.set) return { pending: undefined, result: `cache_1h ${String(call.asked)}: main's prompt cache already lasts ${SAID[ttl]}; nothing changes.`, row: row('main', 'already', { ttl, dropped: pending ?? null }), compacts: false };
+  return { pending: ttl, result: `cache_1h ${String(call.asked)}: main's prompt cache lasts ${SAID[ttl]} from this compaction on.`, row: row('main', 'pending', { ttl, replaced: pending ?? null, ...(call.forceReadError !== undefined ? { forceReadError: call.forceReadError } : {}) }), compacts: true };
 }
 
 /** `FORCE_PROMPT_CACHING_5M` read through the adapter's getter (Claude Code reads only a name spelled as a literal): `1` keeps main's cache at 5 minutes whatever `CLAUDE_CODE_PROMPT_CACHE_TTL` says; a read that failed is taken as unforced, its error kept for the row. */

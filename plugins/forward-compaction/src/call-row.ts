@@ -1,6 +1,6 @@
 // A forward_compaction call as the transcript draws it. Outside the expanded view the call's row draws what the call did
 // in place of its raw arguments and result: every list with what it holds and its changes by item number, both texts,
-// the storage, the load files, reply_next when sent, the skills its wake drops and carries, what it wrote, the frontier's size, the done items its wake shows and names elsewhere, and whether it compacts, changed by the call or not.
+// the storage, the load files, reply_next when sent, the model and the prompt-cache length it changes, the skills its wake drops and carries, what it wrote, the frontier's size, the done items its wake shows and names elsewhere, and whether it compacts, changed by the call or not.
 // The expanded view (ctrl+o, --verbose, an export) and the stored result, the one the model reads,
 // keep every character. Pure: the row's props arrive as plain data and the tree leaves as plain data.
 
@@ -19,13 +19,17 @@ export type CallMeasure = { output?: number; context?: number; skills?: SkillNam
 /** One list's changes by item number, as the result's lines name them. */
 export type ListChange = { added: number[]; edited: number[]; removed: number[] };
 
-/** What a call's result says it did and holds. `when`: the receipt's own words for the install; `sizes`: the result's size line, `held` each list's items by it (a list it leaves out holds none); `storage.held`: the listed files by the result's storage line, absent when it has none; `done`: the result's done line (lists.ts `doneLines`), absent when no done item is earlier. */
+/** A call's `model` or `cache_1h` as its result's line says it (model-switch.ts `switchAsk`, cache-ttl.ts `cacheAsk`): `changes` at the compaction the call feeds; `waits` for main's next one (a result written before a changing call compacted at any size); `same`, already so; `refused`, a name not taken or a forced 5-minute cache; `ignored`. `value`: the model name or the length; `note`: when, or why not. */
+export type CallSetting = { state: 'changes' | 'waits' | 'same' | 'refused' | 'ignored'; value?: string; note?: string };
+
+/** What a call's result says it did and holds. `model`, `cache`: the call's model and cache_1h, absent when it sent none. `when`: the receipt's own words for the install; `sizes`: the result's size line, `held` each list's items by it (a list it leaves out holds none); `storage.held`: the listed files by the result's storage line, absent when it has none; `done`: the result's done line (lists.ts `doneLines`), absent when no done item is earlier. */
 export type CallStats = {
   compacts: boolean; when?: string; files: number; without?: string;
   lists: Partial<Record<ListName, ListChange>>; texts: Partial<Record<TextName, 'set' | 'replaced'>>;
   storage: { stored: string[]; described: string[]; unlisted: string[]; held?: string[] };
   sizes?: { chars: string; items: string }; held?: Record<ListName, number>;
   done?: { shown: number; earlier: number; file: string };
+  model?: CallSetting; cache?: CallSetting;
 };
 
 /** A call's key in the adapter's measures: its arguments as JSON, which the step that asked for it and its row both carry (a step names no call id). */
@@ -33,6 +37,21 @@ export const callKey = (input: unknown): string => JSON.stringify(input) ?? '';
 
 const isList = (name: string): name is ListName => (LISTS as readonly string[]).includes(name);
 const ids = (text: string): number[] => [...text.matchAll(/\[(\d+)\]/g)].map((m) => Number(m[1]));
+
+/** A result line about the call's `model` or `cache_1h` read back; undefined for any other line. */
+function settingOf(line: string): { key: 'model' | 'cache'; setting: CallSetting } | undefined {
+  const m = /^(model|cache_1h) (.+)$/.exec(line);
+  if (m === null) return undefined;
+  const key = m[1] === 'model' ? ('model' as const) : ('cache' as const), named = /^(\S+): (.+)$/.exec(m[2]!);
+  if (m[2]!.endsWith(': ignored.') || named === null) return { key, setting: { state: 'ignored', note: m[2]!.replace(/: ignored\.$/, '') } };
+  const value = key === 'model' ? named[1]! : named[1] === 'true' ? '1 hour' : '5 minutes', said = named[2]!, refused = /^not taken \((.*)\); you stay on /.exec(said);
+  if (/after this compaction\.$|from this compaction on\.$/.test(said)) return { key, setting: { state: 'changes', value, note: key === 'model' ? 'from the first request after this compaction' : 'from this compaction on' } };
+  if (/your next compaction|main's next compaction on/.test(said)) return { key, setting: { state: 'waits', value, note: "waits for main's next compaction" } };
+  if (/already/.test(said)) return { key, setting: { state: 'same', value, note: key === 'model' ? 'already on it' : 'already so' } };
+  if (refused !== null) return { key, setting: { state: 'refused', value, note: refused[1]! } };
+  if (said.startsWith('FORCE_PROMPT_CACHING_5M=1 ')) return { key, setting: { state: 'refused', value, note: 'FORCE_PROMPT_CACHING_5M=1 keeps 5 minutes' } };
+  return { key, setting: { state: 'ignored', value, note: said } };
+}
 
 /**
  * Reads a call's result (frontier.ts `receipt` after lists.ts `listApply`, `textApply`, `sizeLines`, `doneLines` and storage.ts
@@ -45,6 +64,7 @@ export function callStats(result: string): CallStats | undefined {
   const stats: CallStats = { compacts: door[1] === 'stored', files: Number(door[2] ?? 0), lists: {}, texts: {}, storage: { stored: [], described: [], unlisted: [] }, ...(when !== undefined && door[1] === 'stored' ? { when } : {}), ...(door[3] !== undefined ? { without: door[3] } : {}) };
   const change = (name: string): ListChange | undefined => (isList(name) ? (stats.lists[name] ??= { added: [], edited: [], removed: [] }) : undefined);
   for (const line of lines) {
+    const setting = settingOf(line); if (setting !== undefined) { stats[setting.key] = setting.setting; continue; }
     const list = /^(Added to|Edited in|Removed from) (\w+): (.*)$/.exec(line), text = /^(\w+) (set|replaced)$/.exec(line), size = /^Frontier: ([\d,]+) characters in (\d+) items(?: \((.+)\))?$/.exec(line), store = /^Storage: (?:none|\d+ files? \((.*)\))$/.exec(line), done = /^Done: (\d+) newest items? stays? in your wake, (\d+) earlier in (.+)$/.exec(line);
     if (list !== null) change(list[2]!)?.[list[1] === 'Added to' ? 'added' : list[1] === 'Edited in' ? 'edited' : 'removed'].push(...(list[1] === 'Added to' ? ids(list[3]!) : ids(list[3]!).slice(0, 1)));
     else if (text !== null && (TEXTS as readonly string[]).includes(text[1]!)) stats.texts[text[1] as TextName] = text[2] as 'set' | 'replaced';
@@ -72,7 +92,7 @@ const holds = (count: number | undefined, changes: (RowNode | undefined)[]): Row
 
 /**
  * The lines under a call's row, every one on every call: each list with what it holds and its changes, each text
- * (set, replaced, unchanged or missing), the storage's listed files and its changes, the load files, reply_next as sent when the call sent it, the skills its wake drops and carries, then what the
+ * (set, replaced, unchanged or missing), the storage's listed files and its changes, the load files, reply_next as sent when the call sent it, the model and the prompt-cache length (`unchanged` when the call sent none), the skills its wake drops and carries, then what the
  * call wrote, the frontier's size, the done split when an item is earlier, and the context. A result with no storage line (a build before it) reads `not reported`.
  */
 function statLines(stats: CallStats, input: unknown, measure: CallMeasure | undefined): RowNode[] {
@@ -84,12 +104,22 @@ function statLines(stats: CallStats, input: unknown, measure: CallMeasure | unde
     line('storage', held === undefined ? (stored.some((c) => c !== undefined) ? undefined : quiet('not reported')) : held.length === 0 ? quiet('none') : text(`${held.length} ${held.length === 1 ? 'file' : 'files'}: ${held.join(', ')}`), ...stored),
     line('load_files', stats.files === 0 ? quiet('none') : text(`${stats.files} read in at the install`)),
     ...(replyNext === undefined ? [] : [line('reply_next', text(JSON.stringify(replyNext)))]),
+    settingLine('model', stats.model), settingLine('cache', stats.cache),
     skillsLine(measure?.skills),
     line('wrote', text(`${num(callKey(input).length)} chars of arguments${measure?.output === undefined ? '' : ` · its request wrote ${num(measure.output)} tokens`}`)),
     ...(stats.sizes === undefined ? [] : [line('frontier', text(`${stats.sizes.chars} chars · ${stats.sizes.items} ${stats.sizes.items === '1' ? 'item' : 'items'}`))]),
     ...(stats.done === undefined ? [] : [line('done split', text(`${stats.done.shown} newest in the wake · ${stats.done.earlier} earlier in ${stats.done.file}`))]),
     ...(measure?.context === undefined ? [] : [line('context', text(`${k(measure.context)} at the call`))]),
   ];
+}
+
+/** The call's model or prompt-cache length: the value it changes to (green) and when, one that waits (yellow), one not taken (red) and why, `unchanged` (dim) for a call that sent none. */
+function settingLine(label: string, s: CallSetting | undefined): RowNode {
+  if (s === undefined) return line(label, quiet('unchanged'));
+  const note = s.note === undefined ? undefined : quiet(s.note);
+  if (s.state === 'changes' || s.state === 'waits') return line(label, text(s.value ?? '', { color: s.state === 'changes' ? 'success' : 'warning' }), note);
+  if (s.state === 'refused') return line(label, text(`${s.value ?? ''} not taken`, { color: 'error' }), note);
+  return line(label, quiet(s.state === 'same' ? `${s.value ?? ''} ${s.note ?? ''}`.trim() : `ignored${s.note === undefined ? '' : `: ${s.note}`}`));
 }
 
 /** The skills the party's coming wake drops (red) and carries whole, by name, those the call's keep_skills carries marked `(keep_skills)`, as of the call; `none loaded` (dim) when it loaded none, and said not known for a call this process never answered (a plugin reload, a resumed chat). */

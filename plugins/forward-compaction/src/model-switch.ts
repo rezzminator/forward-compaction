@@ -49,7 +49,7 @@ export const SWITCH_RESTORE_WAIT_MS = 2_000;
 export type SwitchTrial = { ms: number } & ({ result: { isAnswered: boolean; reason?: string; status?: number | null; error?: string } } | { rejected: string });
 
 /** A `forward_compaction` call's `model` as `switchAsk` reads it. */
-export type SwitchCall = { party: 'main' | 'subagent'; asked: unknown; compacts: boolean; given?: string; tried?: SwitchTrial };
+export type SwitchCall = { party: 'main' | 'subagent'; asked: unknown; given?: string; tried?: SwitchTrial };
 
 /** A trial's rejection as said: a format cap, so the call's reply and the screen line stay one short line. */
 const TRIAL_WHY_MAX_CHARS = 160;
@@ -65,9 +65,9 @@ const unanswered = (t: SwitchTrial): string | undefined => {
 
 /**
  * A call's `model` (`asked`, as sent): the result's one line and the switch after it. `given`: the model Claude Code
- * named main's last request, unknown before main's first in this process; `compacts`: the call leads to a compaction
- * (a fork's always does). Either way the switch waits for main's next compaction: a request before it would miss the
- * cache its context holds on the model main is on. A sub-agent's, or one that is no name, changes nothing; one
+ * named main's last request, unknown before main's first in this process. A name taken waits for the compaction the
+ * call feeds, which the call then makes at any size (`switchCompacts`): a request before it would miss the cache its
+ * context holds on the model main is on. A sub-agent's, or one that is no name, changes nothing; one
  * naming the model main is on drops any switch still pending. A name main's requests would newly carry is decided only
  * with its trial's outcome (`tried`): without one it comes back as `trial`, nothing changed; a trial not answered
  * changes nothing and says why. Claude Code's own model, asked back during a switch, needs no trial.
@@ -90,9 +90,12 @@ export function switchAsk(held: ModelSwitch | undefined, call: SwitchCall): (Swi
     return { ...same, rows: [], result: `model ${asked}: not taken (${why}); you stay on ${on ?? 'your model'}.`, line: { text: `main stays on ${on ?? 'its model'}: a trial request naming ${asked} was not answered (${why}).`, level: 'warning', row: tried } };
   }
   const pending = { model: asked, ...(call.given !== undefined ? { from: call.given } : {}) };
-  const result = call.compacts ? `model ${asked}: you continue on it from the first request after this compaction.` : `model ${asked}: taken; you continue on it from the first request after your next compaction, and stay on ${on ?? 'your model'} until then.`;
+  const result = `model ${asked}: you continue on it from the first request after this compaction.`;
   return { modelSwitch: { ...held, pending }, changed: true, rows: [...(call.tried !== undefined ? [row('tried', { asked, outcome: 'answered', ms: call.tried.ms })] : []), row('pending', { asked, from: call.given ?? null })], result };
 }
+
+/** Whether a call's `model` (`switchAsk`'s outcome) makes the call compact at any size: a name it set waiting, as a switch begins only at a compaction of main and the call's own is the one it asked for. */
+export const switchCompacts = (asked: SwitchOutcome): boolean => asked.changed && asked.modelSwitch?.pending !== undefined;
 
 /**
  * Main compacted. Known `before` its next request leaves (the plugin's wake, or Claude Code's own summary once it

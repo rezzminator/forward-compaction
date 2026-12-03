@@ -5,16 +5,18 @@ import { cacheAsk, cacheForced, cachePassed, cacheSetLine, type CacheCall, type 
 const row = (party: string, phase: string, detail: Record<string, unknown>) => ({ event: 'cache-ttl', party, phase, ...detail });
 
 describe('cacheAsk: what a call carrying cache_1h does', () => {
-  it.each<[string, CacheTtl | undefined, CacheCall, CacheTtl | undefined, string, Record<string, unknown>]>([
-    ["main's true on a call that compacts", undefined, { party: 'main', asked: true, compacts: true }, '1h', "cache_1h true: main's prompt cache lasts 1 hour from this compaction on.", row('main', 'pending', { ttl: '1h', compacts: true, replaced: null })],
-    ["main's false on a call that compacts nothing", undefined, { party: 'main', asked: false, compacts: false }, '5m', "cache_1h false: main's prompt cache lasts 5 minutes from main's next compaction on; until then it stays as it is.", row('main', 'pending', { ttl: '5m', compacts: false, replaced: null })],
-    ['a later call replacing a pending length', '1h', { party: 'main', asked: false, compacts: true }, '5m', "cache_1h false: main's prompt cache lasts 5 minutes from this compaction on.", row('main', 'pending', { ttl: '5m', compacts: true, replaced: '1h' })],
-    ["a sub-agent's, a length pending for main kept", '1h', { party: 'subagent', asked: true, compacts: true }, '1h', 'cache_1h applies to the main chat only: ignored.', row('subagent', 'ignored', { why: 'subagent' })],
-    ["main's true while FORCE_PROMPT_CACHING_5M=1 holds the cache at 5 minutes, a length pending kept", '5m', { party: 'main', asked: true, compacts: true, forced5m: true }, '5m', "cache_1h true: FORCE_PROMPT_CACHING_5M=1 keeps main's prompt cache at 5 minutes, so this call changes nothing.", row('main', 'ignored', { why: 'force-5m' })],
-    ["main's false while FORCE_PROMPT_CACHING_5M=1, a 5-minute length that holds", undefined, { party: 'main', asked: false, compacts: true, forced5m: true }, '5m', "cache_1h false: main's prompt cache lasts 5 minutes from this compaction on.", row('main', 'pending', { ttl: '5m', compacts: true, replaced: null })],
-    ["main's true with FORCE_PROMPT_CACHING_5M unread, taken as unforced and the read's error kept", undefined, { party: 'main', asked: true, compacts: true, forced5m: false, forceReadError: 'env unreadable' }, '1h', "cache_1h true: main's prompt cache lasts 1 hour from this compaction on.", row('main', 'pending', { ttl: '1h', compacts: true, replaced: null, forceReadError: 'env unreadable' })],
-  ])('%s', (_name, pending, call, after, result, decided) => {
-    expect(cacheAsk(pending, call)).toEqual({ pending: after, result, row: decided });
+  it.each<[string, CacheTtl | undefined, CacheCall, CacheTtl | undefined, string, Record<string, unknown>, boolean]>([
+    ["main's true makes the call compact, the length set at that compaction", undefined, { party: 'main', asked: true }, '1h', "cache_1h true: main's prompt cache lasts 1 hour from this compaction on.", row('main', 'pending', { ttl: '1h', replaced: null }), true],
+    ["main's false after the plugin set 1 hour", undefined, { party: 'main', asked: false, set: '1h' }, '5m', "cache_1h false: main's prompt cache lasts 5 minutes from this compaction on.", row('main', 'pending', { ttl: '5m', replaced: null }), true],
+    ['a later call replacing a pending length', '1h', { party: 'main', asked: false }, '5m', "cache_1h false: main's prompt cache lasts 5 minutes from this compaction on.", row('main', 'pending', { ttl: '5m', replaced: '1h' }), true],
+    ['the length the plugin last set changes nothing and compacts nothing', undefined, { party: 'main', asked: true, set: '1h' }, undefined, "cache_1h true: main's prompt cache already lasts 1 hour; nothing changes.", row('main', 'already', { ttl: '1h', dropped: null }), false],
+    ['the length last set drops another still waiting', '5m', { party: 'main', asked: true, set: '1h' }, undefined, "cache_1h true: main's prompt cache already lasts 1 hour; nothing changes.", row('main', 'already', { ttl: '1h', dropped: '5m' }), false],
+    ["a sub-agent's, a length pending for main kept", '1h', { party: 'subagent', asked: true }, '1h', 'cache_1h applies to the main chat only: ignored.', row('subagent', 'ignored', { why: 'subagent' }), false],
+    ["main's true while FORCE_PROMPT_CACHING_5M=1 holds the cache at 5 minutes, a length pending kept", '5m', { party: 'main', asked: true, forced5m: true }, '5m', "cache_1h true: FORCE_PROMPT_CACHING_5M=1 keeps main's prompt cache at 5 minutes, so this call changes nothing.", row('main', 'ignored', { why: 'force-5m' }), false],
+    ["main's false while FORCE_PROMPT_CACHING_5M=1, a 5-minute length that holds", undefined, { party: 'main', asked: false, forced5m: true }, '5m', "cache_1h false: main's prompt cache lasts 5 minutes from this compaction on.", row('main', 'pending', { ttl: '5m', replaced: null }), true],
+    ["main's true with FORCE_PROMPT_CACHING_5M unread, taken as unforced and the read's error kept", undefined, { party: 'main', asked: true, forced5m: false, forceReadError: 'env unreadable' }, '1h', "cache_1h true: main's prompt cache lasts 1 hour from this compaction on.", row('main', 'pending', { ttl: '1h', replaced: null, forceReadError: 'env unreadable' }), true],
+  ])('%s', (_name, pending, call, after, result, decided, compacts) => {
+    expect(cacheAsk(pending, call)).toEqual({ pending: after, result, row: decided, compacts });
   });
 });
 
