@@ -12,6 +12,12 @@ Every release of forward-compaction, named sub-agent-compact before 1.0.0. Versi
 - **Rows draw the same after a plugin reload.** The call rows' measures, the cards and the kept copies' table live in the session's `$.state`, so `/reload-plugins` no longer turns a call row back to `skills not known` or shows a kept copy twice.
 - **The card shows its size from the moment it is drawn.** Until a request measures the context after an install, the bar reads the size estimated at the install (`233k → ≈56k of 1M context`), so a turn that ends on a compaction no longer shows `measured at the next request`; the estimate is kept with the card, and the measured size replaces it.
 
+### Fixed
+
+- **A hook's wait ends at its abort.** A hook waiting on a request that is aborted no longer waits on, and the level log keeps writing under constant arrivals.
+- **A model switch waiting for its compaction is never lost.** The model that answered is recorded and told to main.
+- **State retention finishes inside its timeout on a loaded host.** It lists old session folders with one `find` and searches only those.
+
 ## [2.11.3] — 2026-12-03
 
 ### Fixed
