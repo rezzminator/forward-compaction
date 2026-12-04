@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { START_END, type BuiltMessage } from '../plugins/forward-compaction/src/kept.ts';
-import { buildWake, COMMANDS_KEPT, forkWake, landedLine, landedShort, mechanicalWake, recentFiles, RECENT_FILES_KEPT, wakeBudget, type WakeFacts } from '../plugins/forward-compaction/src/wake.ts';
+import { buildWake, COMMANDS_KEPT, forkWake, landedLine, mechanicalWake, recentFiles, RECENT_FILES_KEPT, wakeBudget, type WakeFacts } from '../plugins/forward-compaction/src/wake.ts';
 import { assistant, results, user, type Msg } from './fakes/messages.ts';
 import { wakeRow, type RowNode } from '../plugins/forward-compaction/src/wake-row.ts';
 import { PLUGIN_VERSION } from '../plugins/forward-compaction/src/wake.ts';
@@ -668,17 +668,7 @@ describe('screen lines', () => {
   it('says what a mechanical wake did, measured the same way', () => {
     expect(landedLine(mechanical, 38_000)).toBe('forward-compaction: main had no frontier at 125k (ceiling 120k) — mechanical wake installed, 125k → 38k context, measured.');
     expect(landedLine({ ...mechanical, before: undefined, tokens: undefined }, 38_000)).toBe('forward-compaction: main had no frontier at an unmeasured size (no reading yet) (ceiling 120k) — mechanical wake installed, unknown → 38k context (no reading before the install), measured after.');
-  });
-
-  it.each<[string, number | undefined, number | undefined, Parameters<typeof landedShort>[2], string | undefined]>([
-    ['both readings and what the first request read and wrote', 135_000, 58_000, { cache_read_input_tokens: 11_000, cache_creation_input_tokens: 47_000 }, '135k → 58k context, its first request read 11k from the prompt cache and wrote 47k'],
-    ['a first request that read nothing from the cache', 135_000, 58_000, { cache_read_input_tokens: 0, cache_creation_input_tokens: 58_000 }, '135k → 58k context, its first request read 0k from the prompt cache and wrote 58k'],
-    ['no reading before the install as unknown', undefined, 58_000, undefined, 'unknown → 58k context'],
-    ['a usage without both counts, the cache clause left out', 135_000, 58_000, { cache_read_input_tokens: 11_000, cache_creation_input_tokens: null }, '135k → 58k context'],
-    ['no usage, the cache clause left out', 135_000, 58_000, null, '135k → 58k context'],
-    ['nothing until a request after the install measured it', 135_000, undefined, { cache_read_input_tokens: 11_000, cache_creation_input_tokens: 47_000 }, undefined],
-  ])("draws an install's measured sizes for its folded row: %s", (_name, before, after, usage, drawn) => {
-    expect(landedShort(before, after, usage)).toBe(drawn);
+    expect(landedLine({ ...mechanical, held: true }, 38_000)).toBe('forward-compaction: main had not compacted its frontier at 125k (ceiling 120k) — mechanical wake installed, 125k → 38k context, measured.');
   });
 
   it('sets the budget at half the ask point', () => {

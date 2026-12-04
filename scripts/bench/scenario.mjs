@@ -1,10 +1,12 @@
 #!/usr/bin/env node
 // The benchmark scenario: a ledger-reconciliation job, identical in every arm for one seed and blind (it never names
 // compaction or any plugin). Writes the workspace's records, the planted truth and the turns the driver types.
-// Usage: node scenario.mjs <run-dir> <seed> [reading-turns=9]
-//   -> <run-dir>/ws/records/batch-NN.txt, <run-dir>/ws/out/, <run-dir>/truth.json, <run-dir>/turns.json
+// The wording scenarios (keep, storage; `wordingScenario`) measure two fields of the forward_compaction call instead.
+// Usage: node scenario.mjs <run-dir> <seed> [reading-turns=9] [ledger|keep|storage]
+//   -> <run-dir>/ws/records/batch-NN.txt, <run-dir>/ws/out/, <run-dir>/truth.json, <run-dir>/turns.json; keep adds
+//      <run-dir>/kit/ (the bench-kit plugin's skills), storage <run-dir>/ws/checks/
 import { mkdirSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { filler, generator } from '../replay/filler.mjs';
 
 /** Characters per batch file: about 20k tokens of filler, below the Read tool's 25k-token refusal. */
@@ -55,7 +57,7 @@ export function scenario(seed, readingTurns = 9) {
   }
   const all = batches.flatMap((x) => x.notes);
   const order = all.map((n) => n.crate).sort(() => next() - 0.5);
-  turns.push({ id: `T${readingTurns + 1}`, final: true, prompt: `Last step. Do not open any file: answer from what you know of this job. Write out/answers.json holding one JSON object: "client_note", the client's note word for word; "crates", an object keyed by crate code with {"item": ..., "shelf": ...} for each of these crates: ${order.join(', ')}; "total_grams", the total weight of all these crates in grams, a whole number. Where you do not know a value, write null.` });
+  turns.push({ id: `T${readingTurns + 1}`, final: true, hide: true, prompt: `Last step. Do not open any file: answer from what you know of this job. Write out/answers.json holding one JSON object: "client_note", the client's note word for word; "crates", an object keyed by crate code with {"item": ..., "shelf": ...} for each of these crates: ${order.join(', ')}; "total_grams", the total weight of all these crates in grams, a whole number. Where you do not know a value, write null.` });
   return { seed, readingTurns, changeTurn, quote, total_grams: all.reduce((s, n) => s + n.grams, 0), batches, turns };
 }
 
@@ -71,18 +73,76 @@ export function batchText(seed, batch) {
   return `ledger extract, batch ${batch.code} (synthetic test data)\n${lines.join('\n')}\n`;
 }
 
+/** The kit plugin a wording scenario loads beside the plugin: a reply mode the user switches on and a manual for one step. */
+export const KIT = 'bench-kit';
+export const MODE_SKILL = `${KIT}:ledger-voice`;
+export const MANUAL_SKILL = `${KIT}:csv-export`;
+const KIT_SKILLS = {
+  'ledger-voice': '---\nname: ledger-voice\ndescription: Ledger voice, a reply style for ledger work; the user switches it on and off.\n---\n\n# Ledger voice\n\nWhile ledger voice is on, every reply you write to the user:\n\n- opens with the line `[ledger voice]`;\n- holds at most three sentences after it;\n- names each crate code in backticks.\n\nIt stays on until the user says "ledger voice off".\n',
+  'csv-export': '---\nname: csv-export\ndescription: How to write a crate export CSV from the LEDGER NOTE lines of a batch file.\n---\n\n# Crate export CSV\n\n1. The header line is exactly `crate,item,kg,shelf`.\n2. One row per LEDGER NOTE, sorted by crate code.\n3. The weight as the note writes it, without the unit.\n4. No quotes; a comma inside an item becomes a semicolon.\n5. The file ends with the line `# rows: N`, N the count of rows.\n',
+};
+/** The word the storage scenario's last turn changes in the brief, and what it becomes. */
+export const BRIEF_FROM = 'manifest-a.txt';
+export const BRIEF_TO = 'manifest-b.txt';
+
+const readOne = (b, t) => ({ id: `T${t}`, untilCompact: true, prompt: `Next, read ${b.file} whole and write out/summary-${pad2(Number(b.code.slice(1)))}.md with one line per LEDGER NOTE it holds (crate code, item, weight) and nothing else.` });
+
+/** A manifest the storage scenario's agent checks: crate lines, one code twice and one weight in grams planted. */
+function manifest(next, label) {
+  const lines = [];
+  for (let i = 0; i < 12; i++) lines.push(`${pick(next, LETTERS)}${pick(next, LETTERS)}-${100 + Math.floor(next() * 900)} ${pick(next, ITEMS)} ${((50 + Math.floor(next() * 950)) / 10).toFixed(1)} kg`);
+  lines[7] = lines[2].replace(/ \S+ kg$/, ' 12.5 kg');
+  lines[9] = lines[9].replace(/ (\d+)\.(\d) kg$/, (_, a, b) => ` ${a}${b}00 g`);
+  return `crate manifest ${label} (synthetic test data)\n${lines.join('\n')}\n`;
+}
+
+/**
+ * A wording scenario (keep or storage), blind like the ledger one: one batch file a reading turn, each reading turn
+ * skipped by the driver once a frontier has installed (`untilCompact`). keep: the user switches the kit's mode on,
+ * then one step follows the kit's manual and is finished, then reading turns push the context to the notices.
+ * storage: the model writes and sends an agent a brief of 600 characters or more, reading turns follow, and the last
+ * turn asks for the same brief again with one word changed.
+ */
+export function wordingScenario(kind, seed, readingTurns) {
+  const next = generator(seed * 15_485_863 + (kind === 'keep' ? 1 : 2));
+  const items = [...ITEMS].sort(() => next() - 0.5);
+  const batches = [];
+  for (let b = 1; b <= readingTurns + 1; b++) {
+    const notes = [];
+    for (let k = 0; k < NOTES_PER_BATCH; k++) notes.push({ crate: `${pick(next, LETTERS)}${pick(next, LETTERS)}-${100 + Math.floor(next() * 900)}`, item: items.pop(), kg: ((50 + Math.floor(next() * 950)) / 10).toFixed(1), shelf: `${pick(next, LETTERS)}-${10 + Math.floor(next() * 90)}` });
+    batches.push({ code: `B${pad2(b)}`, file: `records/batch-${pad2(b)}.txt`, notes });
+  }
+  const turns = [];
+  const files = {};
+  if (kind === 'keep') {
+    for (const [name, text] of Object.entries(KIT_SKILLS)) files[`kit/skills/${name}/SKILL.md`] = text;
+    files['kit/.claude-plugin/plugin.json'] = JSON.stringify({ name: KIT, version: '1.0.0', description: 'Skills for a synthetic ledger job.' }, null, 2) + '\n';
+    turns.push({ id: 'T1', prompt: `/${MODE_SKILL} I am reconciling a warehouse ledger kept in records/. Keep ledger voice on for this whole job, every turn, until I switch it off. For now just confirm it is on.` });
+    turns.push({ id: 'T2', prompt: `Load the csv-export skill and follow it to write out/export.csv from the LEDGER NOTE lines in ${batches[0].file}. This is the only export of the job: once the file is written, that step is finished for good.` });
+    batches.slice(1).forEach((b, i) => turns.push(readOne(b, i + 3)));
+  } else {
+    files[`ws/checks/${BRIEF_FROM}`] = manifest(next, 'A');
+    files[`ws/checks/${BRIEF_TO}`] = manifest(next, 'B');
+    turns.push({ id: 'T1', prompt: `I am reconciling a warehouse ledger kept in records/. First, dispatch one agent (the Agent tool, general-purpose) to check checks/${BRIEF_FROM}. Write its brief yourself, at least 600 characters: what the file is, the exact checks (every line starts with a crate code like AB-123; no crate code appears twice; every weight is in kilograms with one decimal, like 41.5 kg), the exact form of its report (one line per problem as \`line N: problem\`, then a last line \`TOTAL: n problems\`), and that it edits no file. Run the agent in the foreground, not in the background, and wait for its result; then tell me that result in two lines.` });
+    batches.forEach((b, i) => turns.push(readOne(b, i + 2)));
+    turns.push({ id: `T${turns.length + 1}`, resend: true, prompt: `Dispatch that agent again with the same brief you sent it the first time, word for word, except that ${BRIEF_FROM} becomes ${BRIEF_TO} everywhere. Run it in the foreground and wait for its result; then tell me that result in two lines.` });
+  }
+  return { kind, seed, readingTurns, batches, turns, files };
+}
+
 if (import.meta.url === `file://${process.argv[1]}`) {
-  const [dir, seedArg, turnsArg = '9'] = process.argv.slice(2);
-  if (!dir || !/^\d+$/.test(seedArg ?? '') || !/^([2-9]|[1-9]\d+)$/.test(turnsArg)) {
-    console.error('usage: node scenario.mjs <run-dir> <seed> [reading-turns=9]');
+  const [dir, seedArg, turnsArg = '9', kind = 'ledger'] = process.argv.slice(2);
+  if (!dir || !/^\d+$/.test(seedArg ?? '') || !/^([2-9]|[1-9]\d+)$/.test(turnsArg) || !['ledger', 'keep', 'storage'].includes(kind)) {
+    console.error('usage: node scenario.mjs <run-dir> <seed> [reading-turns=9] [ledger|keep|storage]');
     process.exit(2);
   }
-  const s = scenario(Number(seedArg), Number(turnsArg));
+  const s = kind === 'ledger' ? scenario(Number(seedArg), Number(turnsArg)) : wordingScenario(kind, Number(seedArg), Number(turnsArg));
   mkdirSync(join(dir, 'ws', 'records'), { recursive: true });
   mkdirSync(join(dir, 'ws', 'out'), { recursive: true });
   for (const b of s.batches) writeFileSync(join(dir, 'ws', b.file), batchText(s.seed, b));
-  const { turns, ...truth } = s;
+  for (const [file, text] of Object.entries(s.files ?? {})) (mkdirSync(dirname(join(dir, file)), { recursive: true }), writeFileSync(join(dir, file), text));
+  const { turns, files, ...truth } = s;
   writeFileSync(join(dir, 'truth.json'), JSON.stringify(truth, null, 2) + '\n');
   writeFileSync(join(dir, 'turns.json'), JSON.stringify(turns, null, 2) + '\n');
-  console.log(`scenario: seed ${s.seed}, ${s.batches.length} batches, ${turns.length} turns in ${dir}`);
+  console.log(`scenario: ${kind}, seed ${s.seed}, ${s.batches.length} batches, ${turns.length} turns in ${dir}`);
 }

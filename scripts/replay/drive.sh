@@ -24,9 +24,11 @@ rows="$root/rows"
 # Rows whose start is of hook $1, for main only (no agentId key; an escaped one inside a text does not count), whose text holds $2.
 # Subshells without pipefail: a grep that matches nothing is a count of 0, never an exit under set -e.
 count() ( set +o pipefail; grep -l "\"phase\":\"start\",\"hook\":\"$1\"" "$rows"/*.json 2>/dev/null | xargs -r grep -L '"agentId":"' | xargs -r grep -l -- "${2:-}" | wc -l )
-# Start rows of prompt.submit or session.append (any party; the recorder holds its `delivery`, `prompt` and `command` doors) that name $1 and are not the typed S5 prompt (it says
-# run_in_background): the shell's notification. notice_rows lists them; notices counts them.
-notice_rows() ( set +o pipefail; grep -lE '"phase":"start","hook":"(prompt.submit|session.append)"' "$rows"/*.json 2>/dev/null | xargs -r grep -l -- "$1" | xargs -r grep -L 'run_in_background' | sort )
+# Start rows of prompt.submit or session.append (any party; the recorder holds its `delivery`, `prompt`, `command` and `note` doors) that hold $1.
+# notice_rows lists them; notices counts them. shell_done is what a finished background shell's notification holds: Claude Code
+# 2.1.336 sums it up as `Background command "{the model's description}" completed (exit code N)`, never quoting its output.
+shell_done='<summary>Background command '
+notice_rows() ( set +o pipefail; grep -lE '"phase":"start","hook":"(prompt.submit|session.append)"' "$rows"/*.json 2>/dev/null | xargs -r grep -lF -- "$1" | sort )
 notices() ( set +o pipefail; notice_rows "$1" | wc -l )
 # Main turn.complete start rows written after row file $1 (row files sort by their zero-padded seq).
 turns_after() ( set +o pipefail; grep -l '"phase":"start","hook":"turn.complete"' "$rows"/*.json 2>/dev/null | xargs -r grep -L '"agentId":"' | awk -v mark="$1" '$0 > mark' | wc -l )
@@ -71,7 +73,7 @@ wait_for "session.start" '[ "$(count session.start)" -gt 0 ]'
 steps | while IFS=$'\t' read -r id wait prompt; do
   turns=$(count turn.complete)
   manual=$(count session.compact '"trigger":"manual"')
-  done_rows=$(notices replay-done)
+  done_rows=$(notices "$shell_done")
   before=$(newest)
   sent=${prompt%% ++ *}
   key=${sent%%\"*}
@@ -133,10 +135,10 @@ steps | while IFS=$'\t' read -r id wait prompt; do
       wait_for "$id main turn.complete" "[ \$(count turn.complete) -gt $turns ]"
       # The notification's own turn is the first main turn.complete after its row; with no row seen, the next one.
       mark=$(ls "$rows"/*.json | sort | tail -1)
-      if (wait_for "$id replay-done notification" "[ \$(notices replay-done) -gt $done_rows ]" 300); then
-        mark=$(notice_rows replay-done | tail -1)
+      if (wait_for "$id background shell notification" "[ \$(notices \"\$shell_done\") -gt $done_rows ]" 300); then
+        mark=$(notice_rows "$shell_done" | tail -1)
       else
-        echo "drive: $id saw no replay-done row in prompt.submit or session.append; waiting for the next main turn instead" >&2
+        echo "drive: $id saw no background shell notification in prompt.submit or session.append; waiting for the next main turn instead" >&2
       fi
       wait_for "$id notification turn" "[ \$(turns_after $mark) -gt 0 ]" ;;
   esac

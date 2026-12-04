@@ -15,6 +15,90 @@
       "name": "fc",
       "plugin": true,
       "env": {}
+    },
+    {
+      "name": "keep-today",
+      "plugin": true,
+      "scenario": "keep",
+      "effort": "medium",
+      "base": "b42ab4d",
+      "wording": "today",
+      "env": {
+        "FORWARD_COMPACTION_MAIN_NUDGE_START": "50000",
+        "FORWARD_COMPACTION_MAIN_NUDGE_EVERY": "10000"
+      }
+    },
+    {
+      "name": "keep-required",
+      "plugin": true,
+      "scenario": "keep",
+      "effort": "medium",
+      "base": "b42ab4d",
+      "wording": "keep-required",
+      "env": {
+        "FORWARD_COMPACTION_MAIN_NUDGE_START": "50000",
+        "FORWARD_COMPACTION_MAIN_NUDGE_EVERY": "10000"
+      }
+    },
+    {
+      "name": "keep-described",
+      "plugin": true,
+      "scenario": "keep",
+      "effort": "medium",
+      "base": "b42ab4d",
+      "wording": "keep-described",
+      "env": {
+        "FORWARD_COMPACTION_MAIN_NUDGE_START": "50000",
+        "FORWARD_COMPACTION_MAIN_NUDGE_EVERY": "10000"
+      }
+    },
+    {
+      "name": "keep-named",
+      "plugin": true,
+      "scenario": "keep",
+      "effort": "medium",
+      "base": "b42ab4d",
+      "wording": "keep-named",
+      "env": {
+        "FORWARD_COMPACTION_MAIN_NUDGE_START": "50000",
+        "FORWARD_COMPACTION_MAIN_NUDGE_EVERY": "10000"
+      }
+    },
+    {
+      "name": "store-today",
+      "plugin": true,
+      "scenario": "storage",
+      "effort": "medium",
+      "base": "b42ab4d",
+      "wording": "today",
+      "env": {
+        "FORWARD_COMPACTION_MAIN_NUDGE_START": "50000",
+        "FORWARD_COMPACTION_MAIN_NUDGE_EVERY": "10000"
+      }
+    },
+    {
+      "name": "store-c4",
+      "plugin": true,
+      "scenario": "storage",
+      "effort": "medium",
+      "base": "b42ab4d",
+      "wording": "store-c4",
+      "env": {
+        "FORWARD_COMPACTION_MAIN_NUDGE_START": "50000",
+        "FORWARD_COMPACTION_MAIN_NUDGE_EVERY": "10000"
+      }
+    },
+    {
+      "name": "store-notice",
+      "plugin": true,
+      "scenario": "storage",
+      "effort": "medium",
+      "base": "b42ab4d",
+      "wording": "store-notice",
+      "env": {
+        "FORWARD_COMPACTION_MAIN_NUDGE_START": "50000",
+        "FORWARD_COMPACTION_MAIN_NUDGE_EVERY": "10000"
+      }
     }
   ]
 }

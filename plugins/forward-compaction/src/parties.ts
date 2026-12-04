@@ -24,8 +24,6 @@ export type StoredFrontier = {
   compacts: boolean;
   /** The call ended at a broken field or left the frontier without its objective or next (decide.ts `callWaits`): one automatic ask is held before it installs (decide.ts `decide`), and `waited` ends the wait. */
   waits?: boolean;
-  /** The call set reply_next (frontier.ts `ParsedCall.replyNext`): one automatic ask is held for the message that ends the party's turn (decide.ts `decide`); `waited`, or a sub-agent's run ending (`replied`), ends the hold. */
-  replyNext?: boolean;
   /** The loaded, unpinned skills and commands the call's keep_skills named (carry.ts `keepOutcome`): the wake that installs this frontier carries them whole; absent when it named none, and a later call's store replaces it. */
   keepSkills?: string[];
 };
@@ -93,6 +91,12 @@ export type PartyState = {
   windowed?: string;
   /** Plan mode and the plan file, as the party's last plan-mode attachment named them (plan.ts `planFrom`). */
   plan?: PlanSeen;
+  /** The user-side rows that have joined the party's conversation (`session.append` doors delivery, prompt and command), counted, a kept copy excepted. */
+  joins: number;
+  /** The reply the party's last call passed (frontier.ts `ParsedCall.reply`), until its next request takes it (`takeReply`), and `joins` as it stood at the call. */
+  reply?: { text: string; joinsAt: number };
+  /** Main's delivered reply left a joined message unanswered: it is raised again once the turn completed (decide.ts `replyStep`). */
+  raise?: true;
 };
 
 /**
@@ -111,7 +115,7 @@ export class Parties {
   get(key: string): PartyState {
     let state = this.states.get(key);
     if (!state) {
-      state = { key, label: key, answeredSinceSkip: true, nudgeLevel: 0, absorbNext: false, nudges: 0, finishTold: false, requests: 0, installs: 0 };
+      state = { key, label: key, answeredSinceSkip: true, nudgeLevel: 0, absorbNext: false, nudges: 0, finishTold: false, requests: 0, installs: 0, joins: 0 };
       this.states.set(key, state);
     }
     return state;
@@ -184,16 +188,29 @@ export class Parties {
     if (typeof model === 'string') state.model ??= model;
   }
 
-  /** The one ask held for the party's stored call that waits or set reply_next (`StoredFrontier.waits`, `replyNext`) has passed: the next ask installs it. A party never seen gains no state. */
+  /** The one ask held for the party's stored call that waits (`StoredFrontier.waits`) has passed: the next ask installs it. A party never seen gains no state. */
   waited(key: string): void {
     const stored = this.states.get(key)?.stored;
-    if (stored !== undefined) (stored.waits = false), (stored.replyNext = false);
+    if (stored !== undefined) stored.waits = false;
   }
 
-  /** A sub-agent's run ended, so the message its stored reply_next call held an ask for has gone: the next ask installs. A party never seen gains no state. */
-  replied(key: string): void {
-    const stored = this.states.get(key)?.stored;
-    if (stored !== undefined) stored.replyNext = false;
+  /** A user-side row joined the party's conversation. */
+  joined(key: string): void {
+    this.get(key).joins += 1;
+  }
+
+  /** The party's call passed `text` as its reply: its next request takes it, the latest call winning. */
+  holdReply(key: string, text: string): void {
+    const state = this.get(key);
+    state.reply = { text, joinsAt: state.joins };
+  }
+
+  /** The reply waiting for the party's request, taken, with the rows that joined its conversation since the call; undefined when none waits. A party never seen gains no state. */
+  takeReply(key: string): { text: string; joined: number } | undefined {
+    const state = this.states.get(key), reply = state?.reply;
+    if (state === undefined || reply === undefined) return undefined;
+    state.reply = undefined;
+    return { text: reply.text, joined: state.joins - reply.joinsAt };
   }
 
   /** Removes the party's stored frontier and returns it; a party never seen gains no state. */

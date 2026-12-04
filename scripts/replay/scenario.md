@@ -5,7 +5,7 @@ below: each row's prompt is typed into the session, then the step waits for its 
 rows, at most 15 minutes. All content is synthetic: the files under `filler/` come from `filler.mjs`.
 
 Wait conditions: `main-turn` — a new main `turn.complete`; `manual-compact` — a `session.compact` row with trigger
-`manual`; `notification` — a row naming `replay-done` (the background shell's notification), then a new main
+`manual`; `notification` — a row holding `<summary>Background command ` (the background shell's notification), then a new main
 `turn.complete`. The queue steps type over a running main turn, so Claude Code only queues the prompt: `busy` — the step's
 `prompt.submit` row, its turn left running; `pull-back` — typed as one of the busy turn's Bash calls starts, then Up takes
 the queued prompt back into the prompt box and Ctrl-U clears it, never sent; `edit` — the text before ` ++ ` typed and
@@ -25,13 +25,15 @@ S5 a background shell and its task notification (Stop `background_tasks`, I8, I1
 (install #2, chained: I11); S7 to S12 the user's prompts typed over a running main turn, each recorded only once it entered
 the conversation (ledger.ts `enteredOf`): S8 one pulled back and never sent, S9 one pulled back, edited and sent, both while
 S7's Bash calls run, each delivered into the turn at the next call's end, S10 one delivered so, S12 one typed during the last
-request of S11's turn, whose frontier main's turn end installs (about 51k at the call, above main's finish notice 10k over
-its floor and below Claude Code's ask, about 60k here) before Claude Code takes the queued prompt as the next turn's;
+request of S11's turn, whose frontier main's turn end tries to install (about 51k at the call, above main's finish notice 10k over
+its floor and below Claude Code's ask, about 60k here): Claude Code 2.1.336 takes the queued prompt as the next turn's first and
+refuses that install, so the frontier installs at the queued prompt's own turn end;
 S13 `/compact` (C1, I1); S14, with main well under its ceiling after that `/compact` (about 51k): the skill loaded
 through the Skill tool, then after filler-2 (about 69k, past the finish notice) a call whose `keep_skills` names it,
-installed at the next ask with the skill carried whole (carry.ts `keepOutcome`), then a second call with `reply_next` in
+installed at the next ask with the skill carried whole (carry.ts `keepOutcome`), then a second call with `reply` in
 the same turn, which reads past a small Read first so the call is judged above the floor its install left, installed at
-that turn's end although the turn installed once already (P1), its wake listing the skill by name; S15 a call made beside
+Claude Code's next ask (or, with none before the request, at that turn's end) although the turn installed once already
+(P1), its wake carrying the skill again because the model named it on the reply call too, the request after it answered by the plugin with the reply alone (`LIMA done`); S15 a call made beside
 a Bash call the user interrupts with Escape after two whole files (about 87k: past Claude Code's ask, below the 100k
 ceiling), so no frontier installs at that turn's end; S16 a prompt typed after that turn: its first request's ask installs
 S15's frontier, which keeps the prompt behind the call, so Claude Code appends it again, recorded once and drawn under the
@@ -69,7 +71,7 @@ return.
 | S11 | essay | Read lines 1 to 300 of filler/filler-9.txt in one Read call, then lines 1 to 10 of filler/filler-10.txt in a second Read call, waiting for the first result before the second. Then call forward_compaction with objective "replay step S11". Then, with no further tool call, write a 600-word essay on tides and end your turn. |
 | S12 | waiting | queued HOTEL waited across the install: reply with the word HOTEL |
 | S13 | manual-compact | /compact |
-| S14 | main-turn | Call the Skill tool for forward-compaction:replay-rules. Then read filler/filler-1.txt and filler/filler-2.txt whole, one Read call per message, waiting for each result before the next. Then, in a message of its own, call forward_compaction with objective "replay step S14" and keep_skills ["forward-compaction:replay-rules"]. Then read lines 1 to 10 of filler/filler-10.txt, then filler/filler-3.txt whole, then lines 1 to 10 of filler/filler-9.txt, one Read call per message, waiting for each result before the next. Then call forward_compaction with objective "replay step S14 reply" and reply_next true, and then, with no further tool call, answer 'LIMA done' and end your turn. |
+| S14 | main-turn | Call the Skill tool for forward-compaction:replay-rules. Then read filler/filler-1.txt and filler/filler-2.txt whole, one Read call per message, waiting for each result before the next. Then, in a message of its own, call forward_compaction with objective "replay step S14" and keep_skills ["forward-compaction:replay-rules"]. Then read lines 1 to 10 of filler/filler-10.txt, then filler/filler-3.txt whole, then lines 1 to 10 of filler/filler-9.txt, one Read call per message, waiting for each result before the next. Then call forward_compaction with objective "replay step S14 reply" and reply "LIMA done", and write nothing after that call. |
 | S15 | interrupt | Read lines 1 to 10 of filler/filler-10.txt, then filler/filler-4.txt whole, then filler/filler-5.txt whole, one Read call per message, waiting for each result before the next. Then in ONE message call forward_compaction with objective "replay step S15" together with the Bash command python3 -c 'import time; time.sleep(90)'. Never call forward_compaction before that message. |
 | S16 | main-turn | reply with the word KILO |
 | S17 | manual-compact | /compact |

@@ -1,4 +1,4 @@
-// A minimal `$` of Claude Code 2.1.325 for driving the adapter's `register`. Answers are scripted per test;
+// A minimal `$` of Claude Code for driving the adapter's `register`. Answers are scripted per test;
 // a `$` call nothing scripts is recorded in `unscripted` (and throws), so a test names the path it lacks.
 import { spawnSync } from 'node:child_process';
 import { mkdtempSync, rmSync } from 'node:fs';
@@ -42,7 +42,7 @@ export type Script = {
   /** `$.tool.register` rejects with this message (a session run with `--tools ""`); a function is asked at each call, undefined letting it succeed. */
   registerError?: string | (() => string | undefined);
   /** The host's session state (`$.state`); pass one map to two fakes to model a plugin reload in one session. */
-  state?: Map<string, { value: unknown; version: number }>;
+  state?: Map<string, { value: unknown; version: number; lasts?: string }>;
   /** Answers a `$.state.get` in place of the host's map (one that never settles, or rejects); undefined reads the map. */
   stateGet?: (ref: { key: string; id?: string }) => Promise<unknown> | undefined;
   /** Answers `$.session.cwd()` in place of the home folder: a test holds the read while it aborts the hook. */
@@ -87,6 +87,8 @@ export function fakeEngine(script: Script = {}) {
   const compactCalls: unknown[][] = [];
   const forkCalls: { prompt: string; effort?: string }[] = [];
   const completeCalls: TrialRequest[] = [];
+  const submitCalls: { text: string }[] = []; // `$.prompt.submit` calls, each answered as the engine answers a plugin's prompt
+  const yielded: unknown[] = []; // every chunk a turn.step hook yielded, in order
   const fetches: { url: string; init?: unknown }[] = [];
   const credential = script.credential === undefined ? { handle: 'handle-1', kind: 'bearer' as const } : script.credential;
   const registerFailure = (): string | undefined => (typeof script.registerError === 'function' ? script.registerError() : script.registerError);
@@ -94,7 +96,7 @@ export function fakeEngine(script: Script = {}) {
   let now = script.now ?? Date.UTC(2026, 9, 23, 12, 0, 0);
   const never = new Promise<never>(() => {});
   const hangs = (call: 'session.id' | 'tool.register') => script.hang?.includes(call) === true;
-  const state = script.state ?? new Map<string, { value: unknown; version: number }>();
+  const state = script.state ?? new Map<string, { value: unknown; version: number; lasts?: string }>();
 
   const enoent = (path: string) => new Error(`forward-compaction: $.fs.read(${path}) failed: ENOENT`);
   const base = {
@@ -172,11 +174,12 @@ export function fakeEngine(script: Script = {}) {
     clock: { now: async () => (await script.beforeNow?.(), now), after: (ms: number, fn: () => void) => { const t = setTimeout(fn, ms); return { cancel: () => clearTimeout(t) }; } },
     ui: { log: (text: string, opts?: unknown) => void screen.push(opts === undefined ? { text } : { text, opts }), invalidate: (event: string) => void invalidated.push(event) },
     agent: { list: async () => (script.agents ? script.agents() : []) },
+    prompt: { submit: async (request: { text: string }) => (submitCalls.push(request), { text: request.text, origin: { kind: 'plugin', name: 'forward-compaction' } }) },
     state: {
       get: async (ref: { key: string; id?: string }) => (await script.stateGet?.(ref)) ?? state.get(JSON.stringify(ref)) ?? { value: undefined, version: 0 },
-      set: async (ref: unknown, value: unknown) => {
+      set: async (ref: unknown, value: unknown, options?: { lasts?: string }) => { // `lasts` as written: a test resumes with only the values kept with the conversation
         const version = (state.get(JSON.stringify(ref))?.version ?? 0) + 1;
-        state.set(JSON.stringify(ref), { value: JSON.parse(JSON.stringify(value)), version });
+        state.set(JSON.stringify(ref), { value: JSON.parse(JSON.stringify(value)), version, ...(options?.lasts !== undefined ? { lasts: options.lasts } : {}) });
         return { isSet: true, version };
       },
     },
@@ -227,7 +230,7 @@ export function fakeEngine(script: Script = {}) {
       if (!hook) return impl(e);
       const it = hook($, e, next);
       let step = await it.next();
-      while (!step.done) step = await it.next();
+      while (!step.done) (yielded.push(step.value), (step = await it.next()));
       return step.value;
     }
     const next = Object.assign(async (x: unknown) => impl(x), { signal });
@@ -235,7 +238,7 @@ export function fakeEngine(script: Script = {}) {
   }
 
   return {
-    $, home, vars, screen, unscripted, invalidated, compactCalls, forkCalls, completeCalls, fetches, hooks, dispatch,
+    $, home, vars, screen, unscripted, invalidated, compactCalls, forkCalls, completeCalls, submitCalls, yielded, fetches, hooks, dispatch,
     advance: (ms: number) => void (now += ms),
     texts: () => screen.map((c) => c.text),
     cleanup: () => rmSync(home, { recursive: true, force: true }),
@@ -246,4 +249,4 @@ export function fakeEngine(script: Script = {}) {
 export const usage = (input: number, output?: number) => ({ usage: { input_tokens: input, cache_read_input_tokens: 0, cache_creation_input_tokens: 0, ...(output !== undefined ? { output_tokens: output } : {}) } });
 
 /** A nudge's call words for a fake's main party while it holds no frontier: its storage folder under the fake's `home`, the session `session-1` in the session root `home`. */
-export const nudgeArgs = (f: { home: string }): string => `with objective, next and what the rest of the work needs added to orders, decisions, done, remaining and findings; what only a later step reads goes in storage (write it as a .md file in ${join(f.home, '.local/state/forward-compaction', basename(f.home), 'session-1', 'storage')}/, then storage.add its name and description); load_files only what the next step reads, a long file by its line range`;
+export const nudgeArgs = (f: { home: string }): string => `with objective, next and what the rest of the work needs added to orders, decisions, done, remaining and findings; what only a later step reads goes in storage, and so does every brief you sent an agent, whole, and any command recipe or result table you may need again word for word (write it as a .md file in ${join(f.home, '.local/state/forward-compaction', basename(f.home), 'session-1', 'storage')}/, then storage.add its name and description); load_files only what the next step reads, a long file by its line range`;

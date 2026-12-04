@@ -2,6 +2,15 @@
 
 Every release of forward-compaction, named sub-agent-compact before 1.0.0. Versions follow [semantic versioning](https://semver.org); each release is the `main` commit tagged `forward-compaction--v<version>` (`sub-agent-compact--v<version>` before 1.0.0), with a GitHub release carrying the section below.
 
+## [2.12.0] — 2026-12-04
+
+### Changed
+
+- **The final message travels in the call.** `forward_compaction` takes `reply`, its first property: the party's final message of this turn, whole (the main chat's reply to the user, a sub-agent's message to its parent). The call ends the turn: the plugin answers the party's next request itself with that text, byte for byte, and an end of turn, so no model request is made and no copy of the reply exists. A call that compacts installs at Claude Code's ask before that request, and the reply lands after the compaction as the last row; below the ask point it is delivered with no install, and when no ask came first main's turn end installs after it, keeping it. `reply_next` is removed; the finish notice and the nudges ask for the final report as `reply`. The call's receipt adds one line saying the reply is delivered and the turn ends; its row shows the reply's length and `delivered as the final message below`, never its text.
+- **A message that arrives while the reply is written is answered next.** A notification or a prompt that joins main's conversation after the call: the reply is still delivered, and once the turn has completed the plugin sends one short prompt of its own, `[forward-compaction: a message arrived] …`, one sentence, so the next turn answers it. A sub-agent's request goes to its model instead and the reply is dropped.
+- **The compaction line is a card.** At most four rows within 80 columns, coloured by the theme: what happened, the context before → after as a bar scaled to the window, the frontier's items and characters with the facts and storage files, and the skills carried whole by name. The card draws the same after a plugin reload and after `claude --resume`. The expanded view (ctrl+o) still shows every character of the wake.
+- **Rows draw the same after a plugin reload.** The call rows' measures, the cards and the kept copies' table live in the session's `$.state`, so `/reload-plugins` no longer turns a call row back to `skills not known` or shows a kept copy twice.
+
 ## [2.11.3] — 2026-12-03
 
 ### Fixed

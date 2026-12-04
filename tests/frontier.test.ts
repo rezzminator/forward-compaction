@@ -39,6 +39,7 @@ describe('parseCall passes each change on as sent and names every argument it re
     [{ lifted: [{ order: 'never push', by: 'push it' }] }, {}, ['lifted is no field: to lift an order, send its number in orders.remove. Nothing lifted.']],
     [{ drop_skills: ['notes'] }, {}, ['drop_skills is no field: ignored.']],
     [{ drop_files: ['/a'] }, {}, ['drop_files is no field: ignored.']],
+    [{ reply_next: true }, {}, ['reply_next is no field: pass your final message as reply, and the call delivers it and ends your turn. Ignored.']],
     [{ done_remove_placeholder: [] }, {}, [`unknown field "done_remove_placeholder" held nothing: ignored. ${FIELDS_NOTE}`]],
     [{ note: ' ' }, {}, [`unknown field "note" held nothing: ignored. ${FIELDS_NOTE}`]],
     [unparsed('{"done": {"add": ["parser", oops'), { findings: ['[this call\'s arguments, as they arrived]\n{"done": {"add": ["parser", oops'] }, ["This call's arguments arrived as JSON no repair could read: kept whole as one finding. Send them again."]],
@@ -115,16 +116,17 @@ describe('parseCall passes each change on as sent and names every argument it re
   });
 
   it.each([
-    ['true', { reply_next: true }, true, []],
-    ['false', { reply_next: false }, false, []],
-    ['the text of true', { reply_next: 'true' }, true, ['reply_next arrived as the text "true": read as true.']],
-    ['the text of false, padded and capitalised', { reply_next: ' False ' }, false, ['reply_next arrived as the text " False ": read as false.']],
-    ['a number', { reply_next: 1 }, false, ['reply_next must be true or false; got number: read as false.']],
-    ['null', { reply_next: null }, false, ['reply_next must be true or false; got null: read as false.']],
-    ['written inside the text before it after its markup closed that text early', { next: 'go</next>\n<parameter name="reply_next">true' }, true, ['reply_next arrived inside next, after "</next>": your call\'s markup closed next early; taken back out as its own field.', 'reply_next arrived as the text "true": read as true.']],
-  ])('reads reply_next sent as %s, never as a finding', (_name, input, on, notes) => {
+    ['a text', { reply: 'Done: 3 files changed.' }, 'Done: 3 files changed.', []],
+    ['a text with its spaces and blank lines, kept byte for byte', { reply: '  Line one\n\nLine two  \n' }, '  Line one\n\nLine two  \n', []],
+    ['a blank text', { reply: ' \n ' }, undefined, ['reply held no text: ignored, so nothing is delivered and your turn goes on.']],
+    ['a number', { reply: 1 }, undefined, ['reply must be text; got number: ignored, so nothing is delivered and your turn goes on.']],
+    ['null', { reply: null }, undefined, ['reply must be text; got null: ignored, so nothing is delivered and your turn goes on.']],
+    ['the text a whole unparsed call was cut inside, its end perhaps missing', unparsed('{"next": "go", "reply": "All three parsers sh'), undefined, [UNPARSED_NOTE, 'reply arrived cut off where the call ended: ignored, so nothing is delivered and your turn goes on.']],
+    ['a text closed before a later argument the call was cut inside', unparsed('{"reply": "Done.", "next": "go", "done": {"add": ["a'), 'Done.', [UNPARSED_NOTE]],
+    ['written inside the text before it after its markup closed that text early', { next: 'go</next>\n<parameter name="reply">Done.' }, 'Done.', ['reply arrived inside next, after "</next>": your call\'s markup closed next early; taken back out as its own field.']],
+  ])('reads reply sent as %s, never as a finding', (_name, input, reply, notes) => {
     const call = parseCall(input);
-    expect([call.replyNext ?? false, call.notes, call.extra]).toEqual([on, notes, {}]);
+    expect([call.reply, call.notes, call.extra]).toEqual([reply, notes, {}]);
   });
 
   it.each([
@@ -239,20 +241,22 @@ describe('receipt says what was stored and when it installs, per party (R16)', (
   const MAIN_WAITS = " It installs at the end of this turn, or at Claude Code's second compaction ask from here if that comes first. The newest messages after this call that fit are kept verbatim behind it, the rest named as not carried, so finish the step in hand; you need not stop.";
   const EARLY = ' A broken field can end a call early: if the lines above lack something you meant to send, send it before it installs.';
   const BEHIND = ' The newest messages after this call that fit are kept verbatim behind it, the rest named as not carried.';
-  const REPORT = ' It installs before your next run, if a later message resumes you: your next message, your report to your parent, is written on everything you have read. A tool call before that report lets it install before a later request instead, and what you have read is gone then. The newest messages after this call that fit are kept verbatim behind it, the rest named as not carried.';
-  const REPLY = ' It installs when the turn ends: your next message, your reply to the user, is written on everything you have read. A tool call before that reply lets it install before a later request instead, and what you have read is gone then. The newest messages after this call that fit are kept verbatim behind it, the rest named as not carried.';
+  const REPLY = '\nYour reply is delivered word for word as your final message to the user, and your turn ends with it: write nothing after this call.';
+  const REPORT = '\nYour message is delivered word for word as your final message to your parent, and your run ends with it: write nothing after this call.';
+  // A call with reply sends nothing after it: its sentences ask for nothing more.
+  const REPLY_MAIN = " It installs at Claude Code's compaction ask before your reply is delivered, or when the turn ends if no ask comes first." + BEHIND;
+  const REPLY_SUB = " It installs at Claude Code's compaction ask before your message is delivered, or at its next ask if a later message resumes you." + BEHIND;
+  const SMALL = ' Nothing compacts: your context is still too small for a compaction to pay, and stays as it is.';
   it.each([
-    [{ party: 'main' as const, files: 0, tokens: 70_000, askPoint: 67_000, replyNext: true }, `Frontier stored.${REPLY}`],
-    [{ party: 'main' as const, files: 1, tokens: 50_000, askPoint: 67_000, replyNext: true, replaced: true }, `Frontier stored with 1 file to load.${REPLY} This call applied on top of your earlier one since the last wake.`],
-    [{ party: 'main' as const, files: 0, tokens: 70_000, askPoint: 67_000, replyNext: true, missing: ['next'] }, `Frontier stored, without next: send it before it installs, or the wake names it missing.${REPLY}`],
-    [{ party: 'main' as const, files: 0, tokens: 70_000, askPoint: 67_000, replyNext: false }, `Frontier stored.${INSIDE}`],
-    [{ party: 'main' as const, files: 0, tokens: 86_000, askPoint: 67_000, replyNext: true, compacts: false }, `Frontier updated.${NOTHING}`],
-    [{ party: 'subagent' as const, files: 0, tokens: 70_000, askPoint: 67_000, replyNext: true }, `Frontier stored.${REPORT}`],
-    [{ party: 'subagent' as const, files: 2, tokens: 67_000, askPoint: 67_000, replyNext: true, replaced: true }, `Frontier stored with 2 files to load.${REPORT} This call applied on top of your earlier one since the last wake.`],
-    [{ party: 'subagent' as const, files: 0, tokens: 66_999, askPoint: 67_000, replyNext: true }, `Frontier stored.${BELOW}`],
-    [{ party: 'subagent' as const, files: 0, askPoint: 67_000, replyNext: true }, `Frontier stored.${BELOW}`],
-    [{ party: 'subagent' as const, files: 0, tokens: 120_000, askPoint: 67_000, replyNext: true, compacts: false }, `Frontier updated.${NOTHING}`],
-    [{ party: 'subagent' as const, files: 0, tokens: 70_000, askPoint: 67_000, replyNext: false }, `Frontier stored.${DUE}`],
+    [{ party: 'main' as const, files: 0, tokens: 70_000, askPoint: 67_000, reply: true }, `Frontier stored.${REPLY_MAIN}${REPLY}`],
+    [{ party: 'main' as const, files: 1, tokens: 50_000, askPoint: 67_000, reply: true, replaced: true }, `Frontier stored with 1 file to load.${REPLY_MAIN} This call applied on top of your earlier one since the last wake.${REPLY}`],
+    [{ party: 'main' as const, files: 0, tokens: 86_000, askPoint: 67_000, reply: true, compacts: false }, `Frontier updated.${SMALL}${REPLY}`],
+    [{ party: 'main' as const, files: 0, reply: true, missing: ['next'], endedBroken: true }, `Frontier stored, without next: the wake names it missing. A broken field can end a call early: the lines above show what was stored.${REPLY_MAIN}${REPLY}`],
+    [{ party: 'main' as const, files: 0, tokens: 70_000, askPoint: 67_000, reply: false }, `Frontier stored.${INSIDE}`],
+    [{ party: 'subagent' as const, files: 0, tokens: 70_000, askPoint: 67_000, reply: true }, `Frontier stored.${REPLY_SUB}${REPORT}`],
+    [{ party: 'subagent' as const, files: 0, tokens: 66_999, askPoint: 67_000, reply: true }, `Frontier stored.${REPLY_SUB}${REPORT}`],
+    [{ party: 'subagent' as const, files: 0, tokens: 120_000, askPoint: 67_000, reply: true, compacts: false }, `Frontier updated.${SMALL}${REPORT}`],
+    [{ party: 'subagent' as const, files: 0, tokens: 70_000, askPoint: 67_000 }, `Frontier stored.${DUE}`],
     [{ party: 'subagent' as const, files: 0, tokens: 41_200, askPoint: 67_000 }, `Frontier stored.${BELOW}`],
     [{ party: 'subagent' as const, files: 0, askPoint: 67_000 }, `Frontier stored.${BELOW}`],
     [{ party: 'subagent' as const, files: 2, tokens: 66_999, askPoint: 67_000 }, `Frontier stored with 2 files to load.${BELOW}`],

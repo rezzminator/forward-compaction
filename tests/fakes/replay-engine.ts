@@ -83,6 +83,8 @@ export const ANSWERS: Record<(typeof PATHS)[number], { from: 'recorded'; subject
   'ui.log': { from: 'harness', sync: true },
   'ui.invalidate': { from: 'harness', sync: true },
   'tool.register': { from: 'harness' },
+  // an effect: a new turn the plugin starts, whose answer it does not read
+  'prompt.submit': { from: 'harness' },
   // the host's session state, held by the harness for the replay: what the plugin set is what it gets
   'state.get': { from: 'harness' },
   'state.set': { from: 'harness' },
@@ -213,6 +215,7 @@ async function drive(recorded: Invocation[], root: string): Promise<Replay> {
           else if (path === 'fs.exists') result = files.has(args[0] as string);
           else if (path === 'plugin.root') result = REPLAY_PLUGIN_ROOT;
           else if (path === 'clock.after') result = { cancel: () => undefined }; // a timer never fires in replay
+          else if (path === 'prompt.submit') result = { text: (args[0] as { text: string }).text, origin: { kind: 'plugin', name: 'forward-compaction' } };
           else if (path === 'state.get') result = held.get(JSON.stringify(args[0])) ?? { value: undefined, version: 0 };
           else if (path === 'state.set') {
             const version = (held.get(JSON.stringify(args[0]))?.version ?? 0) + 1;
