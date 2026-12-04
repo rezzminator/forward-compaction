@@ -9,8 +9,8 @@
 
 import type { Bounded } from './bounded';
 
-/** Main's switch as the plugin holds it and keeps it in `model-switch.json` (disk.ts). `pending`: asked, not begun, waiting for main's next compaction; `armed` once one was known before main's next request, which begins it. `active`: begun, each main request given `model` while Claude Code names `from`; `took` once one was answered by a model other than `from`. `forks`: each fork that follows a switch, by agent id, kept while the conversation lives (a finished fork can be resumed), past the switch's end too. */
-export type ModelSwitch = { pending?: { model: string; from?: string; armed?: true }; active?: { model: string; from: string; took?: true }; forks?: Record<string, SwitchFollow> };
+/** Main's switch as the plugin holds it and keeps it in `model-switch.json` (disk.ts). `pending`: asked, not begun, waiting for main's next compaction; `armed` once one was known before main's next request, which begins it. `active`: begun, each main request given `model` while Claude Code names `from`; `took` once one was answered by a model other than `from`; `answered`, the id that answered main's newest request since it took. `forks`: each fork that follows a switch, by agent id, kept while the conversation lives (a finished fork can be resumed), past the switch's end too. */
+export type ModelSwitch = { pending?: { model: string; from?: string; armed?: true }; active?: { model: string; from: string; took?: true; answered?: string }; forks?: Record<string, SwitchFollow> };
 
 type Row = Record<string, unknown>;
 
@@ -66,7 +66,7 @@ const unanswered = (t: SwitchTrial): string | undefined => {
 /**
  * A call's `model` (`asked`, as sent): the result's one line and the switch after it. `given`: the model Claude Code
  * named main's last request, unknown before main's first in this process. A name taken waits for the compaction the
- * call feeds, which the call then makes at any size (`switchCompacts`): a request before it would miss the cache its
+ * call feeds, which the call, or main's next call written by the model while it waits, makes at any size (`switchCompacts`): a request before it would miss the cache its
  * context holds on the model main is on. A sub-agent's, or one that is no name, changes nothing; one
  * naming the model main is on drops any switch still pending. A name main's requests would newly carry is decided only
  * with its trial's outcome (`tried`): without one it comes back as `trial`, nothing changed; a trial not answered
@@ -90,12 +90,15 @@ export function switchAsk(held: ModelSwitch | undefined, call: SwitchCall): (Swi
     return { ...same, rows: [], result: `model ${asked}: not taken (${why}); you stay on ${on ?? 'your model'}.`, line: { text: `main stays on ${on ?? 'its model'}: a trial request naming ${asked} was not answered (${why}).`, level: 'warning', row: tried } };
   }
   const pending = { model: asked, ...(call.given !== undefined ? { from: call.given } : {}) };
-  const result = `model ${asked}: you continue on it from the first request after this compaction.`;
+  const result = continues(asked);
   return { modelSwitch: { ...held, pending }, changed: true, rows: [...(call.tried !== undefined ? [row('tried', { asked, outcome: 'answered', ms: call.tried.ms })] : []), row('pending', { asked, from: call.given ?? null })], result };
 }
 
-/** Whether a call's `model` (`switchAsk`'s outcome) makes the call compact at any size: a name it set waiting, as a switch begins only at a compaction of main and the call's own is the one it asked for. */
-export const switchCompacts = (asked: SwitchOutcome): boolean => asked.changed && asked.modelSwitch?.pending !== undefined;
+/** The receipt line of a call whose compaction begins a switch waiting on `model`. */
+const continues = (model: string): string => `model ${model}: you continue on it from the first request after this compaction.`;
+
+/** Whether main's call written by the model compacts at any size for main's switch (`held`, after the call's own `model`): it does while a switch waits unarmed, whichever call asked for it, as a switch begins only at a compaction of main and a call held for its missing objective or next (`callWaits`) passes that compaction to the next call. Its receipt line, the one that call's `switchAsk` result gave; undefined when nothing waits. */
+export const switchCompacts = (held: ModelSwitch | undefined): string | undefined => (held?.pending !== undefined && held.pending.armed !== true ? continues(held.pending.model) : undefined);
 
 /**
  * Main compacted. Known `before` its next request leaves (the plugin's wake, or Claude Code's own summary once it
@@ -223,11 +226,12 @@ export function switchAnswered(held: ModelSwitch | undefined, given: string, ans
   const active = held?.active;
   if (active === undefined) return { modelSwitch: held, changed: false, rows: [] };
   const step = row('step', { given, sent: active.model, answered: answered ?? null });
-  if (active.took || answered === undefined) return { modelSwitch: held, changed: false, rows: [step] };
+  if (answered === undefined || (active.took && active.answered !== undefined && sameModel(answered, active.answered))) return { modelSwitch: held, changed: false, rows: [step] };
+  if (active.took) return { modelSwitch: { ...held, active: { ...active, answered } }, changed: true, rows: [step, row('answered', { asked: active.model, answered, was: active.answered ?? null })] };
   if (sameModel(answered, active.from)) {
     return { modelSwitch: keeping(held, held?.pending === undefined ? {} : { pending: held.pending }), changed: true, rows: [step], line: { text: `main stays on ${answered}: its request named ${active.model} and was answered by ${answered}; the switch ended.`, level: 'warning', row: ended(active.model, active.from, given, 'not-taken') } };
   }
-  return { modelSwitch: { ...held, active: { ...active, took: true } }, changed: true, rows: [step], line: { text: `main continues on ${answered} (asked ${active.model}); Claude Code's header and /model still show ${active.from}.`, level: 'info', row: row('took', { asked: active.model, from: active.from, answered }) } };
+  return { modelSwitch: { ...held, active: { ...active, took: true, answered } }, changed: true, rows: [step], line: { text: `main continues on ${answered} (asked ${active.model}); Claude Code's header and /model still show ${active.from}.`, level: 'info', row: row('took', { asked: active.model, from: active.from, answered }) } };
 }
 
 /** `model-switch.json` as read: the switch it holds (none for `{}`), or undefined when it holds no switch (a bad `pending`, `active` or `forks` entry). An arm is kept: main's next request, in this process or after a restart, is still the first after that compaction, as any request since would have begun the switch. An earlier file's `at` (`request`, `compaction`) says no such thing and reads as waiting for a compaction. */
@@ -241,8 +245,8 @@ export function switchRead(value: unknown): { modelSwitch?: ModelSwitch } | unde
     out.pending = { model: pending.model, ...(pending.from !== undefined ? { from: pending.from as string } : {}), ...(pending.armed === true ? { armed: true as const } : {}) };
   }
   if (active !== undefined) {
-    if (!isObject(active) || !name(active.model) || !name(active.from) || (active.took !== undefined && active.took !== true)) return undefined;
-    out.active = { model: active.model, from: active.from, ...(active.took === true ? { took: true as const } : {}) };
+    if (!isObject(active) || !name(active.model) || !name(active.from) || (active.took !== undefined && active.took !== true) || (active.answered !== undefined && !name(active.answered))) return undefined;
+    out.active = { model: active.model, from: active.from, ...(active.took === true ? { took: true as const } : {}), ...(active.answered !== undefined ? { answered: active.answered as string } : {}) };
   }
   if (forks !== undefined) {
     if (!isObject(forks) || !Object.values(forks).every((f) => isObject(f) && name(f.model) && name(f.from))) return undefined;
@@ -250,4 +254,14 @@ export function switchRead(value: unknown): { modelSwitch?: ModelSwitch } | unde
   }
   const modelSwitch = tidy(out);
   return modelSwitch === undefined ? {} : { modelSwitch };
+}
+
+/** Main's wake fact naming the model its requests go out on, given main's switch as the compaction that wake installs leaves it (`switchCompacted(held, 'before')`). An armed pending one begins at main's next request (`switchStep`), replacing an active one: its asked name from that request on, not yet confirmed; asking `from` back ends the switch, so none. Else an active switch's `answered` id, else its asked name; none once `from` itself answered (Claude Code's fallback), as Claude Code's own text is then right. Claude Code's own environment text, header and /model keep naming `from`. No switch, a pending one unarmed, or only forks: undefined. */
+export function switchWakeLine(held: ModelSwitch | undefined): string | undefined {
+  const armed = held?.pending?.armed === true ? held.pending : undefined, active = held?.active;
+  const said = (on: string, from: string | undefined): string => `Your requests go out on ${on}. Claude Code's environment text, header and /model ${from !== undefined ? `still name ${from}: that is the session's setting` : "name the session's setting"}, not the model answering you.`;
+  if (armed !== undefined) return armed.from !== undefined && sameModel(armed.model, armed.from) ? undefined : said(`${armed.model} from your next request on, not yet confirmed by an answer`, armed.from);
+  if (active === undefined) return undefined;
+  const on = active.answered ?? active.model;
+  return sameModel(on, active.from) ? undefined : said(on, active.from);
 }

@@ -254,11 +254,13 @@ describe('plugin log writer', () => {
   it('a live holder exactly 30 s old is waited on, not broken', async () => {
     const dir = await fresh();
     const lock = join(dir, '.lock');
-    await writeFile(lock, `${process.pid} ${nowEpoch() - 30} b0\n`);
+    // One epoch for the holder and the writer: the queue's own clock read can tick a second past the boundary under load.
+    const epoch = nowEpoch();
+    await writeFile(lock, `${process.pid} ${epoch - 30} b0\n`);
     // The holder releases while the writer waits.
     const sleep = await fakeSleep(`/bin/rm -f '${lock}'`);
-    const queue = new PluginLogQueue(dir, 'p'); queue.add(row('one'));
-    expect(await queue.flush(nodeIo({ path: sleep.bin }))).toEqual({ held: 0, lost: 0 });
+    const out = await nodeIo({ path: sleep.bin }).run(appendArgv(dir, 'p', { epoch, id: 'b1', over: [] }, [row('one')]), '/');
+    expect([out.exitCode, out.stderr]).toEqual([0, '']);
     expect(await sleep.slept()).toBe(1);
     expect(await lines(join(dir, 'info.jsonl'))).toEqual(['one']);
   });

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { START_END, type BuiltMessage } from '../plugins/forward-compaction/src/kept.ts';
-import { buildWake, COMMANDS_KEPT, landedLine, landedShort, mechanicalWake, recentFiles, RECENT_FILES_KEPT, wakeBudget, type WakeFacts } from '../plugins/forward-compaction/src/wake.ts';
+import { buildWake, COMMANDS_KEPT, forkWake, landedLine, landedShort, mechanicalWake, recentFiles, RECENT_FILES_KEPT, wakeBudget, type WakeFacts } from '../plugins/forward-compaction/src/wake.ts';
 import { assistant, results, user, type Msg } from './fakes/messages.ts';
 import { wakeRow, type RowNode } from '../plugins/forward-compaction/src/wake-row.ts';
 import { PLUGIN_VERSION } from '../plugins/forward-compaction/src/wake.ts';
@@ -747,5 +747,37 @@ describe('the plan file and plan mode, when the session has them, ride in every 
     expect(facts({ mode: false, path: '/plans/p.md', problem: 'EACCES' })[0]).toContain('## Plan file\n/plans/p.md\n(could not be read: EACCES)');
     for (const text of facts({ mode: true, path: '/plans/p.md' })) expect([text.includes('## Plan mode'), text.includes('## Plan file')]).toEqual([true, false]);
     for (const text of facts()) expect(text).not.toMatch(/## Plan/);
+  });
+});
+
+describe("main's wake names the model its requests go out on while a switch is armed or active", () => {
+  const call = assistant('go', [{ id: 't9', tool: 'fc' }]);
+  const messages = [user('switch to sonnet'), call, results(['t9', 'stored'])];
+  const LINE = "## Your model\nYour requests go out on claude-sonnet-5-5. Claude Code's environment text, header and /model still name claude-opus-5-5: that is the session's setting, not the model answering you.";
+  const ARMED = "## Your model\nYour requests go out on sonnet from your next request on, not yet confirmed by an answer. Claude Code's environment text, header and /model still name claude-opus-5-5: that is the session's setting, not the model answering you.";
+  const answered = { active: { model: 'sonnet', from: 'claude-opus-5-5', took: true as const, answered: 'claude-sonnet-5-5' } };
+  const armed = { pending: { model: 'sonnet', from: 'claude-opus-5-5', armed: true as const } };
+  const unarmed = { pending: { model: 'sonnet', from: 'claude-opus-5-5' } };
+  const ended = { forks: { f1: { model: 'sonnet', from: 'claude-opus-5-5' } } };
+  type Switch = Parameters<typeof buildWake<Msg>>[0]['modelSwitch'];
+  /** Every message the wake builds, its facts among them, as one text. */
+  const texts = (w: { messages: readonly unknown[] }): string => w.messages.map((m) => (m as BuiltMessage).text).join('\n\n');
+  const wakes: [string, (party: 'main' | 'subagent', modelSwitch: Switch) => string][] = [
+    ['buildWake', (party, modelSwitch) => texts(buildWake({ ...mainInput(messages), party, toolUseId: 't9', frontier: '## Next\nx', ...(modelSwitch ? { modelSwitch } : {}) }))],
+    ['forkWake', (party, modelSwitch) => texts(forkWake({ ...mainInput(messages), party, frontier: '## Next\nx', trailing: 1, ...(modelSwitch ? { modelSwitch } : {}) }))],
+    ['mechanicalWake', (party, modelSwitch) => texts(mechanicalWake({ ...mainInput(messages), party, reason: { kind: 'reactive' }, ...(modelSwitch ? { modelSwitch } : {}) }))],
+  ];
+  const cases: [string, 'main' | 'subagent', Switch, string | undefined][] = [
+    ['main, active and answered', 'main', answered, LINE],
+    ['main, pending and armed by this compaction', 'main', armed, ARMED],
+    ['main, pending and not armed', 'main', unarmed, undefined],
+    ['main, the switch ended', 'main', ended, undefined],
+    ['main, no switch', 'main', undefined, undefined],
+    ["a sub-agent, main's switch active", 'subagent', answered, undefined],
+  ];
+  it.each(wakes.flatMap(([name, wake]) => cases.map(([label, party, sw, section]) => [`${name}: ${label}`, wake, party, sw, section] as const)))('%s', (_, wake, party, sw, section) => {
+    const f = wake(party, sw);
+    expect(f.split('\n\n').filter((s) => s.startsWith('[forward-compaction: facts]')).length).toBe(1);
+    expect(f.split('\n\n').filter((s) => s.startsWith('## Your model'))).toEqual(section === undefined ? [] : [section]);
   });
 });

@@ -10,6 +10,7 @@ import { ordersSection } from './orders';
 import { num, unchangedNote, type Item, type StorageEntry } from './lists';
 import { storageSection } from './storage';
 import type { WakePlan } from './plan';
+import { switchWakeLine, type ModelSwitch } from './model-switch';
 import { frontierBlock, WAKE_OPENING } from './wake-row';
 
 // Tokens to characters, only ever at the party's measured ratio (`charsPerToken` in window.ts; `tokensOf` in kept.ts the other way): unmeasured, no limit.
@@ -124,6 +125,8 @@ type Shared<M> = {
   keep?: readonly string[];
   /** The frontier as the plugin holds it, rendered (lists.ts `renderFrontier`): a frontier wake installs it, a mechanical wake shows it as it stands; '' or absent when nothing is held. */
   frontier?: string;
+  /** Main's model switch as the compaction this wake installs leaves it (model-switch.ts `switchWakeLine`); absent, no section. */
+  modelSwitch?: ModelSwitch;
   /** The documents a sub-agent's brief names, already read by the adapter (brief-files.ts `readBriefFiles`); absent or empty, no section. */
   briefFiles?: readonly WakeFile[];
 };
@@ -195,6 +198,10 @@ function renderFacts<M>(input: Shared<M>, facts: WakeFacts, { siblings, files, r
   // Above all: the user's standing orders, binding and carried whole, outside every budget.
   const orders = ordersSection(input.orders ?? [], input.rounds);
   if (orders !== undefined) sections.push(section(orders));
+
+  // Main's model, when a switch sends its requests elsewhere than Claude Code's own text names: whole, outside every budget.
+  const model = sub ? undefined : switchWakeLine(input.modelSwitch);
+  if (model !== undefined) sections.push(section(`## Your model\n${model}`));
 
   // Then: what the model has not seen, which a notification-driven party would otherwise wait on forever.
   const arrived = facts.arrived ?? [];
