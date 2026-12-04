@@ -940,9 +940,11 @@ the option off, and sub-agents and ignored models never fork.
 ### A model switch
 
 - A main chat call carrying `model`, a model name or alias, asks that main
-  continue on that model. The switch never costs a prompt cache: it begins at
-  main's first request after a compaction of main that the plugin knows of
-  before that request leaves, whose new context has no cache yet. While a
+  continue on that model. The switch costs only the system-and-tools prefix
+  written once on the new model, as a prompt cache belongs to one model: it
+  begins at main's first request after a compaction of main that the plugin
+  knows of before that request leaves, whose context past that prefix the
+  compaction rewrites anyway. While a
   name taken waits unarmed, every main call the model writes compacts at any
   size, whichever call asked (`switchCompacts`), so the switch begins at the
   compaction the call feeds; when that one never stands (the user's own

@@ -77,7 +77,7 @@ export const FORWARD_INPUT_SCHEMA = {
     },
     keep_skills: { type: 'array', items: { type: 'string' }, description: 'Names of loaded skills or commands whose text the compaction this call feeds carries whole, for this call only. Every other skill is listed by name and description, to load again with the Skill tool.' },
     model: { type: 'string', description: 'The model the main chat continues on; only when the user asked for it in their own words, never on your own judgment.' },
-    cache_1h: { type: 'boolean', description: "True: the main chat's prompt cache lasts 1 hour from the compaction this call feeds; false: 5 minutes. The compaction rewrites the cache anyway, so the change costs no extra write. Omit to leave it as it is." },
+    cache_1h: { type: 'boolean', description: "True: the main chat's prompt cache lasts 1 hour from the compaction this call feeds; false: 5 minutes. The compaction rewrites the cache anyway, so the change adds only the system-and-tools prefix written once. Omit to leave it as it is." },
     reply_next: { type: 'boolean', description: 'True when your next message ends your turn, with no tool call before it: the main chat\'s reply to the user (a final report, a question, a wait on agents) or a sub-agent\'s message to its parent (its final report, a wait on its own agents). That message is then written on everything you have read, and the frontier installs after it: the main chat\'s when the turn ends, a sub-agent\'s before its next run, if a later message resumes it. next then names what follows that message, never the message itself.' },
   },
 } as const;

@@ -2,8 +2,8 @@
 // adapter's `turn.step` hook in place of the one Claude Code names. Claude Code's own model and the user's saved default
 // never change, so a switch holds only while Claude Code keeps naming the model it named when the switch was asked or
 // began (`from`). A name is set only once Claude Code answered one trial request naming it (`SWITCH_TRIAL`); one that
-// passes it and still answers as `from` (an alias of `from`) ends the switch. A switch never costs a prompt cache: it
-// begins only at main's first request after a compaction of main the plugin knew of before that request left, and a
+// passes it and still answers as `from` (an alias of `from`) ends the switch. A switch costs only the system-and-tools
+// prefix written once on the new model (a cache belongs to one model): it begins only at main's first request after a compaction of main the plugin knew of before that request left, and a
 // fork of main spawned while it is active follows it, as the fork shares main's cached prefix. Pure: the adapter holds
 // and writes what each function returns, writes its rows as debug rows and says its line.
 
