@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fakeEngine, typePrompt, usage, type Script } from './fakes/engine.ts';
-import { fromFacts } from './fakes/session.ts';
+import { fromFacts, store, transcript } from './fakes/session.ts';
 
 // The adapter's wiring of session-lifetime facts: a new turn ends the request-too-long inference (D8), the user's
 // messages outlive a plugin reload through the host's session state, finished tool calls record the party's work, and a
@@ -71,6 +71,20 @@ describe('the prompts across a plugin reload', () => {
     const r = await after.dispatch('session.compact', { trigger: 'auto', agentId: 'a1b2c3d4e5', messages }, async () => ({ skip: 'native ran' }));
     expect(fromFacts(r)[0]!.text).toContain('## Your brief\nBrief for agent one');
     expect(fromFacts(r)[0]!.text).toContain(`(coordinator)\n${note}`);
+  });
+});
+
+describe('the compaction card across a plugin reload', () => {
+  it("measures the card's context after at the first request after a reload that came between the install and that request", async () => {
+    const state = new Map<string, { value: unknown; version: number }>();
+    const cards = () => Object.values((state.get(JSON.stringify({ plugin: 'forward-compaction', key: 'cards' }))?.value ?? {}) as Record<string, { before?: number; after?: number; party?: string }>).map((c) => [c.before, c.after, c.party]);
+    const before = await begin({ state });
+    await step(before, 64_000);
+    await store(before);
+    await before.dispatch('session.compact', { trigger: 'auto', messages: transcript() }, async () => ({ skip: 'native ran' }));
+    expect(cards()).toEqual([[64_000, undefined, 'main']]);
+    await step(await begin({ state }), 41_000);
+    expect(cards()).toEqual([[64_000, 41_000, undefined]]);
   });
 });
 

@@ -2,9 +2,12 @@
 # One benchmark run: one interactive Claude Code chat on Sonnet under its own tmux server, typed the scenario's turns
 # one by one, each awaited by the Stop hook the run's settings install; then the transcript is copied in, the chat
 # and its tmux server killed, and the run metered and scored.
+# An arm's scenario (ledger by default; keep and storage the wording scenarios) picks the turns and the scorer; a
+# turn marked untilCompact is skipped once main's decision log holds an installed frontier.
 # Usage: run-one.sh <arm> <seed> <out-dir>
 #   env: BENCH_CLAUDE_BIN (required), BENCH_PLUGIN_DIR (required by an arm with a plugin), BENCH_TURNS (reading
-#   turns, default 9), BENCH_TURN_LIMIT_S (default 1500), CLAUDE_CONFIG_DIR (the seat; default ~/.claude)
+#   turns, default 9), BENCH_TURN_LIMIT_S (default 1500), BENCH_MAX_RUN_USD (a run above it writes <out>/STOP;
+#   default 2), CLAUDE_CONFIG_DIR (the seat; default ~/.claude)
 # Exit: 0 done, 1 failed run, 3 a usage or rate limit was hit (the caller stops starting runs).
 set -euo pipefail
 here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
@@ -27,10 +30,12 @@ mapfile -t arm_lines < <(node -e '
   if (!arm) { console.error(`run-one: no arm named ${name} in ${file}`); process.exit(2); }
   console.log(arm.plugin ? "plugin" : "none");
   console.log(String(arm.window ?? 100000));
+  console.log(arm.scenario ?? "ledger");
+  console.log(arm.effort ?? "");
   for (const [k, v] of Object.entries(arm.env ?? {})) console.log(`${k}=${v}`);
 ' "$here/arms.json" "$arm")
 plugin_args=()
-window=${arm_lines[1]}
+window=${arm_lines[1]} kind=${arm_lines[2]} effort=${arm_lines[3]}
 if [ "${arm_lines[0]}" = plugin ]; then
   plugin=${BENCH_PLUGIN_DIR:?arm $arm loads the plugin: set BENCH_PLUGIN_DIR}
   [ -f "$plugin/.claude-plugin/plugin.json" ] || { echo "run-one: $plugin/.claude-plugin/plugin.json missing" >&2; exit 1; }
@@ -38,7 +43,9 @@ if [ "${arm_lines[0]}" = plugin ]; then
 fi
 
 rm -rf "$ws"
-node "$here/scenario.mjs" "$dir" "$seed" "$turns_n" >/dev/null
+node "$here/scenario.mjs" "$dir" "$seed" "$turns_n" "$kind" >/dev/null
+[ ! -f "$dir/kit/.claude-plugin/plugin.json" ] || plugin_args+=(--plugin-dir "$dir/kit")
+[ -z "$effort" ] || plugin_args+=(--effort "$effort")
 version=$("$bin" --version | sed -n 's/^\([0-9][0-9.]*\).*/\1/p')
 sid=$(node -e 'console.log(require("crypto").randomUUID())')
 : > "$dir/stops.txt"
@@ -50,7 +57,7 @@ node -e '
   const settings = {
     autoCompactEnabled: true, autoMemoryEnabled: false, autoContinueAtUsageLimit: false,
     env: { DISABLE_AUTOUPDATER: "1", CLAUDE_CODE_ENABLE_FUNCTION_HOOKS: "1", CLAUDE_CODE_AUTO_COMPACT_WINDOW: window, PLUGIN_LOG_DIR: logs },
-    permissions: { allow: ["Read", "Write", "Edit", "Glob", "Grep", "Bash", "mcp__forward-compaction__*"], defaultMode: "dontAsk" },
+    permissions: { allow: ["Read", "Write", "Edit", "Glob", "Grep", "Bash", "Skill", "Agent", "mcp__forward-compaction__*"], defaultMode: "dontAsk" },
     hooks: { Stop: [{ hooks: [{ type: "command", command: `date +%s%3N >> ${JSON.stringify(stops)}` }] }] },
   };
   require("fs").writeFileSync(out, JSON.stringify(settings, null, 2) + "\n");
@@ -73,12 +80,12 @@ trap kill_chat EXIT
   [ -z "${CLAUDE_CONFIG_DIR:-}" ] || printf ' CLAUDE_CONFIG_DIR=%q' "$CLAUDE_CONFIG_DIR"
   printf ' CLAUDE_CODE_ENABLE_FUNCTION_HOOKS=1 CLAUDE_CODE_AUTO_COMPACT_WINDOW=%q DISABLE_AUTOUPDATER=1 PLUGIN_LOG_DIR=%q' "$window" "$dir/logs"
   printf ' CLAUDE_CODE_ENABLE_TELEMETRY=1 OTEL_LOGS_EXPORTER=otlp OTEL_METRICS_EXPORTER=none OTEL_EXPORTER_OTLP_PROTOCOL=http/json OTEL_LOGS_EXPORT_INTERVAL=1000 OTEL_EXPORTER_OTLP_ENDPOINT=http://127.0.0.1:%s' "$(cat "$dir/otel.port")"
-  for pair in "${arm_lines[@]:2}"; do printf ' %q' "$pair"; done
+  for pair in "${arm_lines[@]:4}"; do printf ' %q' "$pair"; done
   printf ' %q' "$bin" --model sonnet --session-id "$sid" --setting-sources project --settings "$dir/settings.json" --permission-mode dontAsk --debug-file "$dir/debug.log" "${plugin_args[@]}"
   echo
 } > "$dir/launch.sh"
 chmod +x "$dir/launch.sh"
-printf '{"arm":"%s","seed":%s,"session":"%s","claude":"%s","turns":%s}\n' "$arm" "$seed" "$sid" "$version" "$turns_n" > "$dir/run.json"
+printf '{"arm":"%s","seed":%s,"session":"%s","claude":"%s","turns":%s,"scenario":"%s","effort":"%s"}\n' "$arm" "$seed" "$sid" "$version" "$turns_n" "$kind" "$effort" > "$dir/run.json"
 
 tmux -L "$sock" new-session -d -s chat -x 200 -y 50 "$dir/launch.sh"
 pane() { tmux -L "$sock" capture-pane -p -t chat 2>/dev/null || true; }
@@ -96,13 +103,22 @@ done
 sleep 3
 
 transcript() { find -L "$config/projects/" -name "$sid.jsonl" 2>/dev/null | head -1; }
-quiet_s() { local t; t=$(transcript); [ -n "$t" ] || { echo 0; return; }; echo $(( $(date +%s) - $(stat -c %Y "$t") )); }
+# Whether main's decision log holds an installed frontier (a compact row with decision install).
+installed() { cat "$dir"/logs/forward-compaction/decisions/*.jsonl 2>/dev/null | grep '"event":"compact"' | grep '"party":"main"' | grep -q '"decision":"install"'; }
+# Seconds since main's transcript or any of its agents' transcripts last changed: a background agent still at work
+# keeps the turn open, so its notification's own turn ends before the next prompt is typed.
+quiet_s() {
+  local t newest; t=$(transcript); [ -n "$t" ] || { echo 0; return; }
+  newest=$(stat -c %Y "$t" "${t%.jsonl}"/subagents/*.jsonl 2>/dev/null | sort -n | tail -1)
+  echo $(( $(date +%s) - newest ))
+}
 
 n=$(node -e 'console.log(JSON.parse(require("fs").readFileSync(process.argv[1], "utf8")).length)' "$dir/turns.json")
 for k in $(seq 1 "$n"); do
-  turn=$(node -e 'const t = JSON.parse(require("fs").readFileSync(process.argv[1], "utf8"))[process.argv[2] - 1]; console.log(JSON.stringify({ id: t.id, final: !!t.final, prompt: t.prompt }))' "$dir/turns.json" "$k")
+  turn=$(node -e 'const t = JSON.parse(require("fs").readFileSync(process.argv[1], "utf8"))[process.argv[2] - 1]; console.log(JSON.stringify({ id: t.id, hide: !!t.hide, until: !!t.untilCompact, prompt: t.prompt }))' "$dir/turns.json" "$k")
   id=$(node -e 'console.log(JSON.parse(process.argv[1]).id)' "$turn")
-  if [ "$(node -e 'console.log(JSON.parse(process.argv[1]).final)' "$turn")" = true ]; then
+  if [ "$(node -e 'console.log(JSON.parse(process.argv[1]).until)' "$turn")" = true ] && installed; then log "$id skipped: a frontier has installed"; continue; fi
+  if [ "$(node -e 'console.log(JSON.parse(process.argv[1]).hide)' "$turn")" = true ]; then
     # The answers are recalled, not re-read: the records and the summaries leave the workspace before the last turn.
     mkdir -p "$dir/hidden"
     mv "$ws/records" "$dir/hidden/records"
@@ -110,13 +126,16 @@ for k in $(seq 1 "$n"); do
     mkdir -p "$ws/out"
   fi
   prompt=$(node -e 'console.log(JSON.parse(process.argv[1]).prompt)' "$turn")
+  # A turn ends at the first Stop after its send: a background agent's notification ends a turn of its own, so the
+  # count of earlier Stops is the baseline, never the count of turns sent.
+  stops_before=$(wc -l < "$dir/stops.txt")
   echo "$id $(date +%s%3N)" >> "$dir/turns.log"
   log "$id sent"
   tmux -L "$sock" send-keys -t chat -l -- "$prompt"
   sleep 2
   tmux -L "$sock" send-keys -t chat Enter
   deadline=$((SECONDS + limit_s))
-  until [ "$(wc -l < "$dir/stops.txt")" -ge "$k" ] && [ "$(quiet_s)" -ge 8 ]; do
+  until [ "$(wc -l < "$dir/stops.txt")" -gt "$stops_before" ] && [ "$(quiet_s)" -ge 8 ]; do
     if limit_hit; then pane > "$dir/pane-fail.txt"; log "usage or rate limit on screen at $id"; touch "$out/STOP"; exit 3; fi
     if pane | grep -q 'Do you want to'; then pane > "$dir/pane-fail.txt"; log "a permission prompt holds $id"; exit 1; fi
     [ $SECONDS -lt $deadline ] || { pane > "$dir/pane-fail.txt"; log "$id did not end within ${limit_s}s"; exit 1; }
@@ -136,5 +155,11 @@ sleep 2
 kill_chat
 # Written whole or not at all: a failed meter or score leaves no file, so the seed can run again and the report skips it.
 node "$here/meter.mjs" "$dir" > "$dir/meter.json.part" && mv "$dir/meter.json.part" "$dir/meter.json"
-node "$here/score.mjs" "$dir" > "$dir/score.json.part" && mv "$dir/score.json.part" "$dir/score.json"
-log "metered and scored: $(node -e 'const m = require(process.argv[1]), s = require(process.argv[2]); console.log(`${m.run.compactions} compactions, $${m.run.cost_usd.toFixed(2)}, facts ${s.facts.both}/${s.facts.n}`)' "$dir/meter.json" "$dir/score.json")"
+if [ "$kind" = ledger ]; then
+  node "$here/score.mjs" "$dir" > "$dir/score.json.part" && mv "$dir/score.json.part" "$dir/score.json"
+  log "metered and scored: $(node -e 'const m = require(process.argv[1]), s = require(process.argv[2]); console.log(`${m.run.compactions} compactions, $${m.run.cost_usd.toFixed(2)}, facts ${s.facts.both}/${s.facts.n}`)' "$dir/meter.json" "$dir/score.json")"
+else
+  node "$here/score-wording.mjs" "$dir" > "$dir/score.json.part" && mv "$dir/score.json.part" "$dir/score.json"
+  log "metered and scored: $(node -e 'const m = require(process.argv[1]), s = require(process.argv[2]); console.log(`$${m.run.cost_usd.toFixed(2)}, ${JSON.stringify(s.line)}`)' "$dir/meter.json" "$dir/score.json")"
+fi
+node -e 'process.exit(require(process.argv[1]).run.cost_usd > Number(process.argv[2]) ? 1 : 0)' "$dir/meter.json" "${BENCH_MAX_RUN_USD:-2}" || { log "run cost above ${BENCH_MAX_RUN_USD:-2} USD: no new run starts"; touch "$out/STOP"; exit 3; }

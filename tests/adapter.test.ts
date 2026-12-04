@@ -4,6 +4,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { fakeEngine, nudgeArgs, usage, type Script } from './fakes/engine.ts';
 import { fromFacts, level, logged, rows } from './fakes/session.ts';
 import { START_END } from '../plugins/forward-compaction/src/kept.ts';
+import { wakeRow } from '../plugins/forward-compaction/src/wake-row.ts';
 
 const FORWARD = 'mcp__forward-compaction__forward_compaction';
 const SECTIONS = { objective: 'Ship U5.', next: 'Wire session.compact.', done: { add: ['The fake.'] }, remaining: { add: ['The adapter.'] } };
@@ -206,15 +207,15 @@ describe('session.compact', () => {
     expect((await rows(f)).filter((row) => row.event === 'said').map((row) => row.line)).toContain("main's forward_compaction call tu-old is not in its transcript: its frontier installed with the newest messages that fit instead of every message after the call.");
   });
 
-  it('installs a mechanical wake at the ceiling with no frontier (C10)', async () => {
+  it.each([[false, 'had no frontier'], [true, 'had not compacted its frontier']])('installs a mechanical wake at the ceiling with no compacted frontier (C10), one held %s: main %s', async (held, says) => {
     const f = await begin();
+    if (held) expect((await step(f, 5_000), await store(f)).result).not.toContain('It installs');
     await step(f, 125_000);
     const r = await f.dispatch('session.compact', { trigger: 'auto', messages: transcript() }, async () => ({ skip: 'native ran' }));
-    expect(r).toHaveProperty('messages');
     expect(r.messages[1].text).toMatch(/^\[forward-compaction: no frontier written by the model\]/);
     await step(f, 30_000);
     expect(f.texts().filter((t) => t.includes('mechanical wake installed'))).toEqual([]);
-    expect(await logged(f, 'info', 'landed')).toEqual([expect.stringMatching(/^main had no frontier at 125k \(ceiling 120k\) — mechanical wake installed/)]);
+    expect(await logged(f, 'info', 'landed')).toEqual([`main ${says} at 125k (ceiling 120k) — mechanical wake installed, 125k → 30k context, measured.`]);
   });
 
   it("re-reads main's window after /model: the ceiling follows the new model's window", async () => {
@@ -281,7 +282,7 @@ describe('nudges (R37)', () => {
     await step(f, 79_999);
     expect((await read('tu-3')).context ?? []).toEqual([]);
     await step(f, 80_000);
-    expect((await read('tu-4')).context?.at(-1)).toBe('forward-compaction: context 80k, and every request re-sends all of it. As soon as the step in hand has its result saved and checked, and before any reading for the next step, call mcp__forward-compaction__forward_compaction ' + nudgeArgs(f) + '. If the whole work finishes first, call it before the final report, with reply_next true, the finished steps removed from remaining, what the next turn needs added to done and findings, and next naming what follows the report: the report is then written on everything you have read, and the frontier installs when the turn ends. No such tool? Carry on.');
+    expect((await read('tu-4')).context?.at(-1)).toBe('forward-compaction: context 80k, and every request re-sends all of it. As soon as the step in hand has its result saved and checked, and before any reading for the next step, call mcp__forward-compaction__forward_compaction ' + nudgeArgs(f) + '. If the whole work finishes first, call it with the final report passed as reply, the finished steps removed from remaining, what the next turn needs added to done and findings, and next naming what follows the report: the call delivers the report as your final message and ends the turn. No such tool? Carry on.');
   });
 
   it('a held ask adds no nudge of its own: the level already delivered is not repeated', async () => {
@@ -576,7 +577,7 @@ describe('audit r4: readings only, measured landed lines, the milestone nudge, l
     await step(f, 126_799);
     expect((await read(f, 'tu-below')).context ?? []).toEqual([]);
     await step(f, 126_800);
-    expect((await read(f, 'tu-1', 70_000)).context).toEqual(['forward-compaction: context 127k. Nothing to do yet. When the whole work is finished, call mcp__forward-compaction__forward_compaction before the final report, with reply_next true, so the user\'s reply meets a small context: the finished steps removed from remaining, what the next turn needs added to done and findings, and next naming what follows the report. The report is then written on everything you have read, and the frontier installs when the turn ends. No such tool? Carry on.']);
+    expect((await read(f, 'tu-1', 70_000)).context).toEqual(['forward-compaction: context 127k. Nothing to do yet. When the whole work is finished, call mcp__forward-compaction__forward_compaction with your final report passed as reply, so the user\'s reply meets a small context: the finished steps removed from remaining, what the next turn needs added to done and findings, and next naming what follows the report. The call delivers the report as your final message and ends the turn. No such tool? Carry on.']);
     expect((await read(f, 'tu-2', 77_000)).context ?? []).toEqual([]);
     await step(f, 173_100);
     expect((await read(f, 'tu-3')).context?.at(-1)).toContain('context 173k and increasing.');
@@ -608,20 +609,23 @@ describe('audit r4: readings only, measured landed lines, the milestone nudge, l
     expect(compacts.map((r) => [r.party, r.tokens, r.why, 'estimated' in r])).toEqual([['main', 110_000, 'waiting', false], [`agent:${A1}`, null, 'no-reading', false]]);
   });
 
-  it('M2 writes the landed line at the first reading after the install, measured, beside a landed row', async () => {
-    const f = await begin();
-    const head: string = (await installAgent(f)).messages.find((m: { text: string }) => m.text.startsWith('[forward-compaction: frontier]')).text;
-    // The first request after the install: 41k of context, 30k of it read from the prompt cache and 10,998 written.
+  it('M2 writes the landed line at the first reading after the install, measured, beside a landed row, and its card draws the same after a plugin reload and a resume', async () => {
+    const state = new Map<string, { value: unknown; version: number; lasts?: string }>(), f = await begin({ state }), cardsKey = JSON.stringify({ plugin: 'forward-compaction', key: 'cards' });
+    const head: string = (await installAgent(f)).messages.find((m: { text: string }) => m.text.startsWith('[forward-compaction: frontier]')).text, props = { text: head, origin: { kind: 'coordinator' }, isExpanded: false }, draw = (g: Fake) => g.dispatch('ui.render', { surface: 'terminal', component: 'UserMessage', requestId: 'm1', props }, async () => 'the engine');
+    const pending = { before: 64_000, estimate: 64_326, window: 1_000_000, items: 2, chars: 50, facts: 0, storage: 0, skills: [] }; expect([await draw(f), await draw(await begin({ state }))]).toEqual([wakeRow(props, pending), wakeRow(props, pending)]); // until a request measures it, the card draws the size estimated at the install, the same after a plugin reload
+    // The first request after the install: 41k of context, 30k of it read from the prompt cache and 10,998 written; one landed line at that reading, never at the second.
     await f.dispatch('turn.step', { turnId: 't1', index: 0, model: 'claude-sonnet-4-5', messageCount: 4, agentId: A1 }, async () => ({ turnId: 't1', index: 0, answer: '', toolUses: [], stopReason: 'tool_use', usage: { input_tokens: 2, cache_read_input_tokens: 30_000, cache_creation_input_tokens: 10_998 } }));
     await step(f, 42_000, A1);
-    // One line, at the first reading after the install (41k), never the second.
     expect(await frontierLanded(f)).toEqual([expect.stringMatching(new RegExp(`^general-purpose a1b2c3 frontier landed — 64k → 41k context, measured; ${FRONTIER.length} characters, \\d+ facts, 2 transcript entries kept verbatim\\.$`))]);
     const all = await rows(f);
-    expect(all.filter((r) => r.event === 'compact' && r.decision === 'install')).toHaveLength(1);
-    expect(all.filter((r) => r.event === 'landed')).toEqual([expect.objectContaining({ party: `agent:${A1}`, kind: 'frontier', before: 64_000, after: 41_000, read: 30_000, written: 10_998 })]);
-    // The wake's folded row draws those sizes, and Claude Code was asked once, at the measuring, to draw the rows again.
-    expect(await f.dispatch('ui.render', { surface: 'terminal', component: 'UserMessage', requestId: 'm1', props: { text: head, origin: { kind: 'coordinator' }, isExpanded: false } }, async () => 'the engine'))
-      .toEqual({ type: 'Box', props: { marginTop: 1 }, children: [{ type: 'Text', props: { dimColor: true }, children: ['forward-compaction installed the frontier, 64k → 41k context, its first request read 30k from the prompt cache and wrote 11k: the transcript view (ctrl+o) shows it and the recorded facts in full'] }] });
+    expect([all.filter((r) => r.event === 'compact' && r.decision === 'install').length, all.filter((r) => r.event === 'landed')]).toEqual([1, [expect.objectContaining({ party: `agent:${A1}`, kind: 'frontier', before: 64_000, after: 41_000, read: 30_000, written: 10_998 })]]);
+    // The wake's folded row draws those sizes as its card, kept in the session's state, so the reloaded plugin draws it the same; Claude Code was asked once, at the measuring, to draw the rows again.
+    const card = { before: 64_000, after: 41_000, window: 1_000_000, items: 2, chars: 50, facts: 0, storage: 0, skills: [] };
+    expect([await draw(f), await draw(await begin({ state }))]).toEqual([wakeRow(props, card), wakeRow(props, card)]);
+    // A resume brings back only what was kept with the conversation: the cards, never the kept copies, whose originals a resumed chat does not draw. A reloaded plugin that could not read the tables writes nothing over them, however much it installs.
+    const kept = new Map([...state].filter(([, held]) => held.lasts === 'transcript')), cards = state.get(cardsKey);
+    expect([[...kept.keys()], await draw(await begin({ state: kept }, 'resume'))]).toEqual([[cardsKey], wakeRow(props, card)]);
+    expect([(await installAgent(await begin({ state, stateGet: (ref) => (ref.key === 'cards' ? Promise.reject(new Error('state read failed')) : undefined) }))).messages.length > 0, state.get(cardsKey)]).toEqual([true, cards]);
     expect(f.invalidated).toEqual(['ui.render']);
   });
 
@@ -649,7 +653,7 @@ describe('audit r4: readings only, measured landed lines, the milestone nudge, l
   it('M3 nudges with the milestone wording, asking a party that holds nothing for a first frontier, verbatim', async () => {
     const f = await begin();
     await step(f, 51_000);
-    expect((await read(f, 'tu-1')).context?.at(-1)).toBe('forward-compaction: context 51k and increasing. A compaction drops what you have read, so reading done just before one is done twice: once the step in hand has its result saved and checked, and before you read for the next step, call mcp__forward-compaction__forward_compaction ' + nudgeArgs(f) + '. If the whole work finishes first, call it before the final report, with reply_next true, the finished steps removed from remaining, what the next turn needs added to done and findings, and next naming what follows the report: the report is then written on everything you have read, and the frontier installs when the turn ends. No such tool? Carry on.');
+    expect((await read(f, 'tu-1')).context?.at(-1)).toBe('forward-compaction: context 51k and increasing. A compaction drops what you have read, so reading done just before one is done twice: once the step in hand has its result saved and checked, and before you read for the next step, call mcp__forward-compaction__forward_compaction ' + nudgeArgs(f) + '. If the whole work finishes first, call it with the final report passed as reply, the finished steps removed from remaining, what the next turn needs added to done and findings, and next naming what follows the report: the call delivers the report as your final message and ends the turn. No such tool? Carry on.');
   });
 
   it("L6 stores and carries every load file, with no room and no count cap, each up to 250 lines with where to Read the rest", async () => {

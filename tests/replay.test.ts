@@ -11,7 +11,7 @@ import { DRAWN, ENV_NAMES, PATHS, PART_CHARS, RECORDED, STATE_KEYS, register as 
 import { contextTokens } from '../plugins/forward-compaction/src/decide.ts';
 import { applyCall, parseCall, toolInput } from '../plugins/forward-compaction/src/frontier.ts';
 import { emptyHeld, renderFrontier, roundPassed } from '../plugins/forward-compaction/src/lists.ts';
-import { WAKE_OPENING } from '../plugins/forward-compaction/src/wake-row.ts';
+import { WAKE_OPENING, type WakeCard } from '../plugins/forward-compaction/src/wake-row.ts';
 import { resolveOptions, subagentWindow } from '../plugins/forward-compaction/src/options.ts';
 import { askPointOf, partyMarks } from '../plugins/forward-compaction/src/window.ts';
 import { modelWindowRequest, parseModelWindow } from '../plugins/forward-compaction/src/model-window.ts';
@@ -150,7 +150,7 @@ export const INVARIANTS: Record<Name, (view: View, recorded: boolean) => Verdict
       for (const c of view.filter((i) => party(i.input) === `agent:${spawn.nextResult!.result.agentId}` && wakeOf(i) !== undefined)) {
         subjects++;
         // The brief reaches a woken sub-agent whole: in its kept start, its own first messages handed back by handle before the facts, or under
-        // `## Your brief` when no kept message holds it (every wake of the 2.1.325 recording's build).
+        // `## Your brief` when no kept message holds it (every wake of the recording's build).
         const wake = wakeOf(c)!;
         const start = wake.slice(0, Math.max(0, wake.findIndex((m) => typeof m.text === 'string' && m.text.startsWith(WAKE_OPENING.facts))));
         const kept = start.some((m) => m.role === 'user' && typeof m.handle === 'string' && String(m.text).includes(spawn.input.prompt));
@@ -208,11 +208,11 @@ export const INVARIANTS: Record<Name, (view: View, recorded: boolean) => Verdict
     return { subjects, failures };
   },
   I10(view) {
-    // The landed line is measured: written at the party's first reading after the install (its next turn.step), or at its end.
+    // The landed line is measured: written at the party's first reading after the install (its next turn.step that went to the model, never one the plugin answered with a held reply, which reads nothing), or at its end.
     const subjects = view.filter((i) => wakeOf(i) !== undefined);
     const said = (wake: Invocation): boolean => {
       const label = party(wake.input) === 'main' ? 'main' : String(wake.input.agentId).slice(0, 6);
-      const step = view.find((i) => i.hook === 'turn.step' && i.seq > wake.seq && party(i.input) === party(wake.input));
+      const step = view.find((i) => i.hook === 'turn.step' && i.seq > wake.seq && party(i.input) === party(wake.input) && contextTokens(i.end?.result?.usage) !== undefined);
       // Logged in a row the plugin writes through process.run, or said on screen in recordings of older builds (a mechanical wake; a frontier too before 1.0.0-dev.3).
       const landed = /frontier landed — |mechanical wake (was )?installed/;
       const told = (c: { path: string; args: unknown[] }): boolean => c.path === 'ui.log' ? landed.test(String(c.args[0])) && String(c.args[0]).includes(label) && (c.args[1] as any)?.to !== 'debug' : c.path === 'process.run' && landed.test(JSON.stringify(c.args)) && JSON.stringify(c.args).includes(label);
@@ -289,13 +289,15 @@ function pinned(version: string | undefined, dirs: readonly string[]): void {
 const fixtureDirs = (): string[] => (existsSync(FIXTURES) ? readdirSync(FIXTURES).filter((d) => existsSync(join(FIXTURES, d, 'session.jsonl.gz')) || existsSync(join(FIXTURES, d, 'session.jsonl'))) : []);
 const fixtureOf = (dir: string): string => (existsSync(join(FIXTURES, dir, 'session.jsonl.gz')) ? join(FIXTURES, dir, 'session.jsonl.gz') : join(FIXTURES, dir, 'session.jsonl'));
 
-/** What the live recording on 2.1.325 cannot give a subject, and why; every other invariant must run on one. */
+/** What the live recording on 2.1.336 cannot give a subject, and why; every other invariant must run on one. */
 export const LIVE_NOT_EXERCISED: Partial<Record<Name, string>> = {
-  I2: 'Claude Code 2.1.325 sent no precompute ask in the recorded session (O3: its frequency is unproven)',
+  I2: 'Claude Code 2.1.336 sent no precompute ask in the recorded session (O3: its frequency is unproven)',
   I11: "a chained install's anchor is a new forward_compaction call made after every message the install before it kept, so the two tails share no message",
 };
 const LIVE_EXERCISES: readonly Name[] = ALL.filter((name) => LIVE_NOT_EXERCISED[name] === undefined);
-const LIVE = (): Row[] => loadFixture(fixtureOf('2.1.325'));
+const LIVE = (): Row[] => loadFixture(fixtureOf('2.1.336'));
+/** How far a card's estimate may fall from the size measured after it, as a share of the measurement: the recording's 14 installs fall within 11%. */
+const ESTIMATE_BOUND = 0.15;
 /** A skill.prompt loaded inside a Skill call, with the next wake of the party that made the call: an I5 subject. */
 function skillSubject(view: View): { skill: Invocation; call: Invocation; wake: Invocation } {
   for (const skill of view.filter((i) => i.hook === 'skill.prompt')) {
@@ -327,7 +329,7 @@ describe('replay gate (D19)', { timeout: 120_000 }, () => {
     expect(INVARIANTS.I5(view, true).subjects).toBeGreaterThan(0);
   });
 
-  it("records the user's prompts typed over a running turn only once they entered: one pulled back never, an edited one and one delivered once, one queued across main's turn-end install at its entry after it (S7-S12)", async () => {
+  it("records the user's prompts typed over a running turn only once they entered: one pulled back never, an edited one and one delivered once, one queued over main's turn end at its entry, which takes the turn before main's turn-end install can, so the frontier installs at that prompt's own turn end (S7-S12)", async () => {
     const rows = LIVE();
     const B = 'queued BRAVO pulled back, edited: reply with the word BRAVO', E = 'queued ECHO delivered: reply with the word ECHO', H = 'queued HOTEL waited across the install: reply with the word HOTEL';
     // The queued prompts a main wake carries as the user's messages, oldest first.
@@ -342,10 +344,11 @@ describe('replay gate (D19)', { timeout: 120_000 }, () => {
       const entry = main.find((i) => i.hook === 'session.append' && i.input.door === 'prompt' && delivered(i) === H)?.seq ?? -1;
       expect([label, pulled > 0, submitted('queued BRAVO pulled back') > pulled, hotel > 0, entry > hotel]).toEqual([label, true, true, true, true]);
       const wakes = main.filter((i) => i.seq > pulled && wakeOf(i) !== undefined);
-      // The one wake between HOTEL's Enter and its entry is main's turn-end install: HOTEL still waits in the queue.
-      expect([label, wakes.filter((w) => w.seq > hotel && w.seq < entry).map((w) => [w.input.trigger, said(wakeOf(w)!)])]).toEqual([label, [['plugin', [B, E]]]]);
-      expect([label, wakes.map((w) => said(wakeOf(w)!))]).toEqual([label, [[B, E], ...Array<string[]>(8).fill([B, E, H])]]);
-      expect([label, wakes.map((w) => count(texts(wakeOf(w)!), 'queued DELTA') + count(texts(wakeOf(w)!), 'queued BRAVO pulled back\n'))]).toEqual([label, Array<number>(9).fill(0)]);
+      // Claude Code (2.1.336) enters HOTEL as the next turn's before main's turn end compacts, so that install is refused (a turn is in flight) and no
+      // wake comes between HOTEL's Enter and its entry; the frontier stays stored and installs at HOTEL's turn end, HOTEL kept verbatim behind the call.
+      expect([label, wakes.filter((w) => w.seq > hotel).slice(0, 1).map((w) => [w.seq > entry, w.input.trigger, said(wakeOf(w)!)])]).toEqual([label, [[true, 'plugin', [B, E]]]]);
+      expect([label, wakes.map((w) => said(wakeOf(w)!))]).toEqual([label, [[B, E], ...Array<string[]>(6).fill([B, E, H])]]);
+      expect([label, wakes.map((w) => count(texts(wakeOf(w)!), 'queued DELTA') + count(texts(wakeOf(w)!), 'queued BRAVO pulled back\n'))]).toEqual([label, Array<number>(7).fill(0)]);
       // What main keeps in $.state at each save from the pull-back on: the prompts that entered, each once, with their true text.
       const saves = main.flatMap((i) => i.calls.filter((c) => c.path === 'state.set' && (c.args[0] as any)?.key === 'prompts' && String((c.args[0] as any)?.id).endsWith('/main') && i.seq > pulled).map((c) => (c.args[1] as { text: string }[]).map((p) => p.text).filter((text) => text.startsWith('queued '))));
       expect([label, saves]).toEqual([label, [[B], [B, E], [B, E], ...Array<string[]>(7).fill([B, E, H])]]);
@@ -356,7 +359,7 @@ describe('replay gate (D19)', { timeout: 120_000 }, () => {
     const rows = LIVE(), K = 'reply with the word KILO';
     const appends = invocations(rows).filter((i) => i.hook === 'session.append' && party(i.input) === 'main' && delivered(i) === K);
     expect(appends.length).toBe(2);
-    const draws = rows.filter((r) => r.phase === 'draw' && (r.input as any).text === K && (r.input as any).isExpanded === false).map((r) => [(r.input as any).requestId, r.seq > appends[0]!.seq, r.result]);
+    const draws = rows.filter((r) => r.phase === 'draw' && (r.input as any).text === K && (r.input as any).isExpanded === false).map((r) => [(r.input as any).requestId, r.seq > appends[0]!.endSeq, r.result]);
     expect(draws).toEqual([['placeholder', false, { type: 'engine', ref: 1 }], [appends[0]!.input.uuid, true, { type: 'engine', ref: 1 }], [appends[1]!.input.uuid, true, { type: 'Box', props: { display: 'none' } }]]);
     // Main's prompts at each save from the first entry on, recorded and replayed: KILO once, its copy never.
     for (const [label, view] of [['recorded', invocations(rows)], ['replayed', (await replay(rows)).replayed]] as const) {
@@ -365,7 +368,7 @@ describe('replay gate (D19)', { timeout: 120_000 }, () => {
     }
   });
 
-  it("carries a skill a call's keep_skills names whole in that call's wake and lists it in the next, installed at the end of a turn that installed once already, and the call rows name it (S14)", async () => {
+  it("carries a skill each call's keep_skills names whole in that call's wake, the reply call's installed at the end of a turn that installed once already, and the call rows name it (S14)", async () => {
     const rows = LIVE(), S = 'forward-compaction:replay-rules';
     const skills = (wake: readonly any[]): string[] => texts(wake).split('\n').filter((line) => line.startsWith(`### ${S} (`) || line.startsWith(`- ${S} (`)).map((line) => (line.startsWith('###') ? `carried ${/, ([^,)]+)\)$/.exec(line)?.[1]}` : 'listed'));
     for (const [label, view] of [['recorded', invocations(rows)], ['replayed', (await replay(rows)).replayed]] as const) {
@@ -373,17 +376,32 @@ describe('replay gate (D19)', { timeout: 120_000 }, () => {
       const from = main.find((i) => i.hook === 'prompt.submit' && String(i.input.text).startsWith('Call the Skill tool for forward-compaction:replay-rules.'))!.seq;
       const to = main.find((i) => i.hook === 'prompt.submit' && i.seq > from)!.seq;
       const calls = main.filter((i) => i.seq > from && i.seq < to && i.hook === 'tool.call' && isForward(i.input?.tool)).map((i) => i.input.keep_skills ?? null);
-      expect([label, calls]).toEqual([label, [[S], null]]);
-      // The S14 turn's two installs: the keep call's at Claude Code's ask, the reply_next call's at the turn's answered end.
-      const wakes = main.filter((i) => i.seq > from && i.seq < to && wakeOf(i) !== undefined).map((w) => [w.input.trigger, skills(wakeOf(w)!)]);
-      expect([label, wakes]).toEqual([label, [['auto', ['carried named in your keep_skills']], ['plugin', ['listed']]]]);
+      // The model named the skill in the reply call too, so its wake carries it again (the recording's choice; a call that drops it is call-row.test.ts's).
+      expect([label, calls]).toEqual([label, [[S], [S]]]);
+      // The S14 turn's two installs: the keep call's at Claude Code's ask; the reply call's, below Claude Code's ask point so no ask came before the
+      // request the plugin answers with its reply, at that turn's end, after the reply.
       const end = main.find((i) => i.seq > from && i.hook === 'turn.complete')!.seq;
-      expect([label, main.filter((i) => i.seq > from && i.seq < end && wakeOf(i) !== undefined).length]).toEqual([label, 1]);
+      const wakes = main.filter((i) => i.seq > from && i.seq < to && wakeOf(i) !== undefined).map((w) => [w.input.trigger, w.seq > end, skills(wakeOf(w)!)]);
+      expect([label, wakes]).toEqual([label, [['auto', false, ['carried named in your keep_skills']], ['plugin', true, ['carried named in your keep_skills']]]]);
     }
-    // The recorded call rows: the keep call's carries the skill, marked, while it compacts; the reply call's drops it.
+    // The recorded call rows: each call's carries the skill, marked, while it compacts.
     const S14 = rows.find((r) => r.phase === 'start' && r.hook === 'prompt.submit' && String((r.input as any)?.text).startsWith('Call the Skill tool for forward-compaction:replay-rules.'))!.seq;
     const lines = rows.filter((r) => r.phase === 'draw' && (r.input as any).component === 'ToolUse' && r.seq > S14 && typeof r.result === 'string' && (r.result as string).includes('compacts')).map((r) => (r.result as string).split('\n').find((line) => line.trimStart().startsWith('skills'))?.trim()).slice(0, 2);
-    expect(lines).toEqual([`skills     carries 1: ${S} (keep_skills)`, `skills     drops 1: ${S}`]);
+    expect(lines).toEqual([`skills     carries 1: ${S} (keep_skills)`, `skills     carries 1: ${S} (keep_skills)`]);
+  });
+
+  it("draws each install's estimated size until its first request measures it, within ESTIMATE_BOUND of that measurement", async () => {
+    // The estimate a card is saved with before its after is measured, and the after measured later, by card, as the replayed plugin saved them.
+    const estimated = new Map<string, number>(), measured = new Map<string, number>();
+    for (const call of (await replay(LIVE())).replayed.flatMap((i) => i.calls).filter((c) => c.path === 'state.set' && (c.args[0] as any)?.key === 'cards')) {
+      for (const [key, card] of Object.entries(call.args[1] as Record<string, WakeCard>)) {
+        if (card.after === undefined && card.estimate !== undefined && !estimated.has(key)) estimated.set(key, card.estimate);
+        if (card.after !== undefined) measured.set(key, card.after);
+      }
+    }
+    const off = [...measured].map(([key, after]) => ({ key, after, estimate: estimated.get(key), off: estimated.has(key) ? Math.abs(estimated.get(key)! - after) / after : Infinity }));
+    expect(off.length).toBe(14);
+    expect(off.filter((o) => o.off > ESTIMATE_BOUND).map((o) => `card ${o.key}: estimate ${o.estimate ?? 'none'}, measured ${o.after}, off ${(o.off * 100).toFixed(1)}%`)).toEqual([]);
   });
 
   it('removing every skill.prompt fails the run naming I5', async () => {
@@ -467,7 +485,7 @@ describe('replay gate (D19)', { timeout: 120_000 }, () => {
 
   it('classifies every $ path the adapter calls, and the utility paths are the harness\'s', () => {
     expect(new Set(Object.keys(ANSWERS))).toEqual(new Set(PATHS));
-    expect(Object.entries(ANSWERS).filter(([, how]) => how.from === 'harness').map(([path]) => path).sort()).toEqual(['clock.after', 'clock.now', 'clock.sleep', 'fs.exists', 'fs.write', 'plugin.root', 'process.run', 'session.id', 'session.root', 'state.get', 'state.set', 'tool.register', 'ui.invalidate', 'ui.log']);
+    expect(Object.entries(ANSWERS).filter(([, how]) => how.from === 'harness').map(([path]) => path).sort()).toEqual(['clock.after', 'clock.now', 'clock.sleep', 'fs.exists', 'fs.write', 'plugin.root', 'process.run', 'prompt.submit', 'session.id', 'session.root', 'state.get', 'state.set', 'tool.register', 'ui.invalidate', 'ui.log']);
   });
 
   it('replays concurrent parties on the recorded timeline: a step that starts inside another party\'s open step runs after the steps recorded before it', async () => {
@@ -550,7 +568,7 @@ describe('the recorder', () => {
     const registered: { pattern: string; matcher?: unknown; hook: (...args: any[]) => any }[] = [];
     recorder(((pattern: string, ...rest: any[]) => void registered.push({ pattern, ...(rest.length === 2 ? { matcher: rest[0] } : {}), hook: rest.at(-1) })) as any, {} as any);
     expect(registered.map((r) => r.pattern)).toEqual([...RECORDED, 'ui.render', 'ui.render', 'ui.render', 'ui.render']);
-    expect(registered.filter((r) => r.matcher !== undefined).map((r) => [r.pattern, r.matcher])).toEqual([['session.append', { door: ['delivery', 'prompt', 'command'] }], ['ui.render', { component: 'UserMessage' }], ['ui.render', { component: 'ToolUse' }], ['ui.render', { component: 'ToolResult' }], ['ui.render', { component: 'AssistantMessage' }]]);
+    expect(registered.filter((r) => r.matcher !== undefined).map((r) => [r.pattern, r.matcher])).toEqual([['session.append', { door: ['delivery', 'prompt', 'command', 'note'] }], ['ui.render', { component: 'UserMessage' }], ['ui.render', { component: 'ToolUse' }], ['ui.render', { component: 'ToolResult' }], ['ui.render', { component: 'AssistantMessage' }]]);
     const draw = registered.at(-4)!, result = registered.at(-2)!, reply = registered.at(-1)!;
     expect(await result.hook({}, { surface: 'terminal', component: 'ToolResult', requestId: 't1', props: { tool: 'mcp__forward-compaction__forward_compaction', output: 'Frontier updated. Nothing compacts', isErrored: false } }, async () => 'engine')).toEqual({ type: 'Box', props: { display: 'none' } });
     const row = (isExpanded: boolean) => ({ surface: 'terminal', component: 'UserMessage', requestId: 'm1', props: { text: '[forward-compaction: facts] Your context was compacted', origin: { kind: 'unclassified' }, isExpanded } });

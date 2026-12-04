@@ -55,7 +55,7 @@ export function shellsOf(e: Record<string, unknown>, stopping?: string): { tasks
 type AppendedRow = { door: string; agentId?: string; origin: unknown; message: { isMeta?: true; content: readonly { type: string; [field: string]: unknown }[] } };
 
 /** A row's text as the model reads it: its text blocks, joined by newlines. */
-const rowText = (message: AppendedRow['message']): string =>
+export const rowText = (message: AppendedRow['message']): string =>
   message.content.flatMap((b) => (b.type === 'text' && typeof b.text === 'string' ? [b.text] : [])).join('\n');
 
 /**

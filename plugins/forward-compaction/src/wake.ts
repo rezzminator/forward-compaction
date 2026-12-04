@@ -10,6 +10,7 @@ import { ordersSection } from './orders';
 import { num, unchangedNote, type Item, type StorageEntry } from './lists';
 import { storageSection } from './storage';
 import type { WakePlan } from './plan';
+import { switchWakeLine, type ModelSwitch } from './model-switch';
 import { frontierBlock, WAKE_OPENING } from './wake-row';
 
 // Tokens to characters, only ever at the party's measured ratio (`charsPerToken` in window.ts; `tokensOf` in kept.ts the other way): unmeasured, no limit.
@@ -25,7 +26,7 @@ const iso = (at: number): string => new Date(at).toISOString();
  */
 const SHARE = { arrived: 0.25, notices: 0.05, siblings: 0.1, commands: 0.05 } as const;
 /** The plugin version that builds a wake, named in its facts header so a chat on an old build is visible; tests/layout.test.ts pins it to plugin.json. */
-export const PLUGIN_VERSION = '2.11.3';
+export const PLUGIN_VERSION = '2.12.0';
 /** An image the user attached: a built wake message holds only text (`session.compact`'s messages), so each is named, never silently gone. */
 const IMAGE = /\[Image #\d+\]/g;
 const IMAGE_NOTE = '$& (image not carried: the wake cannot hold images)';
@@ -124,6 +125,8 @@ type Shared<M> = {
   keep?: readonly string[];
   /** The frontier as the plugin holds it, rendered (lists.ts `renderFrontier`): a frontier wake installs it, a mechanical wake shows it as it stands; '' or absent when nothing is held. */
   frontier?: string;
+  /** Main's model switch as the compaction this wake installs leaves it (model-switch.ts `switchWakeLine`); absent, no section. */
+  modelSwitch?: ModelSwitch;
   /** The documents a sub-agent's brief names, already read by the adapter (brief-files.ts `readBriefFiles`); absent or empty, no section. */
   briefFiles?: readonly WakeFile[];
 };
@@ -153,6 +156,8 @@ export type Wake<M> = {
   notCarried: string[];
   /** For the wake's log rows: the skills carried whole and those listed under `## Skills not carried`, and the storage entries listed. */
   skills: { carried: number; listed: number };
+  /** The skills carried whole, by name, for the install's card (wake-row.ts `WakeCard`). */
+  skillNames: string[];
   storage: number;
 };
 
@@ -181,7 +186,7 @@ function age(ms: number): string {
 
 type Extras = { siblings: readonly Sibling[]; files: readonly WakeFile[]; recent?: readonly RecentFile[]; mechanical?: boolean; /** The party's kept start (`keptStart`), the messages above the facts. */ start?: readonly WakeMessage[] };
 
-type Rendered = { text: string; sections: number; sizes: Wake<never>['sizes']; carried: string[]; notCarried: string[]; skills: Wake<never>['skills']; storage: number };
+type Rendered = { text: string; sections: number; sizes: Wake<never>['sizes']; carried: string[]; notCarried: string[]; skills: Wake<never>['skills']; skillNames: string[]; storage: number };
 
 /** F: every section with its cap; whole or not, never cut. With no measured ratio no section is capped. */
 function renderFacts<M>(input: Shared<M>, facts: WakeFacts, { siblings, files, recent = [], mechanical = false, start }: Extras): Rendered {
@@ -195,6 +200,10 @@ function renderFacts<M>(input: Shared<M>, facts: WakeFacts, { siblings, files, r
   // Above all: the user's standing orders, binding and carried whole, outside every budget.
   const orders = ordersSection(input.orders ?? [], input.rounds);
   if (orders !== undefined) sections.push(section(orders));
+
+  // Main's model, when a switch sends its requests elsewhere than Claude Code's own text names: whole, outside every budget.
+  const model = sub ? undefined : switchWakeLine(input.modelSwitch);
+  if (model !== undefined) sections.push(section(`## Your model\n${model}`));
 
   // Then: what the model has not seen, which a notification-driven party would otherwise wait on forever.
   const arrived = facts.arrived ?? [];
@@ -350,6 +359,7 @@ function renderFacts<M>(input: Shared<M>, facts: WakeFacts, { siblings, files, r
     carried: filesCarried,
     notCarried: filesNotCarried,
     skills: { carried: skills.carried.length, listed: notCarried.length },
+    skillNames: skills.carried.map((s) => s.skill),
     storage: input.storage?.entries.length ?? 0,
   };
 }
@@ -396,6 +406,7 @@ function assemble<M extends WakeMessage>(
       carried: f.carried,
       notCarried: f.notCarried,
       skills: f.skills,
+      skillNames: f.skillNames,
       storage: f.storage,
     };
   }
@@ -456,7 +467,7 @@ export function forkWake<M extends WakeMessage>(input: ForkWakeInput<M>): Wake<M
 }
 
 /** An installed wake whose landed line waits for the party's first reading after it: what the line says, `before` the last reading before the install. */
-export type Landing = { label: string; before?: number; row?: string | undefined } & ({ kind: 'frontier'; chars: number; facts: number; kept: number; dropped: number } | { kind: 'mechanical'; tokens?: number; ceiling: number });
+export type Landing = { label: string; before?: number; row?: string | undefined } & ({ kind: 'frontier'; chars: number; facts: number; kept: number; dropped: number } | { kind: 'mechanical'; tokens?: number; ceiling: number; /** The party held a frontier no call had compacted (one stored below its notice point). */ held?: boolean });
 
 /** The measured sizes: the last reading before the install and the first after it; one never read is said as unknown, never estimated. */
 function measured(before: number | undefined, after: number | undefined): string {
@@ -464,15 +475,8 @@ function measured(before: number | undefined, after: number | undefined): string
   return `${before === undefined ? 'unknown' : kilo(before)} → ${after === undefined ? 'unknown' : kilo(after)} context${before === undefined && after !== undefined ? ' (no reading before the install), measured after' : unknown}`;
 }
 
-/** An install's measured sizes as its folded row draws them (wake-row.ts `wakeRow`): the readings before and after it, and what the first request after it read from the prompt cache and wrote to it; undefined until a request after the install measured it. */
-export function landedShort(before: number | undefined, after: number | undefined, usage?: { cache_read_input_tokens?: number | null; cache_creation_input_tokens?: number | null } | null): string | undefined {
-  if (after === undefined) return undefined;
-  const read = usage?.cache_read_input_tokens, written = usage?.cache_creation_input_tokens;
-  return `${before === undefined ? 'unknown' : kilo(before)} → ${kilo(after)} context${typeof read === 'number' && typeof written === 'number' ? `, its first request read ${kilo(read)} from the prompt cache and wrote ${kilo(written)}` : ''}`;
-}
-
 /** The landed line for an installed wake (an info row, never on screen), at the party's first reading after it (`after`), or at its end with `after` unknown. */
 export function landedLine(l: Landing, after?: number): string {
-  if (l.kind === 'mechanical') return `forward-compaction: ${l.label} had no frontier at ${l.tokens === undefined ? 'an unmeasured size (no reading yet)' : kilo(l.tokens)} (ceiling ${kilo(l.ceiling)}) — mechanical wake installed, ${measured(l.before, after)}.`;
+  if (l.kind === 'mechanical') return `forward-compaction: ${l.label} ${l.held === true ? 'had not compacted its frontier' : 'had no frontier'} at ${l.tokens === undefined ? 'an unmeasured size (no reading yet)' : kilo(l.tokens)} (ceiling ${kilo(l.ceiling)}) — mechanical wake installed, ${measured(l.before, after)}.`;
   return `forward-compaction: ${l.label} frontier landed — ${measured(l.before, after)}; ${num(l.chars)} characters, ${l.facts} facts, ${l.kept} transcript entries kept verbatim${l.dropped > 0 ? `, ${l.dropped} dropped` : ''}.`;
 }

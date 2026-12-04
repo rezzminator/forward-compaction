@@ -41,10 +41,10 @@ describe('nudgeStart', () => {
 
 const TOOL = 'mcp__forward-compaction__forward_compaction';
 const DEV_TOOL = 'mcp__forward-compaction-dev__forward_compaction';
-const WHERE = 'what only a later step reads goes in storage (its value in storage.add); load_files only what the next step reads, a long file by its line range';
+const WHERE = 'what only a later step reads goes in storage, and so does every brief you sent an agent, whole, and any command recipe or result table you may need again word for word (its value in storage.add); load_files only what the next step reads, a long file by its line range';
 const ARGS = `with objective, next and what the rest of the work needs added to orders, decisions, done, remaining and findings; ${WHERE}`;
 const CHANGED = `with only what changed since your last frontier, by item number: remove what is finished, lifted or wrong, edit what changed, add what is new; ${WHERE}`;
-const FINISH = 'If the whole work finishes first, call it before the final report, with reply_next true, the finished steps removed from remaining, what the next turn needs added to done and findings, and next naming what follows the report: the report is then written on everything you have read, and the frontier installs when the turn ends.';
+const FINISH = 'If the whole work finishes first, call it with the final report passed as reply, the finished steps removed from remaining, what the next turn needs added to done and findings, and next naming what follows the report: the call delivers the report as your final message and ends the turn.';
 const END = 'No such tool? Carry on.';
 
 describe('nudgeText (R29)', () => {
@@ -71,13 +71,13 @@ describe('nudgeText (R29)', () => {
 
   it('is the first notice to a main that holds no frontier when only the size is given, with the exact text', () => {
     expect(nudgeText({ tokens: 55_400 })).toBe(
-      'forward-compaction: context 55k and increasing. A compaction drops what you have read, so reading done just before one is done twice: once the step in hand has its result saved and checked, and before you read for the next step, call mcp__forward-compaction__forward_compaction with objective, next and what the rest of the work needs added to orders, decisions, done, remaining and findings; what only a later step reads goes in storage (its value in storage.add); load_files only what the next step reads, a long file by its line range. If the whole work finishes first, call it before the final report, with reply_next true, the finished steps removed from remaining, what the next turn needs added to done and findings, and next naming what follows the report: the report is then written on everything you have read, and the frontier installs when the turn ends. No such tool? Carry on.',
+      'forward-compaction: context 55k and increasing. A compaction drops what you have read, so reading done just before one is done twice: once the step in hand has its result saved and checked, and before you read for the next step, call mcp__forward-compaction__forward_compaction with objective, next and what the rest of the work needs added to orders, decisions, done, remaining and findings; what only a later step reads goes in storage, and so does every brief you sent an agent, whole, and any command recipe or result table you may need again word for word (its value in storage.add); load_files only what the next step reads, a long file by its line range. If the whole work finishes first, call it with the final report passed as reply, the finished steps removed from remaining, what the next turn needs added to done and findings, and next naming what follows the report: the call delivers the report as your final message and ends the turn. No such tool? Carry on.',
     );
   });
 
   it('asks a party that holds a frontier for its changes by item number, in every notice and with the exact text', () => {
     expect(nudgeText({ tokens: 55_400, held: true })).toBe(
-      'forward-compaction: context 55k and increasing. A compaction drops what you have read, so reading done just before one is done twice: once the step in hand has its result saved and checked, and before you read for the next step, call mcp__forward-compaction__forward_compaction with only what changed since your last frontier, by item number: remove what is finished, lifted or wrong, edit what changed, add what is new; what only a later step reads goes in storage (its value in storage.add); load_files only what the next step reads, a long file by its line range. If the whole work finishes first, call it before the final report, with reply_next true, the finished steps removed from remaining, what the next turn needs added to done and findings, and next naming what follows the report: the report is then written on everything you have read, and the frontier installs when the turn ends. No such tool? Carry on.',
+      'forward-compaction: context 55k and increasing. A compaction drops what you have read, so reading done just before one is done twice: once the step in hand has its result saved and checked, and before you read for the next step, call mcp__forward-compaction__forward_compaction with only what changed since your last frontier, by item number: remove what is finished, lifted or wrong, edit what changed, add what is new; what only a later step reads goes in storage, and so does every brief you sent an agent, whole, and any command recipe or result table you may need again word for word (its value in storage.add); load_files only what the next step reads, a long file by its line range. If the whole work finishes first, call it with the final report passed as reply, the finished steps removed from remaining, what the next turn needs added to done and findings, and next naming what follows the report: the call delivers the report as your final message and ends the turn. No such tool? Carry on.',
     );
     expect(nudgeText({ tokens: 55_400, held: true, notice: 4 })).toBe(`forward-compaction: context 55k. Compact now: your next call is ${TOOL} ${CHANGED}. An unfinished step goes in remaining and next: a frontier needs no finished step. ${END}`);
     expect(nudgeText({ tokens: 213_000, held: true, last: true })).toBe(`forward-compaction: context 213k. Last notice: the plugin compacts this context itself before another comes, with no frontier from you, and you wake on its recorded facts alone. To wake on your own account of the work, call ${TOOL} ${CHANGED} now. ${END}`);
@@ -91,7 +91,7 @@ describe('nudgeText (R29)', () => {
 
   it('names the storage folder when the party has one, so a later step\'s material is written there once and listed by name', () => {
     expect(nudgeText({ tokens: 55_400, notice: 4, storage: '/h/.local/state/forward-compaction/shop/s1/storage' })).toBe(
-      `forward-compaction: context 55k. Compact now: your next call is ${TOOL} with objective, next and what the rest of the work needs added to orders, decisions, done, remaining and findings; what only a later step reads goes in storage (write it as a .md file in /h/.local/state/forward-compaction/shop/s1/storage/, then storage.add its name and description); load_files only what the next step reads, a long file by its line range. An unfinished step goes in remaining and next: a frontier needs no finished step. ${END}`,
+      `forward-compaction: context 55k. Compact now: your next call is ${TOOL} with objective, next and what the rest of the work needs added to orders, decisions, done, remaining and findings; what only a later step reads goes in storage, and so does every brief you sent an agent, whole, and any command recipe or result table you may need again word for word (write it as a .md file in /h/.local/state/forward-compaction/shop/s1/storage/, then storage.add its name and description); load_files only what the next step reads, a long file by its line range. An unfinished step goes in remaining and next: a frontier needs no finished step. ${END}`,
     );
   });
 
@@ -105,13 +105,13 @@ describe('nudgeText (R29)', () => {
 describe('finishText', () => {
   it('tells main, with the exact text, to compact when the whole work is finished, before the final report', () => {
     expect(finishText({ tokens: 126_800 })).toBe(
-      'forward-compaction: context 127k. Nothing to do yet. When the whole work is finished, call mcp__forward-compaction__forward_compaction before the final report, with reply_next true, so the user\'s reply meets a small context: the finished steps removed from remaining, what the next turn needs added to done and findings, and next naming what follows the report. The report is then written on everything you have read, and the frontier installs when the turn ends. No such tool? Carry on.',
+      'forward-compaction: context 127k. Nothing to do yet. When the whole work is finished, call mcp__forward-compaction__forward_compaction with your final report passed as reply, so the user\'s reply meets a small context: the finished steps removed from remaining, what the next turn needs added to done and findings, and next naming what follows the report. The call delivers the report as your final message and ends the turn. No such tool? Carry on.',
     );
   });
 
   it('names the registered tool', () => {
     expect(finishText({ tokens: 100_000, tool: DEV_TOOL })).toBe(
-      `forward-compaction: context 100k. Nothing to do yet. When the whole work is finished, call ${DEV_TOOL} before the final report, with reply_next true, so the user's reply meets a small context: the finished steps removed from remaining, what the next turn needs added to done and findings, and next naming what follows the report. The report is then written on everything you have read, and the frontier installs when the turn ends. No such tool? Carry on.`,
+      `forward-compaction: context 100k. Nothing to do yet. When the whole work is finished, call ${DEV_TOOL} with your final report passed as reply, so the user's reply meets a small context: the finished steps removed from remaining, what the next turn needs added to done and findings, and next naming what follows the report. The call delivers the report as your final message and ends the turn. No such tool? Carry on.`,
     );
   });
 });
@@ -130,7 +130,7 @@ describe('noticeFor', () => {
 
   it('sends the finish notice once to a party with a finish start, and none to one without', () => {
     const parties = new Parties();
-    const text = 'forward-compaction: context 120k. Nothing to do yet. When the whole work is finished, call mcp__forward-compaction__forward_compaction before the final report, with reply_next true, so the user\'s reply meets a small context: the finished steps removed from remaining, what the next turn needs added to done and findings, and next naming what follows the report. The report is then written on everything you have read, and the frontier installs when the turn ends. No such tool? Carry on.';
+    const text = 'forward-compaction: context 120k. Nothing to do yet. When the whole work is finished, call mcp__forward-compaction__forward_compaction with your final report passed as reply, so the user\'s reply meets a small context: the finished steps removed from remaining, what the next turn needs added to done and findings, and next naming what follows the report. The call delivers the report as your final message and ends the turn. No such tool? Carry on.';
     expect(noticeFor(parties, 'main', 120_000, MARKS, ['haiku'])).toEqual({ level: 0, withheld: 'below-start', sent: { row: { event: 'finish-notice', party: 'main', tokens: 120_000, start: 100_000 }, text } });
     expect(noticeFor(parties, 'main', 130_000, MARKS, ['haiku'])).toEqual({ level: 0, withheld: 'below-start' });
     expect(noticeFor(new Parties(), 'agent:a1', 120_000, { start: 150_000, every: 50_000, ceiling: 600_000 }, ['haiku'])).toEqual({ level: 0, withheld: 'below-start' });

@@ -4,7 +4,7 @@
 // Claude Code names another.
 import { basename, join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
-import { switchAnswered, switchAsk, switchCompacted, switchFollow, switchFollowed, switchForkModel, switchMissed, switchPassed, switchRead, switchStep, switchUnrestored, type ModelSwitch, type SwitchCall, type SwitchFollow } from '../plugins/forward-compaction/src/model-switch.ts';
+import { switchAnswered, switchAsk, switchCompacted, switchCompacts, switchFollow, switchFollowed, switchForkModel, switchMissed, switchPassed, switchRead, switchStep, switchUnrestored, switchWakeLine, type ModelSwitch, type SwitchCall, type SwitchFollow } from '../plugins/forward-compaction/src/model-switch.ts';
 import { fakeEngine, type Script } from './fakes/engine.ts';
 import { level, rows, transcript } from './fakes/session.ts';
 
@@ -124,19 +124,51 @@ describe("switchStep: a sub-agent's request is given its follow's model, read fr
   });
 });
 
-describe("switchAnswered: the first answer settles whether the name was taken", () => {
+describe("switchAnswered: the first answer settles whether the name was taken, and each later one by another model is kept as answered", () => {
   const step = (answered: string | null, given = SONNET) => row('step', { given, sent: 'opus', answered });
-  it.each<[string, ModelSwitch | undefined, string | undefined, ModelSwitch | undefined, unknown[], unknown]>([
-    ['answered by another model: it took, said once', active, OPUS, { active: { model: 'opus', from: SONNET, took: true } }, [step(OPUS)], { text: `main continues on ${OPUS} (asked opus); Claude Code's header and /model still show ${SONNET}.`, level: 'info', row: row('took', { asked: 'opus', from: SONNET, answered: OPUS }) }],
-    ['answered by from: not taken, the switch ends with a warning', { ...active, pending: { model: 'haiku', from: SONNET } }, SONNET, { pending: { model: 'haiku', from: SONNET } }, [step(SONNET)], { text: `main stays on ${SONNET}: its request named opus and was answered by ${SONNET}; the switch ended.`, level: 'warning', row: row('ended', { reason: 'not-taken', asked: 'opus', from: SONNET, given: SONNET }) }],
-    ['from with its [1m] marker and a dated answer are one model', { active: { model: 'opus', from: `${SONNET}[1m]` } }, `${SONNET}-20261001`, undefined, [step(`${SONNET}-20261001`, `${SONNET}[1m]`)], { text: `main stays on ${SONNET}-20261001: its request named opus and was answered by ${SONNET}-20261001; the switch ended.`, level: 'warning', row: row('ended', { reason: 'not-taken', asked: 'opus', from: `${SONNET}[1m]`, given: `${SONNET}[1m]` }) }],
-    ['once taken, a later answer by from changes nothing', { active: { model: 'opus', from: SONNET, took: true } }, SONNET, { active: { model: 'opus', from: SONNET, took: true } }, [step(SONNET)], undefined],
-    ['no usage settles nothing', active, undefined, active, [step(null)], undefined],
-    ['no switch, no row', undefined, OPUS, undefined, [], undefined],
-    ['not taken, the forks that follow are kept', { ...active, forks: { f1: { model: 'opus', from: SONNET } } }, SONNET, { forks: { f1: { model: 'opus', from: SONNET } } }, [step(SONNET)], { text: `main stays on ${SONNET}: its request named opus and was answered by ${SONNET}; the switch ended.`, level: 'warning', row: row('ended', { reason: 'not-taken', asked: 'opus', from: SONNET, given: SONNET }) }],
-  ])('%s', (_, held, answered, modelSwitch, rows, line) => {
+  const took = { model: 'opus', from: SONNET, took: true as const };
+  it.each<[string, ModelSwitch | undefined, string | undefined, ModelSwitch | undefined, boolean, unknown[], unknown]>([
+    ['answered by another model: it took, its id kept as answered, said once', active, OPUS, { active: { ...took, answered: OPUS } }, true, [step(OPUS)], { text: `main continues on ${OPUS} (asked opus); Claude Code's header and /model still show ${SONNET}.`, level: 'info', row: row('took', { asked: 'opus', from: SONNET, answered: OPUS }) }],
+    ['answered by from: not taken, the switch ends with a warning', { ...active, pending: { model: 'haiku', from: SONNET } }, SONNET, { pending: { model: 'haiku', from: SONNET } }, true, [step(SONNET)], { text: `main stays on ${SONNET}: its request named opus and was answered by ${SONNET}; the switch ended.`, level: 'warning', row: row('ended', { reason: 'not-taken', asked: 'opus', from: SONNET, given: SONNET }) }],
+    ['from with its [1m] marker and a dated answer are one model', { active: { model: 'opus', from: `${SONNET}[1m]` } }, `${SONNET}-20261001`, undefined, true, [step(`${SONNET}-20261001`, `${SONNET}[1m]`)], { text: `main stays on ${SONNET}-20261001: its request named opus and was answered by ${SONNET}-20261001; the switch ended.`, level: 'warning', row: row('ended', { reason: 'not-taken', asked: 'opus', from: `${SONNET}[1m]`, given: `${SONNET}[1m]` }) }],
+    ['once taken, a later answer by another model replaces answered, the switch kept', { active: { ...took, answered: OPUS } }, SONNET, { active: { ...took, answered: SONNET } }, true, [step(SONNET), row('answered', { asked: 'opus', answered: SONNET, was: OPUS })], undefined],
+    ['once taken, the same model answering, dated, changes nothing', { active: { ...took, answered: OPUS } }, `${OPUS}-20261001`, { active: { ...took, answered: OPUS } }, false, [step(`${OPUS}-20261001`)], undefined],
+    ['a switch that took, read from a file without answered, gains it at the next answer', { active: took }, OPUS, { active: { ...took, answered: OPUS } }, true, [step(OPUS), row('answered', { asked: 'opus', answered: OPUS, was: null })], undefined],
+    ['no usage settles nothing', active, undefined, active, false, [step(null)], undefined],
+    ['no switch, no row', undefined, OPUS, undefined, false, [], undefined],
+    ['not taken, the forks that follow are kept', { ...active, forks: { f1: { model: 'opus', from: SONNET } } }, SONNET, { forks: { f1: { model: 'opus', from: SONNET } } }, true, [step(SONNET)], { text: `main stays on ${SONNET}: its request named opus and was answered by ${SONNET}; the switch ended.`, level: 'warning', row: row('ended', { reason: 'not-taken', asked: 'opus', from: SONNET, given: SONNET }) }],
+  ])('%s', (_, held, answered, modelSwitch, changed, rows, line) => {
     const given = held?.active?.from ?? SONNET;
-    expect(switchAnswered(held, given, answered)).toEqual({ modelSwitch, changed: line !== undefined, rows, ...(line !== undefined ? { line } : {}) });
+    expect(switchAnswered(held, given, answered)).toEqual({ modelSwitch, changed, rows, ...(line !== undefined ? { line } : {}) });
+  });
+});
+
+describe("switchCompacts: main's call compacts at any size while a switch waits unarmed, whichever call asked for it", () => {
+  it.each<[string, ModelSwitch | undefined, string | undefined]>([
+    ['pending, not armed: compacts, named in the asking call\'s words', { pending: { model: 'opus', from: SONNET } }, 'model opus: you continue on it from the first request after this compaction.'],
+    ['pending with no from', { pending: { model: 'opus' } }, 'model opus: you continue on it from the first request after this compaction.'],
+    ['armed: the compaction it waits for is known, nothing forced', { pending: { model: 'opus', from: SONNET, armed: true } }, undefined],
+    ['active alone: nothing forced', active, undefined],
+    ['no switch: nothing forced', undefined, undefined],
+  ])('%s', (_, held, line) => {
+    expect(switchCompacts(held)).toEqual(line);
+  });
+});
+
+describe("switchWakeLine: main's wake names the model its requests go out on", () => {
+  it.each<[string, ModelSwitch | undefined, string | undefined]>([
+    ['active and answered: the id that answered', { active: { model: 'sonnet', from: OPUS, took: true, answered: SONNET } }, `Your requests go out on ${SONNET}. Claude Code's environment text, header and /model still name ${OPUS}: that is the session's setting, not the model answering you.`],
+    ['active, no answer yet: the asked name', { active: { model: 'sonnet', from: OPUS } }, `Your requests go out on sonnet. Claude Code's environment text, header and /model still name ${OPUS}: that is the session's setting, not the model answering you.`],
+    ['pending and armed: from the next request, not yet confirmed', { pending: { model: 'sonnet', from: OPUS, armed: true } }, `Your requests go out on sonnet from your next request on, not yet confirmed by an answer. Claude Code's environment text, header and /model still name ${OPUS}: that is the session's setting, not the model answering you.`],
+    ['pending and armed with no from', { pending: { model: 'sonnet', armed: true } }, "Your requests go out on sonnet from your next request on, not yet confirmed by an answer. Claude Code's environment text, header and /model name the session's setting, not the model answering you."],
+    ['pending, not armed: no line', { pending: { model: 'sonnet', from: OPUS } }, undefined],
+    ['active, answered by from itself (a fallback): Claude Code\'s text is right, no line', { active: { model: 'sonnet', from: OPUS, took: true, answered: `${OPUS}-20261001` } }, undefined],
+    ['a second switch armed while one is active: the armed one, which begins at the next request', { active: { model: 'sonnet', from: OPUS, took: true, answered: SONNET }, pending: { model: 'haiku', from: OPUS, armed: true } }, `Your requests go out on haiku from your next request on, not yet confirmed by an answer. Claude Code's environment text, header and /model still name ${OPUS}: that is the session's setting, not the model answering you.`],
+    ['from asked back and armed while a switch is active: the switch ends at the next request, no line', { active: { model: 'sonnet', from: OPUS, took: true, answered: SONNET }, pending: { model: OPUS, from: OPUS, armed: true } }, undefined],
+    ['forks alone, the switch ended: no line', { forks: { f1: { model: 'sonnet', from: OPUS } } }, undefined],
+    ['no switch: no line', undefined, undefined],
+  ])('%s', (_, held, line) => {
+    expect(switchWakeLine(held)).toEqual(line);
   });
 });
 
@@ -152,6 +184,8 @@ describe('switchRead: model-switch.json as kept', () => {
     ['an arm that is not true holds no switch', { pending: { model: 'opus', armed: 'yes' } }, undefined],
     ['an active one with no from holds no switch', { active: { model: 'opus' } }, undefined],
     ['null holds no switch', null, undefined],
+    ['an active one that took keeps the id that answered', { active: { model: 'opus', from: SONNET, took: true, answered: OPUS } }, { modelSwitch: { active: { model: 'opus', from: SONNET, took: true, answered: OPUS } } }],
+    ['an answered that is no text holds no switch', { active: { model: 'opus', from: SONNET, took: true, answered: 7 } }, undefined],
     ['the forks that follow, alone', { forks: { f1: { model: 'opus', from: SONNET } } }, { modelSwitch: { forks: { f1: { model: 'opus', from: SONNET } } } }],
     ['no fork follows in an empty forks', { forks: {} }, {}],
     ['a follow with no from holds no switch', { active: { model: 'opus', from: SONNET }, forks: { f1: { model: 'opus' } } }, undefined],
@@ -254,7 +288,7 @@ describe("the turn.step hook gives main's requests the asked model", () => {
     await step(f, sent, SONNET, SONNET, A1);
     expect(sent).toEqual([SONNET, SONNET, 'opus', SONNET]);
     expect(f.texts()).toEqual(["/compact ran Claude Code's own summary; main's stored frontier was dropped.", `main continues on ${OPUS} (asked opus); Claude Code's header and /model still show ${SONNET}.`]);
-    expect(JSON.parse(files[join(f.home, '.local/state/forward-compaction', basename(f.home), 'session-1', 'model-switch.json')]!.content)).toEqual({ active: { model: 'opus', from: SONNET, took: true } });
+    expect(JSON.parse(files[join(f.home, '.local/state/forward-compaction', basename(f.home), 'session-1', 'model-switch.json')]!.content)).toEqual({ active: { model: 'opus', from: SONNET, took: true, answered: OPUS } });
     const after = await begin({ files, home: f.home }, false), again: string[] = [];
     await step(after, again, SONNET, OPUS); // waits for the kept switch's restore: never the header's model in between
     await step(after, again, SONNET, OPUS);
@@ -405,7 +439,7 @@ describe("the turn.step hook gives main's requests the asked model", () => {
     expect([sent, again]).toEqual([[SONNET, 'opus', 'opus'], ['opus']]);
   });
 
-  const FOLLOWED: ModelSwitch = { active: { model: 'opus', from: SONNET, took: true }, forks: { f1: { model: 'opus', from: SONNET } } };
+  const FOLLOWED: ModelSwitch = { active: { model: 'opus', from: SONNET, took: true, answered: OPUS }, forks: { f1: { model: 'opus', from: SONNET } } };
   it.each<[string, Script['stateGet'], boolean, string[], ModelSwitch]>([
     ['not begun', undefined, false, ['opus', 'opus'], FOLLOWED],
     ["still running at the fork's first request", slowRestore(300), false, ['opus', 'opus'], FOLLOWED],
@@ -452,6 +486,32 @@ describe("the turn.step hook gives main's requests the asked model", () => {
     expect(phases).toEqual(['tried@applyForward', 'pending@applyForward', 'armed@compactAsk', 'begin@turn.step', 'step@turn.step', 'took@turn.step']);
   });
 
+  /** Main's call with `args` and `id`: its result's door line, cut to whether it compacts, then its model and cache_1h lines. */
+  const callLines = async (f: Fake, id: string, args: Record<string, unknown>): Promise<string[]> => String((await f.dispatch('tool.call', { tool: FORWARD, tool_use_id: id, ...args }, async () => ({ result: 'not ours' }))).result).split('\n').filter((line) => /^(Frontier (stored|updated)|Nothing compacts|cache_1h |model )/.test(line)).map((line) => line.replace(/^(Frontier (?:stored|updated)).*$/, '$1'));
+  const FULL = { objective: 'Ship it.', orders: { add: ['No push.'] }, done: { add: ['Parser fixed.'] }, next: 'Run the gate.' };
+
+  it("compacts at the call after one held for its missing objective that asked for the model, below every notice point, and begins the switch at main's next request", async () => {
+    const sent: string[] = [];
+    const f = await begin({ complete: async () => ANSWERED, env: { FORWARD_COMPACTION_DEBUG: '1' } });
+    await step(f, sent, SONNET, SONNET); // 20k, below main's first notice point at 30k
+    expect(await callLines(f, 'tu-1', { next: 'Run the gate.', model: 'opus' })).toEqual(['Frontier stored', 'model opus: you continue on it from the first request after this compaction.']);
+    expect(await callLines(f, 'tu-2', FULL)).toEqual(['Frontier stored', 'model opus: you continue on it from the first request after this compaction.']);
+    await f.dispatch('session.compact', { trigger: 'auto', messages: transcript('tu-2') }, async () => ({ skip: 'native ran' }));
+    await step(f, sent, SONNET, OPUS);
+    expect(sent).toEqual([SONNET, 'opus']);
+    expect((await rows(f)).filter((r) => r.event === 'stored').map((r) => [r.compacts, r.forced ?? false])).toEqual([[true, true], [true, true]]);
+    expect((await switchRows(f)).map((d) => `${String(d.phase)}@${String(d.where)}`)).toEqual(['tried@applyForward', 'pending@applyForward', 'armed@compactAsk', 'begin@turn.step', 'step@turn.step', 'took@turn.step']);
+  });
+
+  it("compacts at the call after one held for its missing objective that asked for a cache length, and sets it at that compaction", async () => {
+    const f = await begin();
+    await step(f, [], SONNET, SONNET);
+    expect(await callLines(f, 'tu-1', { next: 'Run the gate.', cache_1h: true })).toEqual(['Frontier stored', "cache_1h true: main's prompt cache lasts 1 hour from this compaction on."]);
+    expect(await callLines(f, 'tu-2', FULL)).toEqual(['Frontier stored', "cache_1h true: main's prompt cache lasts 1 hour from this compaction on."]);
+    await f.dispatch('session.compact', { trigger: 'auto', messages: transcript('tu-2') }, async () => ({ skip: 'native ran' }));
+    expect(f.vars.CLAUDE_CODE_PROMPT_CACHE_TTL).toBe('1h');
+  });
+
   /** Main's forward_compaction call sending cache_1h true at 64k, then the compaction it feeds: its result's cache_1h lines, the variable before and after the compaction. */
   const cacheOneHour = async (f: Fake): Promise<{ result: string[]; before: string | undefined; after: string | undefined }> => {
     await step(f, [], SONNET, SONNET, undefined, 64_000);
@@ -480,7 +540,8 @@ describe("the turn.step hook gives main's requests the asked model", () => {
     await step(f, [], SONNET, SONNET);
     expect(await call('tu-3', { cache_1h: true })).toEqual(['Frontier updated', "cache_1h true: main's prompt cache already lasts 1 hour; nothing changes."]);
     expect(await call('tu-4', { model: 'opus' })).toEqual(['Frontier stored', 'model opus: you continue on it from the first request after this compaction.']);
-    expect((await rows(f)).filter((r) => r.event === 'stored').map((r) => [r.compacts, r.forced ?? false])).toEqual([[false, false], [true, true], [false, false], [true, true]]);
+    expect(await call('tu-5', { model: 7 })).toEqual(['Frontier stored', 'model must be a model name; got number: ignored.', 'model opus: you continue on it from the first request after this compaction.']); // refused while opus still waits: the refusal, then the waiting switch's line
+    expect((await rows(f)).filter((r) => r.event === 'stored').map((r) => [r.compacts, r.forced ?? false])).toEqual([[false, false], [true, true], [false, false], [true, true], [true, true]]);
   });
 
   it('leaves the variable unset and claims no hour when FORCE_PROMPT_CACHING_5M=1 keeps the cache at 5 minutes', async () => {

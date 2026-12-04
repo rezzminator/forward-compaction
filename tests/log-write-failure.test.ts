@@ -1,7 +1,8 @@
-import { afterEach, describe, expect, it } from 'vitest';
-import { existsSync, readFileSync } from 'node:fs';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fakeEngine, usage } from './fakes/engine.ts';
+import { LEVEL_STALL_MS } from '../plugins/forward-compaction/src/plugin-log.ts';
 
 // A decision log that cannot be written fails every append the same way. The user is told once per distinct
 // failure, not on every row, while every hook keeps deciding as if the log were fine.
@@ -165,6 +166,43 @@ describe('a plugin log that cannot be written, through the adapter', () => {
     const errors = (existsSync(path) ? readFileSync(path, 'utf8') : '').split('\n').filter(Boolean).map((line) => JSON.parse(line));
     expect(errors.filter((row) => row.event === 'plugin-log-rows-dropped').map((row) => row.detail)).toEqual([{ rows: 6 }]);
   }, 60_000);
+});
+
+describe('a plugin log whose write never returns, through the adapter', () => {
+  it('says once, on screen and in the decision log, rows that have waited a minute with no write finished', async () => {
+    const hung = { on: false };
+    const f = fakeEngine({ env: { CLAUDE_CODE_AUTO_COMPACT_WINDOW: '100000' }, run: (argv) => (argv[3] === 'plugin-log' && hung.on ? new Promise<never>(() => {}) : undefined) });
+    fakes.push(f);
+    const settle = () => new Promise<void>((resolve) => setTimeout(resolve, 0));
+    const ask = async () => {
+      await f.dispatch('session.compact', { trigger: 'manual', messages: [{ role: 'user', text: 'go', toolUses: [], handle: 'm0' }] }, async () => ({ messages: [] }));
+      await settle();
+    };
+    await f.dispatch('session.start', { reason: 'startup' }, async () => ({}));
+    await settle();
+    const dir = join(f.home, '.local/state/forward-compaction/logs');
+    const stalled = () => f.texts().filter((text) => text.startsWith(`plugin log ${dir} has written nothing`));
+    vi.useFakeTimers({ toFake: ['Date'] });
+    try {
+      const t0 = Date.UTC(2026, 11, 3, 21, 36, 56);
+      vi.setSystemTime(t0);
+      hung.on = true;
+      await ask(); // its first level row's append never returns: every later row waits behind it
+      vi.setSystemTime(t0 + LEVEL_STALL_MS - 1);
+      await ask();
+      expect(stalled()).toEqual([]);
+      vi.setSystemTime(t0 + LEVEL_STALL_MS);
+      await ask();
+      await ask();
+    } finally {
+      vi.useRealTimers();
+    }
+    expect(stalled()).toEqual([`plugin log ${dir} has written nothing for 60 s; 10 rows wait in memory, lost if the hooks worker ends`]);
+    for (let i = 0; i < 50 && !existsSync(join(dir, 'decisions')); i++) await new Promise((resolve) => setTimeout(resolve, 10));
+    const decisions = join(dir, 'decisions');
+    const written = readdirSync(decisions).filter((n) => n.endsWith('.jsonl')).flatMap((n) => readFileSync(join(decisions, n), 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l)));
+    expect(written.filter((r) => r.event === 'plugin-log-stalled').map(({ ts: _ts, ...r }) => r), `rows of ${decisions}`).toEqual([{ event: 'plugin-log-stalled', dir, rows: 10, waitedMs: LEVEL_STALL_MS, boundMs: LEVEL_STALL_MS }]);
+  });
 });
 
 describe('only errors reach the screen', () => {

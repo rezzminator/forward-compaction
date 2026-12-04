@@ -33,8 +33,8 @@ const CHANGING = SETS('model opus: you continue on it from the first request aft
 const WAITS = SETS('model opus: taken; you continue on it from the first request after your next compaction, and stay on claude-sonnet-5-5 until then.', "cache_1h true: FORCE_PROMPT_CACHING_5M=1 keeps main's prompt cache at 5 minutes, so this call changes nothing.");
 const REFUSED = SETS('model no-such-model: not taken (model_not_found, status 404); you stay on claude-sonnet-5-5.', "cache_1h false: main's prompt cache already lasts 5 minutes; nothing changes.");
 const IGNORED = SETS("model is the main chat's alone: ignored.", 'cache_1h applies to the main chat only: ignored.');
-/** A main chat's call that sets reply_next: it installs at the turn end, after the reply. */
-const REPLIED = ['next unchanged', 'Frontier: 40 characters in 1 items (done 1)', 'Storage: none', `Frontier stored. It installs when the turn ends: your next message, your reply to the user, is written on everything you have read. A tool call before that reply lets it install before a later request instead, and what you have read is gone then. ${BEHIND}.`, END].join('\n');
+/** A main chat's call with reply past its ask point: it installs inside the turn, and its reply is delivered as the final message. */
+const REPLIED = ['next unchanged', 'Frontier: 40 characters in 1 items (done 1)', 'Storage: none', `Frontier stored. It installs before your next request, inside this turn: what you have read is gone then, and the rest of the turn, your reply to the user included, is written from the frontier. ${BEHIND}.`, 'Your reply is delivered word for word as your final message to the user, and your turn ends with it: write nothing after this call.', END].join('\n');
 /** A sub-agent's first call, with no objective, before Claude Code asked, as a build before the result's storage line wrote it. */
 const WAITING = ['next set', 'Frontier: 4 characters in 0 items', `Frontier stored, without objective: send it before it installs, or the wake names it missing. Claude Code has not asked to compact you yet: it installs at Claude Code's next ask, from about 67k context. ${BEHIND}. Carry on with your work.`, END].join('\n');
 /** A call whose done list overflows: its result names the split in a line of its own. */
@@ -81,10 +81,10 @@ describe('callRow: what a forward_compaction call draws in place of its argument
       line('wrote', T('12 chars of arguments')),
       line('frontier', T('40 chars · 1 item')),
     ])],
-    ['a call that sets reply_next draws it and that it compacts when the turn ends', call({ input: { next: 'x', reply_next: true }, output: REPLIED }), undefined, drawn([...DONE, T('  frontier stored', { color: 'success' }), T(' · compacts when the turn ends', DIM)], [
+    ['a call with reply draws its length and that it is delivered as the final message below, never its text', call({ input: { next: 'x', reply: 'All done: three parsers ship.' }, output: REPLIED }), undefined, drawn([...DONE, T('  frontier stored', { color: 'success' }), T(' · compacts before the next request', DIM)], [
       line('orders', EMPTY), line('decisions', EMPTY), line('done', T('1')), line('remaining', EMPTY), line('blocked', EMPTY), line('findings', EMPTY),
-      line('objective', SAME), line('next', SAME), line('storage', NONE), line('load_files', NONE), line('reply_next', T('true')), ...SETTINGS, UNKNOWN_SKILLS,
-      line('wrote', T('30 chars of arguments')),
+      line('objective', SAME), line('next', SAME), line('storage', NONE), line('load_files', NONE), line('reply', T('29 chars'), T('delivered as the final message below', DIM)), ...SETTINGS, UNKNOWN_SKILLS,
+      line('wrote', T('52 chars of arguments')),
       line('frontier', T('40 chars · 1 item')),
     ])],
     ["a sub-agent's call names Claude Code's ask and what the frontier lacks, and a result with no storage line says the storage is not reported", call({ tool: 'mcp__forward-compaction-dev__forward_compaction', output: WAITING }), { output: 300, skills: { drops: [], carries: [] } }, drawn([...DONE, T('  frontier stored', { color: 'success' }), T(" · compacts at Claude Code's next ask", DIM), T(' · without objective', { color: 'warning' })], [
@@ -159,7 +159,7 @@ describe('the adapter draws a forward_compaction call as what it did', () => {
     const head = [...DONE, T('  frontier stored', { color: 'success' }), T(' · compacts at the end of this turn', DIM)];
     const changes = [line('orders', EMPTY), line('decisions', EMPTY), line('done', T('1  '), T('+1 [1]', { color: 'success' })), line('remaining', EMPTY), line('blocked', EMPTY), line('findings', EMPTY),
       line('objective', T('set', { color: 'success' })), line('next', T('set', { color: 'success' })), line('storage', NONE), line('load_files', NONE), ...SETTINGS, line('skills', T('drops 1: dataviz', { color: 'error' }))];
-    expect(callKey(input)).toBe('{"objective":"ship it","next":"run the gate","done":{"add":["parser merged"]}}');
+    expect(callKey(input)).toBe('fa45684b'); // FNV-1a of the input's JSON (wake-row.ts `rowKey`)
     expect(await draw('ToolUse', props)).toEqual(drawn(head, [...changes, line('wrote', T('78 chars of arguments')), line('frontier', T('32 chars · 1 item'))]));
     expect(f.invalidated).toEqual([]);
 

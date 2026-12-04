@@ -122,9 +122,15 @@ const isPrompt = (m: WakeMessage): boolean => m.role === 'user' && (m.toolResult
  * Claude Code draws a user row under its row's uuid (a typed prompt under a placeholder id until its row is appended,
  * which can come after the install), so the copy draws nothing under the uuid it entered with. A kept reply's first
  * drawing under an id it was not drawn under before the install is its copy, and draws nothing under that id ever
- * after. Every other drawing is the engine's: a text this process never drew before the install, and every row in a
- * new process (a resumed or reloaded chat), which knows no drawing, so the kept row draws there.
+ * after. Every other drawing is the engine's: a text this process never drew before the install, and every row of a
+ * resumed chat, whose table starts empty and which draws only from its last compaction boundary, so the kept row draws
+ * there once. A reloaded plugin reads the table back from `$.state`.
  */
+/** What `KeptCopies` keeps in the session (`$.state` key `copies`), so a plugin reload still draws a kept message's copy as nothing: each kept message with the ids it was drawn under before its install, the kept prompts whose copy has not entered yet, the ids copies and a wake's facts entered under. What was drawn before an install is the process's alone: drawing writes nothing. */
+export type KeptCopiesTable = { kept: [string, string[]][]; waiting: string[]; entries: string[] };
+
+const strings = (v: unknown): string[] => (Array.isArray(v) ? v.filter((s): s is string => typeof s === 'string') : []);
+
 export class KeptCopies {
   private readonly drawn = new Map<string, Set<string>>();
   private readonly kept = new Map<string, { seen: ReadonlySet<string>; copy?: string }>();
@@ -157,8 +163,32 @@ export class KeptCopies {
   entered(text: string, id: string): void {
     const at = this.waiting.indexOf(text.trim());
     if (at >= 0) this.waiting = this.waiting.filter((_, i) => i !== at);
+    this.built(id);
+  }
+
+  /**
+   * A wake's facts entered main's conversation as row `id`. Claude Code draws a user row quoting a task notification as
+   * that notification's line, so facts holding one that arrived after the call draw it again under the original, which
+   * stays on screen above the install: that row draws nothing. A resumed chat draws nothing before the install, so
+   * there, knowing no such row, the facts draw the line once.
+   */
+  built(id: string): void {
     this.entries.add(id);
     if (this.entries.size > DRAWN_MAX) this.entries.delete(this.entries.values().next().value!);
+  }
+
+  /** The table the session keeps, the newest `DRAWN_MAX` kept messages. */
+  snapshot(): KeptCopiesTable {
+    return { kept: [...this.kept].slice(-DRAWN_MAX).map(([key, { seen }]) => [key, [...seen]]), waiting: [...this.waiting], entries: [...this.entries] };
+  }
+
+  /** Takes back the table the session kept before a plugin reload, read leniently; what this process already holds wins. */
+  restore(table: unknown): void {
+    if (typeof table !== 'object' || table === null) return;
+    const { kept, waiting, entries } = table as Record<string, unknown>;
+    for (const pair of Array.isArray(kept) ? kept : []) if (Array.isArray(pair) && typeof pair[0] === 'string' && !this.kept.has(pair[0])) this.kept.set(pair[0], { seen: new Set(strings(pair[1])) });
+    if (this.waiting.length === 0) this.waiting = strings(waiting);
+    for (const id of strings(entries)) this.entries.add(id);
   }
 
   /** Whether the drawing of `text` under `id` is a kept message's copy, which draws nothing; any other drawing is noted as drawn. */

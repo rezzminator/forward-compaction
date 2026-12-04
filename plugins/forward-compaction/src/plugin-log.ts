@@ -302,6 +302,35 @@ export type PluginLogIo = {
  * shortcut: Claude Code says so only in the message, "$.process.run(/bin/sh) aborted[: still running after {N}ms]"; match a typed abort once it has one. */
 export const runAborted = (cause: string): boolean => /\$\.process\.run\([^)]*\) aborted(: still running after \d+ms)?$/.test(cause);
 
+/** Whether a level-log link writes the rows its burst holds: the only link in the chain, or a burst holding a batch's worth, so rows arriving faster than the chain drains never wait forever. */
+export const levelFlushDue = (links: number, batched: number): boolean => links <= 1 || batched >= APPEND_BATCH_ROWS;
+
+/** How long rows may wait with no write finished before the level log is said stalled: four times an append's 15 s run bound, so a slow write is never one. */
+export const LEVEL_STALL_MS = 60_000;
+
+/** Whether rows waiting since `since` (ms; undefined: none waits) have had no write finish for LEVEL_STALL_MS by `now`. */
+export const levelStalled = (since: number | undefined, now: number): boolean => since !== undefined && now - since >= LEVEL_STALL_MS;
+
+/** The level log's stall clock: a chain that never finishes a write loses every row it holds when the hooks worker ends, so a stall is said once, through the decision log and the screen, never through the chain that stalled. */
+export class LevelStall {
+  private since: number | undefined;
+  private said = false;
+  /** A row enters the chain at `now` (ms) with `rows` already waiting: the stall's screen line and decision row, once per stall, when the wait reached LEVEL_STALL_MS. */
+  arrive(now: number, dir: string | undefined, rows: number): { line: string; row: { event: 'plugin-log-stalled'; dir: string | null; rows: number; waitedMs: number; boundMs: number } } | undefined {
+    const since = this.since;
+    this.since ??= now;
+    if (this.said || since === undefined || !levelStalled(since, now)) return undefined;
+    this.said = true;
+    const waitedMs = now - since;
+    return { line: `forward-compaction: plugin log ${dir} has written nothing for ${Math.round(waitedMs / 1000)} s; ${rows} ${rows === 1 ? 'row waits' : 'rows wait'} in memory, lost if the hooks worker ends`, row: { event: 'plugin-log-stalled', dir: dir ?? null, rows, waitedMs, boundMs: LEVEL_STALL_MS } };
+  }
+  /** A write finished at `now`: rows still chained (`links` > 0) wait from now, and a later stall is said again. */
+  wrote(links: number, now: number): void {
+    this.since = links > 0 ? now : undefined;
+    this.said = false;
+  }
+}
+
 /** Consecutive failed flushes, aborts not counted, before the screen line. */
 export const PLUGIN_LOG_SCREEN_STREAK = 3;
 

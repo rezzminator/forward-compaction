@@ -43,12 +43,13 @@ describe('state retention: session folders unchanged for 30 days go at session s
       const outside = mkdtempSync(join(tmpdir(), 'fc-state-outside-'));
       mkdirSync(join(outside, 'old-linked')); utimesSync(join(outside, 'old-linked'), (now - 60 * day) / 1000, (now - 60 * day) / 1000);
       symlinkSync(outside, join(root, 'linked'));
+      symlinkSync(join(outside, 'old-linked'), join(root, 'app/linked-session'));
       writeFileSync(join(root, 'install-id'), 'id');
       const argv = stateRetentionArgv(`${home}/`, 'own-session');
       expect(argv.slice(3)).toEqual(['state-retention', root, 'own-session', '43200']);
       const out = spawnSync(argv[0]!, argv.slice(1), { cwd: '/', encoding: 'utf8' });
       expect([out.status, out.stderr]).toEqual([0, '']);
-      expect(readdirSync(join(root, 'app')).sort()).toEqual(['edge-session', 'nested-recent', 'own-session']);
+      expect(readdirSync(join(root, 'app')).sort()).toEqual(['edge-session', 'linked-session', 'nested-recent', 'own-session']);
       expect(readdirSync(root).sort()).toEqual(['app', 'install-id', 'linked', 'logs', 'other']);
       expect(readdirSync(join(root, 'other'))).toEqual([]);
       expect(readdirSync(join(root, 'logs'))).toEqual(['decisions']);
