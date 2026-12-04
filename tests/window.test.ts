@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { askPointOf, ceilingTokens, charsPerToken, ignoredBy, partyMarks, RATIO_MIN_GROWTH, RATIO_RANGE, startWarnings, apiChars } from '../plugins/forward-compaction/src/window.ts';
+import { START_END } from '../plugins/forward-compaction/src/kept.ts';
+import { afterEstimate, ESTIMATE_RATIO, askPointOf, ceilingTokens, charsPerToken, ignoredBy, partyMarks, RATIO_MIN_GROWTH, RATIO_RANGE, startWarnings, apiChars } from '../plugins/forward-compaction/src/window.ts';
 
 describe('askPointOf: the ask point from $.session.usage', () => {
   it("is the breakdown's autoCompactThreshold when Claude Code reports one", () => {
@@ -79,6 +80,27 @@ describe('apiChars and charsPerToken: the ratio measured on the growth', () => {
     expect(charsPerToken({ chars: 100_000, tokens: 40_000 }, 110_000, 60_000)).toEqual({ why: 'out-of-range', delta: 0.5 });
     expect(charsPerToken({ chars: 0, tokens: 40_000 }, 20_000, 60_000)).toEqual({ ratio: 1 });
     expect(charsPerToken({ chars: 0, tokens: 40_000 }, 160_000, 60_000)).toEqual({ ratio: 8 });
+  });
+});
+
+describe("afterEstimate: a wake's first reading, estimated at its install", () => {
+  const row = (id: string, tokens: number, kind = 'used') => ({ id, name: id, tokens, kind });
+  const ROWS = [row('system_prompt', 1_000), row('system_tools', 2_000), row('mcp_tools', 3_000), row('memory_files', 4_000), row('skills', 5_000), row('custom_agents', 600), row('mcp_instructions', 700), row('messages', 9_000), row('mcp_tools_deferred', 8_000, 'deferred'), row('autocompact_buffer', 33_000, 'buffer'), row('free_space', 50_000, 'free')];
+  const user = (text: string) => ({ role: 'user' as const, text, toolUses: [] });
+  const WAKE = [user('f'.repeat(3_500)), { role: 'assistant' as const, text: 'a'.repeat(1_000), toolUses: [{ tool_use_id: 't1', tool: 'Read', input: { p: 'x'.repeat(1_492) } }] }, { role: 'user' as const, text: '', toolUses: [], toolResults: [{ tool_use_id: 't1', text: 'r'.repeat(1_000) }] }]; // 7,000 characters
+  const START = [user('B'.repeat(700)), { role: 'assistant' as const, text: START_END, toolUses: [] }];
+  it.each<[string, Parameters<typeof afterEstimate>[0], number | undefined]>([
+    ["main mid-turn: the system prompt, tools and memory files, and the wake's characters at its ratio", { party: 'main', turnStart: false, breakdown: { categories: ROWS }, messages: WAKE, ratio: 3.5 }, 12_000],
+    ["main at a turn's start: every used row but its messages, all the session's first request sent being sent again, never its first reading (a resumed conversation's)", { party: 'main', turnStart: true, first: 140_000, breakdown: { categories: ROWS }, messages: WAKE, ratio: 3.5 }, 18_300],
+    ["main at a turn's start with no breakdown: unknown", { party: 'main', turnStart: true, first: 40_000, messages: WAKE, ratio: 3.5 }, undefined],
+    ['a measured ratio converts the characters', { party: 'main', turnStart: false, breakdown: { categories: ROWS }, messages: WAKE, ratio: 2 }, 13_500],
+    ['an unmeasured ratio converts at ESTIMATE_RATIO', { party: 'main', turnStart: false, breakdown: { categories: ROWS }, messages: WAKE }, 10_000 + Math.ceil(7_000 / ESTIMATE_RATIO)],
+    ['main with no breakdown rows: unknown', { party: 'main', turnStart: false, breakdown: { autoCompactThreshold: 63_000 }, messages: WAKE, ratio: 3.5 }, undefined],
+    ['main with no breakdown: unknown', { party: 'main', turnStart: false, messages: WAKE, ratio: 3.5 }, undefined],
+    ["a sub-agent: its first reading, its kept start not counted again", { party: 'subagent', turnStart: false, first: 30_000, messages: [...START, ...WAKE], ratio: 3.5 }, 32_000],
+    ['a sub-agent with no reading yet: unknown', { party: 'subagent', turnStart: false, messages: WAKE, ratio: 3.5 }, undefined],
+  ])('%s', (_name, given, want) => {
+    expect(afterEstimate(given)).toBe(want);
   });
 });
 

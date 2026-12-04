@@ -537,9 +537,20 @@ frontier was written`), the facts sections and the storage files listed;
 the skills carried whole, by name, as many as fit the row and the rest
 counted. The sizes are the party's last reading before the install and its
 first after it, as Claude Code reported them; a missing reading before is
-said as `unknown`, and until the first request after the install arrives the
-bar says `measured at the next request`; the plugin then asks Claude Code to
-draw the rows again (`$.ui.invalidate('ui.render')`). The card's figures are
+said as `unknown`. Until the first request after the install arrives the bar
+shows the size estimated at the install (` 233k → ≈56k of 1M context`, the
+`≈` marking the estimate; `unknown` when none could be made): what the
+compaction leaves in place, plus the wake's characters at the party's
+measured characters per token (3.5 while unmeasured). For main what stays is
+read from its context breakdown: when a turn's first request measures it (a
+turn-end install, one before a call's `reply` is delivered, `/compact`),
+every used row but the messages; within its turn, the system prompt, tools
+and memory files alone, as Claude Code sends its listings again only with a
+turn's first request. For a sub-agent, whose wake keeps its start, it is the
+party's first reading of the session, taken only while the party is managed
+and has no floor, so after a plugin reload the card says `unknown`.
+Once the request measures it, the plugin asks Claude Code to draw the rows
+again (`$.ui.invalidate('ui.render')`) with the measured size. The card's figures are
 kept per row (`wake-row.ts` `rowKey`, `WakeCard`) in the session's `$.state`
 (`cards`, kept with the conversation), so a plugin reload and a resumed chat
 draw it the same; a row with no card (a session written before 2.12.0, or one

@@ -11,7 +11,7 @@ import { DRAWN, ENV_NAMES, PATHS, PART_CHARS, RECORDED, STATE_KEYS, register as 
 import { contextTokens } from '../plugins/forward-compaction/src/decide.ts';
 import { applyCall, parseCall, toolInput } from '../plugins/forward-compaction/src/frontier.ts';
 import { emptyHeld, renderFrontier, roundPassed } from '../plugins/forward-compaction/src/lists.ts';
-import { WAKE_OPENING } from '../plugins/forward-compaction/src/wake-row.ts';
+import { WAKE_OPENING, type WakeCard } from '../plugins/forward-compaction/src/wake-row.ts';
 import { resolveOptions, subagentWindow } from '../plugins/forward-compaction/src/options.ts';
 import { askPointOf, partyMarks } from '../plugins/forward-compaction/src/window.ts';
 import { modelWindowRequest, parseModelWindow } from '../plugins/forward-compaction/src/model-window.ts';
@@ -296,6 +296,8 @@ export const LIVE_NOT_EXERCISED: Partial<Record<Name, string>> = {
 };
 const LIVE_EXERCISES: readonly Name[] = ALL.filter((name) => LIVE_NOT_EXERCISED[name] === undefined);
 const LIVE = (): Row[] => loadFixture(fixtureOf('2.1.336'));
+/** How far a card's estimate may fall from the size measured after it, as a share of the measurement: the recording's 14 installs fall within 11%. */
+const ESTIMATE_BOUND = 0.15;
 /** A skill.prompt loaded inside a Skill call, with the next wake of the party that made the call: an I5 subject. */
 function skillSubject(view: View): { skill: Invocation; call: Invocation; wake: Invocation } {
   for (const skill of view.filter((i) => i.hook === 'skill.prompt')) {
@@ -386,6 +388,20 @@ describe('replay gate (D19)', { timeout: 120_000 }, () => {
     const S14 = rows.find((r) => r.phase === 'start' && r.hook === 'prompt.submit' && String((r.input as any)?.text).startsWith('Call the Skill tool for forward-compaction:replay-rules.'))!.seq;
     const lines = rows.filter((r) => r.phase === 'draw' && (r.input as any).component === 'ToolUse' && r.seq > S14 && typeof r.result === 'string' && (r.result as string).includes('compacts')).map((r) => (r.result as string).split('\n').find((line) => line.trimStart().startsWith('skills'))?.trim()).slice(0, 2);
     expect(lines).toEqual([`skills     carries 1: ${S} (keep_skills)`, `skills     carries 1: ${S} (keep_skills)`]);
+  });
+
+  it("draws each install's estimated size until its first request measures it, within ESTIMATE_BOUND of that measurement", async () => {
+    // The estimate a card is saved with before its after is measured, and the after measured later, by card, as the replayed plugin saved them.
+    const estimated = new Map<string, number>(), measured = new Map<string, number>();
+    for (const call of (await replay(LIVE())).replayed.flatMap((i) => i.calls).filter((c) => c.path === 'state.set' && (c.args[0] as any)?.key === 'cards')) {
+      for (const [key, card] of Object.entries(call.args[1] as Record<string, WakeCard>)) {
+        if (card.after === undefined && card.estimate !== undefined && !estimated.has(key)) estimated.set(key, card.estimate);
+        if (card.after !== undefined) measured.set(key, card.after);
+      }
+    }
+    const off = [...measured].map(([key, after]) => ({ key, after, estimate: estimated.get(key), off: estimated.has(key) ? Math.abs(estimated.get(key)! - after) / after : Infinity }));
+    expect(off.length).toBe(14);
+    expect(off.filter((o) => o.off > ESTIMATE_BOUND).map((o) => `card ${o.key}: estimate ${o.estimate ?? 'none'}, measured ${o.after}, off ${(o.off * 100).toFixed(1)}%`)).toEqual([]);
   });
 
   it('removing every skill.prompt fails the run naming I5', async () => {

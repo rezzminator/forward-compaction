@@ -53,6 +53,10 @@ export type PartyState = {
   type?: string;
   /** The measured context of the party's last completed request; none from an install until its next reading. */
   reading?: number;
+  /** The party's first reading of the session, kept through its installs (window.ts `afterEstimate`): taken only while it has no floor and is judged `managed`, whose floor is written to its file at once, so a plugin reloaded since, whose party reads its floor from that file, holds none. */
+  first?: number;
+  /** The characters per token its first window measured (window.ts `charsPerToken` on a base at `first`): a later window's growth mixes in the listings Claude Code sends again after a compaction. */
+  firstRatio?: number;
   /** The ratio base (window.ts `charsPerToken`), taken at the party's first reading in its live window; none from any compaction of it until its next reading. */
   base?: RatioBase;
   /** Failed or denied reads of the window for the base since one last succeeded; the next is tried at request `baseRetryAt`, the gap doubling each miss. */
@@ -238,6 +242,7 @@ export class Parties {
     state.reading = tokens;
     state.landing = undefined;
     const first = state.absorbNext, floor = state.held?.floor;
+    if (floor === undefined && state.first === undefined && state.judged === 'managed') state.first = tokens; // an unmanaged party's floor is never written, so after a reload its first reading here would be a mid-run one
     const second = !first && state.held?.settling === true;
     const fell = !first && !second && floor !== undefined && tokens < floor;
     if (first || second || floor === undefined || fell) {

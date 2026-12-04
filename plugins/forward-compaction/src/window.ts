@@ -1,8 +1,9 @@
+import { START_END, tokensOf, type WakeMessage } from './kept';
 import { k } from './nudge';
 import { sizeTokens, type PartySizes, type Size } from './options';
 
 /** `$.session.usage({ breakdown: 'summary' })`'s breakdown, the fields the ask point is read from. */
-export type UsageBreakdown = { autoCompactThreshold?: number; rawMaxTokens?: number; autocompactSource?: string };
+export type UsageBreakdown = { autoCompactThreshold?: number; rawMaxTokens?: number; autocompactSource?: string; /** /context's rows; the after-size estimate reads them (`afterEstimate`). */ categories?: readonly { id?: string; kind?: string; tokens?: number }[] };
 
 /** Where the ask point came from, and what Claude Code left out when it is not its auto-compact threshold. */
 export type AskPoint = { tokens: number; source: 'autoCompactThreshold' | 'rawMaxTokens' | 'window'; missing?: 'breakdown' | 'autoCompactThreshold' };
@@ -84,6 +85,39 @@ export function charsPerToken(base: RatioBase | undefined, chars: number | undef
   if (reading - base.tokens < RATIO_MIN_GROWTH) return { why: 'below-min-growth' };
   const delta = (chars - base.chars) / (reading - base.tokens);
   return delta >= RATIO_RANGE.min && delta <= RATIO_RANGE.max ? { ratio: delta } : { why: 'out-of-range', delta };
+}
+
+/**
+ * The breakdown rows (`ContextCategoryId`) Claude Code sends again in the first request after a compaction that goes on
+ * within a turn: the system prompt, the tool schemas and the memory files, never its listings (skills, agent types,
+ * MCP instructions). As recorded on Claude Code 2.1.336: that request held the memory files' reminder and none of the
+ * listings; a turn's first request carries them all again, as the session's first request did.
+ */
+const RESENT_ROWS: ReadonlySet<string> = new Set(['system_prompt', 'system_tools', 'mcp_tools', 'memory_files']);
+/** Characters per token for an estimate while the party's ratio is unmeasured, a design budget: prose and code tokenize near it. shortcut: one figure for every text; a party with a measured ratio (`charsPerToken`) uses its own. */
+export const ESTIMATE_RATIO = 3.5;
+
+/** A wake's characters, counted as `apiChars` counts a live window: text, tool inputs as JSON, tool results' text. */
+const wakeChars = (messages: readonly WakeMessage[]): number =>
+  messages.reduce((n, m) => n + m.text.length + m.toolUses.reduce((u, use) => u + (use.input === undefined ? 0 : JSON.stringify(use.input).length) + (use.text?.length ?? 0), 0) + (m.toolResults ?? []).reduce((r, result) => r + (result.text?.length ?? 0), 0), 0);
+
+/**
+ * A wake's first reading, estimated at its install with no request: what the compaction leaves in place plus the
+ * wake's characters at the ratio its first window measured (parties.ts `firstRatio`), ESTIMATE_RATIO without one. For
+ * main what stays is its breakdown's rows: every used row but its messages when a turn's first request measures the
+ * wake (`turnStart`: a turn-end install, one before a call's reply is delivered, /compact), which sends again all the
+ * session's first request did, the wake in its conversation's place; within its turn, RESENT_ROWS. The breakdown, never
+ * main's first reading, as after a resume that reading holds the whole resumed conversation. For a sub-agent it is
+ * its first reading of the session (`first`), as its wake keeps its start (kept.ts `keptStart`), whose messages up to
+ * START_END are then not counted again. Undefined when that part is not known: main with no breakdown rows, a
+ * sub-agent with no first reading (a plugin reloaded since it, a party not judged managed).
+ */
+export function afterEstimate(given: { party: 'main' | 'subagent'; turnStart: boolean; breakdown?: UsageBreakdown; first?: number; messages: readonly WakeMessage[]; ratio?: number }): number | undefined {
+  const rows = given.breakdown?.categories?.filter((row) => row.kind === 'used' && (given.turnStart ? row.id !== 'messages' : RESENT_ROWS.has(row.id ?? '')));
+  const left = given.party === 'subagent' ? given.first : rows === undefined || rows.length === 0 ? undefined : rows.reduce((n, row) => n + (row.tokens ?? 0), 0);
+  if (left === undefined) return undefined;
+  const start = given.party === 'main' ? -1 : given.messages.findIndex((m) => m.role === 'assistant' && m.text === START_END);
+  return left + tokensOf(wakeChars(given.messages.slice(start + 1)), given.ratio ?? ESTIMATE_RATIO);
 }
 
 /**

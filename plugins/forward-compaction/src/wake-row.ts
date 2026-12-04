@@ -51,11 +51,11 @@ export const wakeHeld = (messages: readonly unknown[], frontier: string): boolea
 
 /**
  * What an install's card draws, kept for the session by its row's key (`rowKey`): the readings before it and after it
- * (`after` once a request after it measured it), the party's window the bar is scaled to (unknown: the larger reading),
+ * (`after` once a request after it measured it, `estimate` until then), the party's window the bar is scaled to (unknown: the larger reading),
  * its frontier's items and characters (a mechanical wake has none), the facts sections, the storage files listed and the
  * skills carried whole by name.
  */
-export type WakeCard = { before?: number; after?: number; window?: number; items?: number; chars?: number; facts: number; storage: number; skills: string[]; /** The party whose first reading after the install is still to come: the card's `after`. */ party?: string };
+export type WakeCard = { before?: number; after?: number; /** The after-size estimated at the install (window.ts `afterEstimate`), drawn `≈` until `after` is measured. */ estimate?: number; window?: number; items?: number; chars?: number; facts: number; storage: number; skills: string[]; /** The party whose first reading after the install is still to come: the card's `after`. */ party?: string };
 
 /** The key a row's text is kept under in the session's tables: FNV-1a, 32 bits, hex, so a key costs eight characters whatever the text's length; hand-written as no runtime hash reaches a hooks module. */
 export function rowKey(text: string): string {
@@ -72,12 +72,13 @@ const DIM = { dimColor: true };
 const cell = (value: string, props: RowNode['props'] = {}): RowNode => ({ type: 'Text', props, children: [value] });
 const cardRow = (...cells: RowNode[]): RowNode => ({ type: 'Text', props: {}, children: cells });
 
-/** The bar: the context after the install (theme `success`), what the install freed (dim), the window left (dim dots), scaled to the window, else to the larger reading. */
-function cardBar({ before, after, window }: WakeCard): RowNode | undefined {
-  if (before === undefined && after === undefined) return undefined;
-  const scale = window ?? Math.max(before ?? 0, after ?? 0), cells = (tokens: number): number => Math.min(BAR_CELLS, tokens > 0 ? Math.max(1, Math.round((tokens / scale) * BAR_CELLS)) : 0);
-  const kept = after === undefined ? 0 : cells(after), upTo = Math.max(kept, before === undefined ? kept : cells(before));
-  const label = ` ${before === undefined ? 'unknown' : k(before)} → ${after === undefined ? 'measured at the next request' : `${k(after)}${window === undefined ? '' : ` of ${k(window)}`} context`}`;
+/** The bar: the context after the install (theme `success`), measured, else estimated (`≈`), what the install freed (dim), the window left (dim dots), scaled to the window, else to the larger reading. */
+function cardBar({ before, after, estimate, window }: WakeCard): RowNode | undefined {
+  const now = after ?? estimate;
+  if (before === undefined && now === undefined) return undefined;
+  const scale = window ?? Math.max(before ?? 0, now ?? 0), cells = (tokens: number): number => Math.min(BAR_CELLS, tokens > 0 ? Math.max(1, Math.round((tokens / scale) * BAR_CELLS)) : 0);
+  const kept = now === undefined ? 0 : cells(now), upTo = Math.max(kept, before === undefined ? kept : cells(before));
+  const label = ` ${before === undefined ? 'unknown' : k(before)} → ${after !== undefined ? k(after) : estimate !== undefined ? `≈${k(estimate)}` : 'unknown'}${window === undefined ? '' : ` of ${k(window)}`} context`;
   return cardRow(cell('  '), cell('█'.repeat(kept), { color: 'success' }), cell('█'.repeat(upTo - kept), DIM), cell('·'.repeat(BAR_CELLS - upTo), DIM), cell(label));
 }
 

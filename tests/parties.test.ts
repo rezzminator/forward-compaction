@@ -36,6 +36,17 @@ describe('Parties state', () => {
     expect(parties.get('main').reading).toBe(60_000);
     expect(parties.get('agent:a1').reading).toBe(10_000);
   });
+
+  it("keeps a managed party's first reading of the session through its installs, and takes none once its floor came from its file (a reloaded plugin) or for a party not managed, whose floor no file keeps", () => {
+    const parties = new Parties();
+    for (const [key, judged] of [['main', 'managed'], ['agent:a1', 'managed'], ['agent:a2', 'ignored'], ['agent:a3', 'unknown']] as const) parties.get(key).judged = judged;
+    parties.read('main', 32_000);
+    parties.installed('main');
+    parties.read('main', 30_000);
+    parties.get('agent:a1').held = { ...emptyHeld(), floor: 31_000 };
+    for (const key of ['agent:a1', 'agent:a2', 'agent:a3']) parties.read(key, 90_000);
+    expect(['main', 'agent:a1', 'agent:a2', 'agent:a3'].map((key) => parties.get(key).first)).toEqual([32_000, undefined, undefined, undefined]);
+  });
 });
 
 describe('ignored and windowUnknown (Ignored models)', () => {

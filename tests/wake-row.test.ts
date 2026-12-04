@@ -49,10 +49,25 @@ describe("wakeRow: a wake's card, at most four rows of at most 80 columns", () =
       rowOf(T('  frontier 22 items · 6,358 chars · 14 facts · 1 storage file', DIM)),
       rowOf(T('  skills carried: law:prompt, pfm', DIM)),
     )],
-    ['a frontier not measured yet, with no skills or storage and an unknown window: the bar scaled to the reading before', row(FRONTIER, { origin: { kind: 'coordinator' } }), { before: 90_000, items: 1, chars: 40, facts: 3, storage: 0, skills: [] }, card(
+    ['a frontier not measured yet, with no skills or storage and an unknown window: the bar filled to its estimate, scaled to the reading before', row(FRONTIER, { origin: { kind: 'coordinator' } }), { before: 90_000, estimate: 31_000, items: 1, chars: 40, facts: 3, storage: 0, skills: [] }, card(
       rowOf(T('forward-compaction installed the frontier', { color: 'success' }), T(' · ctrl+o shows it in full', DIM)),
-      bar(0, 30, 0, ' 90k → measured at the next request'),
+      bar(10, 20, 0, ' 90k → ≈31k context'),
       rowOf(T('  frontier 1 item · 40 chars · 3 facts', DIM)),
+    )],
+    ['a frontier neither measured nor estimated: its size after unknown', row(FRONTIER), { before: 90_000, window: 1_000_000, items: 1, chars: 40, facts: 3, storage: 0, skills: [] }, card(
+      rowOf(T('forward-compaction installed the frontier', { color: 'success' }), T(' · ctrl+o shows it in full', DIM)),
+      bar(0, 3, 27, ' 90k → unknown of 1M context'),
+      rowOf(T('  frontier 1 item · 40 chars · 3 facts', DIM)),
+    )],
+    ['a measured size replaces the estimate', row(FRONTIER), { ...FULL, estimate: 60_000, skills: [] }, card(
+      rowOf(T('forward-compaction installed the frontier', { color: 'success' }), T(' · ctrl+o shows it in full', DIM)),
+      bar(1, 8, 21, ' 312k → 41k of 1M context'),
+      rowOf(T('  frontier 22 items · 6,358 chars · 14 facts · 1 storage file', DIM)),
+    )],
+    ['a mechanical wake not measured yet: its estimate', row(MECHANICAL), { before: 125_000, estimate: 38_000, window: 200_000, facts: 5, storage: 0, skills: [] }, card(
+      rowOf(T('forward-compaction compacted mechanically', { color: 'warning' }), T(' · ctrl+o shows its note in full', DIM)),
+      bar(6, 13, 11, ' 125k → ≈38k of 200k context'),
+      rowOf(T('  no frontier was written · 5 facts', DIM)),
     )],
     ['a mechanical wake: no frontier, its note named', row(MECHANICAL), { before: 125_000, after: 38_000, window: 200_000, facts: 5, storage: 0, skills: [] }, card(
       rowOf(T('forward-compaction compacted mechanically', { color: 'warning' }), T(' · ctrl+o shows its note in full', DIM)),

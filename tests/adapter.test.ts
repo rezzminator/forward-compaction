@@ -611,7 +611,8 @@ describe('audit r4: readings only, measured landed lines, the milestone nudge, l
 
   it('M2 writes the landed line at the first reading after the install, measured, beside a landed row, and its card draws the same after a plugin reload and a resume', async () => {
     const state = new Map<string, { value: unknown; version: number; lasts?: string }>(), f = await begin({ state }), cardsKey = JSON.stringify({ plugin: 'forward-compaction', key: 'cards' });
-    const head: string = (await installAgent(f)).messages.find((m: { text: string }) => m.text.startsWith('[forward-compaction: frontier]')).text;
+    const head: string = (await installAgent(f)).messages.find((m: { text: string }) => m.text.startsWith('[forward-compaction: frontier]')).text, props = { text: head, origin: { kind: 'coordinator' }, isExpanded: false }, draw = (g: Fake) => g.dispatch('ui.render', { surface: 'terminal', component: 'UserMessage', requestId: 'm1', props }, async () => 'the engine');
+    const pending = { before: 64_000, estimate: 64_326, window: 1_000_000, items: 2, chars: 50, facts: 0, storage: 0, skills: [] }; expect([await draw(f), await draw(await begin({ state }))]).toEqual([wakeRow(props, pending), wakeRow(props, pending)]); // until a request measures it, the card draws the size estimated at the install, the same after a plugin reload
     // The first request after the install: 41k of context, 30k of it read from the prompt cache and 10,998 written; one landed line at that reading, never at the second.
     await f.dispatch('turn.step', { turnId: 't1', index: 0, model: 'claude-sonnet-4-5', messageCount: 4, agentId: A1 }, async () => ({ turnId: 't1', index: 0, answer: '', toolUses: [], stopReason: 'tool_use', usage: { input_tokens: 2, cache_read_input_tokens: 30_000, cache_creation_input_tokens: 10_998 } }));
     await step(f, 42_000, A1);
@@ -620,7 +621,6 @@ describe('audit r4: readings only, measured landed lines, the milestone nudge, l
     expect([all.filter((r) => r.event === 'compact' && r.decision === 'install').length, all.filter((r) => r.event === 'landed')]).toEqual([1, [expect.objectContaining({ party: `agent:${A1}`, kind: 'frontier', before: 64_000, after: 41_000, read: 30_000, written: 10_998 })]]);
     // The wake's folded row draws those sizes as its card, kept in the session's state, so the reloaded plugin draws it the same; Claude Code was asked once, at the measuring, to draw the rows again.
     const card = { before: 64_000, after: 41_000, window: 1_000_000, items: 2, chars: 50, facts: 0, storage: 0, skills: [] };
-    const props = { text: head, origin: { kind: 'coordinator' }, isExpanded: false }, draw = (g: Fake) => g.dispatch('ui.render', { surface: 'terminal', component: 'UserMessage', requestId: 'm1', props }, async () => 'the engine');
     expect([await draw(f), await draw(await begin({ state }))]).toEqual([wakeRow(props, card), wakeRow(props, card)]);
     // A resume brings back only what was kept with the conversation: the cards, never the kept copies, whose originals a resumed chat does not draw. A reloaded plugin that could not read the tables writes nothing over them, however much it installs.
     const kept = new Map([...state].filter(([, held]) => held.lasts === 'transcript')), cards = state.get(cardsKey);
