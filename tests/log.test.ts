@@ -35,6 +35,13 @@ describe('sessionLogPath', () => {
   });
 });
 
+describe('decision log rows', () => {
+  it('names the writing version right after ts', () => {
+    expect(future.decisionLine?.({ event: 'start', ts: '2026-12-01T10:00:00.000Z', party: 'main' }, '1.2.3')).toBe('{"ts":"2026-12-01T10:00:00.000Z","version":"1.2.3","event":"start","party":"main"}');
+    expect(future.decisionLine?.({ ts: 'b', event: 'skips', count: 2 }, '1.2.3')).toBe('{"ts":"b","version":"1.2.3","event":"skips","count":2}');
+  });
+});
+
 describe('decision events in the level files', () => {
   it.each([
     ...['turn-end-rejected', 'tool-register-failed', 'look-back-manual-error', 'option-error'].map((event) => [event, 'error', event, {}] as [string, string, string, Record<string, unknown>]),
@@ -85,7 +92,7 @@ describe('decision events in the level files', () => {
     expect(log.outsideCause(error)).toBe(outside);
   });
   it('stamps a folded skips row with its streak\'s time and any other row with the writing time', () => {
-    const stamp = (fields: object, now: number) => JSON.parse(levelRow({ plugin: 'p', level: 'info', event: 'skips', msg: 'm', where: 'w', ...fields }, now)).ts;
+    const stamp = (fields: object, now: number) => JSON.parse(levelRow({ plugin: 'p', version: '1.2.3', level: 'info', event: 'skips', msg: 'm', where: 'w', ...fields }, now)).ts;
     const late = Date.parse('2026-10-24T00:06:52.411Z');
     expect(stamp({}, late)).toBe('2026-10-24T00:06:52.411Z');
     expect(stamp({ ts: '2026-10-24T00:06:25.004Z' }, late)).toBe('2026-10-24T00:06:25.004Z');
