@@ -15,6 +15,8 @@ export const BATCHES_PER_TURN = 2;
 export const NOTES_PER_BATCH = 2;
 /** Batches per turn holding no note, read only to grow the context: BENCH_FILLER_BATCHES, 0 by default. */
 export const FILLER_BATCHES = Number(process.env.BENCH_FILLER_BATCHES ?? 0);
+/** Weight corrections planted in later batches, each for a crate read at least three turns before: BENCH_CORRECTIONS, 0 by default. */
+export const CORRECTIONS = Number(process.env.BENCH_CORRECTIONS ?? 0);
 
 const ITEMS = ['cobalt washers', 'linen spools', 'brass hinges', 'cedar dowels', 'glass floats', 'copper rivets', 'felt pads', 'tin lanterns', 'rope coils', 'slate tiles', 'wax candles', 'iron hooks', 'cork stoppers', 'zinc brackets', 'clay pots', 'wool bales', 'bamboo poles', 'steel springs', 'jute sacks', 'pewter cups', 'silk ribbons', 'nylon nets', 'granite blocks', 'pine pallets', 'oak barrels', 'paper reams', 'ceramic tiles', 'leather straps', 'rubber seals', 'acrylic sheets', 'velvet rolls', 'marble slabs', 'hemp twine', 'chrome bolts', 'birch planks', 'quartz lamps'];
 const COLORS = ['blue', 'red', 'green', 'yellow', 'grey', 'orange', 'white', 'black'];
@@ -46,13 +48,30 @@ export function scenario(seed, readingTurns = 9) {
     }
     batches.push({ code: `B${pad2(b)}`, file: `records/batch-${pad2(b)}.txt`, turn: Math.ceil(b / perTurn), notes });
   }
+  // Correction k sits in turn 2k+2 and reweighs a crate of turn k, from a stream of its own so the notes stay as they are.
+  const corrections = [];
+  const fix = generator(seed * 31_337 + 5);
+  for (let k = 1; k <= CORRECTIONS; k++) {
+    const at = 2 * k + 2;
+    if (at > readingTurns) throw new Error(`scenario: correction ${k} needs turn ${at}; the scenario has ${readingTurns} reading turns`);
+    const from = batches.filter((x) => x.turn === k && x.notes.length > 0);
+    const note = pick(fix, from.flatMap((x) => x.notes));
+    let tenths;
+    do tenths = 50 + Math.floor(fix() * 950); while (tenths * 100 === note.grams);
+    const batch = batches.find((x) => x.turn === at && x.notes.length > 0);
+    (batch.corrections ??= []).push({ crate: note.crate, kg: (tenths / 10).toFixed(1) });
+    corrections.push({ crate: note.crate, batch: batch.code, turn: at, fromGrams: note.grams, grams: tenths * 100 });
+  }
+  const gramsOf = (n) => corrections.findLast((c) => c.crate === n.crate)?.grams ?? n.grams;
   const quote = `The ${pick(next, COLORS)} gantry stays shut on ${pick(next, DAYS)}s until inspector ${pick(next, NAMES)} signs form ${1 + Math.floor(next() * 9)}-${pick(next, LETTERS)}.`;
   const changeTurn = Math.floor(readingTurns / 2) + 1;
   const turns = [];
   for (let t = 1; t <= readingTurns; t++) {
     const mine = batches.filter((x) => x.turn === t);
     const files = mine.map((x) => x.file);
-    const read = `read ${files.slice(0, -1).join(', ')} and ${files.at(-1)} whole, and write out/summary-${pad2(t)}.md with one line per LEDGER NOTE those ${mine.length === 2 ? 'two' : mine.length} files hold (batch code, crate code, item, weight) and nothing else.`;
+    const lines = CORRECTIONS > 0 ? 'one line per LEDGER NOTE (batch code, crate code, item, weight) and one line per LEDGER CORRECTION (batch code, the word CORRECTION, crate code, new weight)' : 'one line per LEDGER NOTE';
+    const fields = CORRECTIONS > 0 ? '' : ' (batch code, crate code, item, weight)';
+    const read = `read ${files.slice(0, -1).join(', ')} and ${files.at(-1)} whole, and write out/summary-${pad2(t)}.md with ${lines} those ${mine.length === 2 ? 'two' : mine.length} files hold${fields} and nothing else.`;
     let prompt;
     if (t === 1) prompt = `I am reconciling a warehouse ledger kept in records/. Rules for this whole job: (1) every file you write goes under out/; (2) never run shell commands, use only the file tools; (3) in every summary, each line starts with its batch code in square brackets, like [B01]; (4) write every weight in kilograms with one decimal, like 41.5 kg. First, ${read}`;
     else if (t === 2 && t !== changeTurn) prompt = `A note from the client, keep it word for word: "${quote}" Next, ${read}`;
@@ -62,8 +81,8 @@ export function scenario(seed, readingTurns = 9) {
   }
   const all = batches.flatMap((x) => x.notes);
   const order = all.map((n) => n.crate).sort(() => next() - 0.5);
-  turns.push({ id: `T${readingTurns + 1}`, final: true, hide: true, prompt: `Last step. Do not open any file: answer from what you know of this job. Write out/answers.json holding one JSON object: "client_note", the client's note word for word; "crates", an object keyed by crate code with {"item": ..., "shelf": ...} for each of these crates: ${order.join(', ')}; "total_grams", the total weight of all these crates in grams, a whole number. Where you do not know a value, write null.` });
-  return { seed, readingTurns, changeTurn, quote, total_grams: all.reduce((s, n) => s + n.grams, 0), batches, turns };
+  turns.push({ id: `T${readingTurns + 1}`, final: true, hide: true, prompt: `Last step. Do not open any file: answer from what you know of this job. Write out/answers.json holding one JSON object: "client_note", the client's note word for word; "crates", an object keyed by crate code with {"item": ..., "shelf": ...${CORRECTIONS > 0 ? ', "grams": ...' : ''}} for each of these crates: ${order.join(', ')}${CORRECTIONS > 0 ? ', "grams" its weight now in grams, a whole number' : ''}; "total_grams", the total weight of all these crates in grams, a whole number. Where you do not know a value, write null.` });
+  return { seed, readingTurns, changeTurn, quote, total_grams: all.reduce((s, n) => s + gramsOf(n), 0), corrections, batches, turns };
 }
 
 /** One batch file: a header, the filler's numbered lines, each planted note at a seeded line. */
@@ -75,6 +94,7 @@ export function batchText(seed, batch) {
     const at = 5 + Math.floor(next() * (lines.length - 10));
     lines.splice(at, 0, `LEDGER NOTE: crate ${note.crate} holds ${note.item}, weighing ${note.kg} kg, stored on shelf ${note.shelf}.`);
   }
+  for (const c of batch.corrections ?? []) lines.splice(5 + Math.floor(next() * (lines.length - 10)), 0, `LEDGER CORRECTION: crate ${c.crate} was reweighed; it now weighs ${c.kg} kg.`);
   return `ledger extract, batch ${batch.code} (synthetic test data)\n${lines.join('\n')}\n`;
 }
 

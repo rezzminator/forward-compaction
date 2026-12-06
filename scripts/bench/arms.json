@@ -172,6 +172,24 @@
       "model": "haiku",
       "window": 205000,
       "env": {}
+    },
+    {
+      "name": "horizon-native",
+      "plugin": false,
+      "model": "sonnet",
+      "effort": "medium",
+      "window": 143000,
+      "env": {}
+    },
+    {
+      "name": "horizon-fc",
+      "plugin": true,
+      "model": "sonnet",
+      "effort": "medium",
+      "env": {
+        "FORWARD_COMPACTION_MAIN_NUDGE_START": "50000",
+        "FORWARD_COMPACTION_MAIN_NUDGE_EVERY": "10000"
+      }
     }
   ]
 }
