@@ -4,7 +4,7 @@
 #
 # Files:
 #   bench.sh        this front door: run, score, report, arms
-#   arms.json       the arms, by data: name, whether the plugin loads, its compaction window (default 100000), extra environment pairs;
+#   arms.json       the arms, by data: name, whether the plugin loads, its model (default sonnet), its compaction window (default 100000), extra environment pairs;
 #                   a wording arm adds its scenario (keep|storage), effort, and the base commit and wording its plugin snapshot runs
 #   scenario.mjs    the scenario for one seed: records with planted facts, truth.json, turns.json (filler from ../replay/filler.mjs);
 #                   the wording scenarios keep (keep_skills) and storage (storage and look_back) too

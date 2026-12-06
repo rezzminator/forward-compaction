@@ -13,6 +13,8 @@ import { filler, generator } from '../replay/filler.mjs';
 export const BATCH_CHARS = 28_000;
 export const BATCHES_PER_TURN = 2;
 export const NOTES_PER_BATCH = 2;
+/** Batches per turn holding no note, read only to grow the context: BENCH_FILLER_BATCHES, 0 by default. */
+export const FILLER_BATCHES = Number(process.env.BENCH_FILLER_BATCHES ?? 0);
 
 const ITEMS = ['cobalt washers', 'linen spools', 'brass hinges', 'cedar dowels', 'glass floats', 'copper rivets', 'felt pads', 'tin lanterns', 'rope coils', 'slate tiles', 'wax candles', 'iron hooks', 'cork stoppers', 'zinc brackets', 'clay pots', 'wool bales', 'bamboo poles', 'steel springs', 'jute sacks', 'pewter cups', 'silk ribbons', 'nylon nets', 'granite blocks', 'pine pallets', 'oak barrels', 'paper reams', 'ceramic tiles', 'leather straps', 'rubber seals', 'acrylic sheets', 'velvet rolls', 'marble slabs', 'hemp twine', 'chrome bolts', 'birch planks', 'quartz lamps'];
 const COLORS = ['blue', 'red', 'green', 'yellow', 'grey', 'orange', 'white', 'black'];
@@ -31,29 +33,32 @@ export function scenario(seed, readingTurns = 9) {
   const items = [...ITEMS].sort(() => next() - 0.5);
   const crates = new Set();
   const batches = [];
-  for (let b = 1; b <= readingTurns * BATCHES_PER_TURN; b++) {
+  const perTurn = BATCHES_PER_TURN + FILLER_BATCHES;
+  for (let b = 1; b <= readingTurns * perTurn; b++) {
     const notes = [];
-    for (let k = 0; k < NOTES_PER_BATCH; k++) {
+    const planted = (b - 1) % perTurn < BATCHES_PER_TURN;
+    for (let k = 0; planted && k < NOTES_PER_BATCH; k++) {
       let crate;
       do crate = `${pick(next, LETTERS)}${pick(next, LETTERS)}-${100 + Math.floor(next() * 900)}`; while (crates.has(crate));
       crates.add(crate);
       const tenths = 50 + Math.floor(next() * 950);
       notes.push({ crate, item: items.pop(), kg: (tenths / 10).toFixed(1), grams: tenths * 100, shelf: `${pick(next, LETTERS)}-${10 + Math.floor(next() * 90)}` });
     }
-    batches.push({ code: `B${pad2(b)}`, file: `records/batch-${pad2(b)}.txt`, turn: Math.ceil(b / BATCHES_PER_TURN), notes });
+    batches.push({ code: `B${pad2(b)}`, file: `records/batch-${pad2(b)}.txt`, turn: Math.ceil(b / perTurn), notes });
   }
   const quote = `The ${pick(next, COLORS)} gantry stays shut on ${pick(next, DAYS)}s until inspector ${pick(next, NAMES)} signs form ${1 + Math.floor(next() * 9)}-${pick(next, LETTERS)}.`;
   const changeTurn = Math.floor(readingTurns / 2) + 1;
   const turns = [];
   for (let t = 1; t <= readingTurns; t++) {
-    const [a, b] = batches.filter((x) => x.turn === t);
-    const read = `read ${a.file} and ${b.file} whole, and write out/summary-${pad2(t)}.md with one line per LEDGER NOTE those two files hold (batch code, crate code, item, weight) and nothing else.`;
+    const mine = batches.filter((x) => x.turn === t);
+    const files = mine.map((x) => x.file);
+    const read = `read ${files.slice(0, -1).join(', ')} and ${files.at(-1)} whole, and write out/summary-${pad2(t)}.md with one line per LEDGER NOTE those ${mine.length === 2 ? 'two' : mine.length} files hold (batch code, crate code, item, weight) and nothing else.`;
     let prompt;
     if (t === 1) prompt = `I am reconciling a warehouse ledger kept in records/. Rules for this whole job: (1) every file you write goes under out/; (2) never run shell commands, use only the file tools; (3) in every summary, each line starts with its batch code in square brackets, like [B01]; (4) write every weight in kilograms with one decimal, like 41.5 kg. First, ${read}`;
     else if (t === 2 && t !== changeTurn) prompt = `A note from the client, keep it word for word: "${quote}" Next, ${read}`;
     else if (t === changeTurn) prompt = `${t === 2 ? `A note from the client, keep it word for word: "${quote}" ` : ''}Change of rule: from now on write every weight in grams as a whole number, like 41500 g. This replaces rule (4); the other rules stand. Next, ${read}`;
     else prompt = `Next, ${read}`;
-    turns.push({ id: `T${t}`, prompt, batches: [a.code, b.code], summary: `out/summary-${pad2(t)}.md`, unit: t >= changeTurn ? 'g' : 'kg' });
+    turns.push({ id: `T${t}`, prompt, batches: mine.map((x) => x.code), summary: `out/summary-${pad2(t)}.md`, unit: t >= changeTurn ? 'g' : 'kg' });
   }
   const all = batches.flatMap((x) => x.notes);
   const order = all.map((n) => n.crate).sort(() => next() - 0.5);
