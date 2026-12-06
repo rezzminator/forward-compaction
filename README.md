@@ -7,7 +7,7 @@
 [![Claude Code plugin](https://img.shields.io/badge/Claude%20Code-plugin-D97757)](https://docs.claude.com/en/docs/claude-code/plugins)
 [![Version](https://img.shields.io/badge/version-2.12.1-blue)](./CHANGELOG.md)
 [![License: MIT](https://img.shields.io/badge/license-MIT-green)](./LICENSE)
-[![Tests](https://img.shields.io/badge/tests-1474%20passing-brightgreen)](#development)
+[![Tests](https://img.shields.io/badge/tests-1476%20passing-brightgreen)](#development)
 [![Built with Professor](https://img.shields.io/badge/built%20with-Professor-8A2BE2)](https://github.com/rezzminator/professor)
 
 </div>
@@ -209,7 +209,8 @@ A **size** is a token count (`100000`), a number with a k or m suffix (`100k`, `
 | `FORWARD_COMPACTION_SUBAGENT_NUDGE_START` | size | `165k` | A sub-agent's context, a token count the same on every max context, at which it is first nudged; after a compaction the next nudge waits for this much growth past its first reading. On a 200k max context it lies past the 160k ceiling, so that sub-agent is never nudged and is compacted mechanically at 160k; on 1M it is nudged at 165k, then 230k. Decides nothing while the room is set. |
 | `FORWARD_COMPACTION_SUBAGENT_NUDGE_EVERY` | size | `65k` | How much a sub-agent's context grows between nudges. |
 | `FORWARD_COMPACTION_CEILING_NATIVE` | flag | `0` | `1`: at the ceiling with no handoff, Claude Code's own summary runs instead of the automatic compaction. |
-| `FORWARD_COMPACTION_IGNORE_MODELS` | model list | `haiku` | Models that get no nudge and are compacted automatically at their ceiling; a handoff they write still installs ([Ignored models](./docs/spec.md#ignored-models)). |
+| `FORWARD_COMPACTION_IGNORE_MODELS` | model list | `haiku` | Models that get no nudge and are compacted by Claude Code's own summary at `FORWARD_COMPACTION_IGNORE_CEILING`; a handoff they write still installs ([Ignored models](./docs/spec.md#ignored-models)). |
+| `FORWARD_COMPACTION_IGNORE_CEILING` | size | `250000` | The ceiling of every party, main chat and sub-agent, on an ignored model: Claude Code's own summary runs there, whatever `FORWARD_COMPACTION_CEILING_NATIVE` says, never the automatic compaction; the party's own ceiling applies when it is lower (160k on a 200k sub-agent). Below it, its compaction asks are held. Claude Code must ask past it: with `CLAUDE_CODE_AUTO_COMPACT_WINDOW` at `100000` it asks before every request from about 63k. |
 | `FORWARD_COMPACTION_KEEP_SKILLS` | name list | `none` | Skills and commands whose text every compaction carries whole, comma-separated, `*` for all of them; a skill file's `forward-compaction-keep: true` frontmatter does the same. Every other one is listed by name and description. |
 | `FORWARD_COMPACTION_SUBAGENT_CALL_COMPACTS` | name list | `none` | Agent types, comma-separated (`flights:lander`), whose forward_compaction call compacts at any context size: for an agent whose definition tells it when to shed its context. A sub-agent of any other type compacts only from its nudge start on; below it, a call only updates its frontier. |
 | `FORWARD_COMPACTION_FRONTIER_WARN_CHARS` | character count | `12000` | The size of the frontier the plugin holds (every live item, the objective and next) past which a forward_compaction result asks for a shorter objective and next, when the frontier holds no list item; a frontier whose lists hold items is asked nothing. Nothing is cut and no call is refused. |

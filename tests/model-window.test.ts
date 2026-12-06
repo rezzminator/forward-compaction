@@ -158,7 +158,6 @@ describe("a sub-agent measured against its own model's window, no max context se
     ['claude-fable-5-2', 'claude-sonnet-5-5'],
     ['claude-opus-5-5', 'claude-fable-5-2'],
     ['claude-sonnet-5-5', 'claude-fable-5-2'],
-    ['claude-haiku-5-5', 'claude-opus-5-5'],
   ])("holds a %s sub-agent's ask at 700k and gives it the mechanical wake at its 800k ceiling, under a %s main chat reporting 200k", async (model, mainModel) => {
     const f = await begin();
     await step(f, 20_000, mainModel);
@@ -177,8 +176,20 @@ describe("a sub-agent measured against its own model's window, no max context se
     expect(f.fetches).toEqual([request(model)]);
   });
 
+  it("holds a claude-haiku-5-5 sub-agent, on the ignore list, measured against its 1M window, one token below the 250k ignore ceiling, and passes its ask to Claude Code's own summary at 250k", async () => {
+    const f = await begin();
+    await step(f, 20_000, 'claude-opus-5-5');
+    await step(f, 249_999, 'claude-haiku-5-5', A1);
+    expect(await ask(f)).toEqual({ skip: "forward-compaction: holding Claude Code's compaction for general-purpose a1b2c3: its model is on the ignore list, so Claude Code's own summary compacts it at its ceiling" });
+    await step(f, 250_000, 'claude-haiku-5-5', A1);
+    expect(await ask(f)).toEqual({ skip: 'native ran' });
+    const all = await rows(f);
+    expect(windowRows(all)).toEqual([{ event: 'window', party: PARTY, label: LABEL, model: 'claude-haiku-5-5', maxContext: 1_000_000, source: 'models-api', ceiling: 250_000 }]);
+    expect(compactRows(all)).toEqual([['skip', 249_999, 250_000], ['native', 250_000, 250_000]]);
+  });
+
   it("measures a 200k model against 200k under a 1M main chat, and a sub-agent on main's own model id against main's reported window with no lookup", async () => {
-    const f = await begin({ window: 1_000_000 });
+    const f = await begin({ window: 1_000_000, env: { FORWARD_COMPACTION_IGNORE_MODELS: '' } }); // a managed party: the Models API lists this Haiku at 200k
     await step(f, 20_000, 'claude-fable-5-2');
     await step(f, 160_000, 'claude-haiku-4-5-20251001', A1);
     expect(fromFacts(await ask(f))[1]!.text).toMatch(/Your context reached 160k tokens, past the 160k ceiling/);

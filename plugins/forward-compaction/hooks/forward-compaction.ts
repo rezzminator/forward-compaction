@@ -20,7 +20,7 @@ import { askAborted, forwardAborted, callWaits, decide, replyStep, installWarnin
 import { callCompacts, DEFAULT_TOOL, k, noticeFor, nudgeLevel, nudgeStart } from '../src/nudge';
 import { forkEndLine, forkIdle, forkPrompt, forkReply, forkRow, forkStartLine, forkTrailing, type ForkFailure, type ForkRowInput } from '../src/fork';
 import { heldShown, Parties, type Judging } from '../src/parties';
-import { afterEstimate, askPointOf, charsPerToken, partyMarks, startWarnings, apiChars, type AskPoint, type Marks, type UsageBreakdown } from '../src/window';
+import { afterEstimate, askPointOf, charsPerToken, ignoredMarks, partyMarks, startWarnings, apiChars, type AskPoint, type Marks, type UsageBreakdown } from '../src/window';
 import { unseenCompaction } from '../src/unseen';
 import { parseLookBack, boundaryArgv, boundaryLine, searchArgv, entryArgv, namesArgv, processOutput, parseEntries, toolNames, resultIds, searchResults, entryResult, manualTranscriptCall, lookBackNotice, findTranscriptArgv, firstFound, type LookBackResult } from '../src/look-back';
 import { DecisionWriteError, hookRow, sessionLogPath, runCwd, retentionArgv, DECISION_HOLD_ROWS, decisionFailure, endReport, SkipFold, sessionLogId, pluginLogEvent, decisionLine, pluginLogDiagnostic, decisionAppend, levelShown, outsideCause, type LogHost } from '../src/log';
@@ -261,8 +261,7 @@ function warnOnce(st: State, $: EngineInterface, where: string, key: string, lin
 
 /** The environment variable of each option, by name. Claude Code reads only a name spelled as a string literal, so each is written out twice here (the key and the call); a test holds them to `OPTION_ENV`. */
 async function readOptionEnv($: EngineInterface): Promise<Pick<OptionEnvironment, 'vars' | 'readErrors'>> {
-  const env = { vars: {} as Record<string, string>, readErrors: [] as string[] };
-  const readOptionVar = (name: string, get: () => Promise<string | undefined>): Promise<void> => readOptionVarInto(env, name, get);
+  const env = { vars: {} as Record<string, string>, readErrors: [] as string[] }, readOptionVar = (name: string, get: () => Promise<string | undefined>): Promise<void> => readOptionVarInto(env, name, get);
   await Promise.all([
     readOptionVar('FORWARD_COMPACTION_MAIN_MAX_CONTEXT', () => $.env.get('FORWARD_COMPACTION_MAIN_MAX_CONTEXT')),
     readOptionVar('FORWARD_COMPACTION_MAIN_CEILING', () => $.env.get('FORWARD_COMPACTION_MAIN_CEILING')),
@@ -277,6 +276,7 @@ async function readOptionEnv($: EngineInterface): Promise<Pick<OptionEnvironment
     readOptionVar('FORWARD_COMPACTION_SUBAGENT_NUDGE_EVERY', () => $.env.get('FORWARD_COMPACTION_SUBAGENT_NUDGE_EVERY')),
     readOptionVar('FORWARD_COMPACTION_CEILING_NATIVE', () => $.env.get('FORWARD_COMPACTION_CEILING_NATIVE')),
     readOptionVar('FORWARD_COMPACTION_IGNORE_MODELS', () => $.env.get('FORWARD_COMPACTION_IGNORE_MODELS')),
+    readOptionVar('FORWARD_COMPACTION_IGNORE_CEILING', () => $.env.get('FORWARD_COMPACTION_IGNORE_CEILING')),
     readOptionVar('FORWARD_COMPACTION_KEEP_SKILLS', () => $.env.get('FORWARD_COMPACTION_KEEP_SKILLS')),
     readOptionVar('FORWARD_COMPACTION_SUBAGENT_CALL_COMPACTS', () => $.env.get('FORWARD_COMPACTION_SUBAGENT_CALL_COMPACTS')),
     readOptionVar('FORWARD_COMPACTION_FRONTIER_WARN_CHARS', () => $.env.get('FORWARD_COMPACTION_FRONTIER_WARN_CHARS')),
@@ -324,7 +324,7 @@ function start(st: State, $: EngineInterface, signal?: AbortSignal): Promise<voi
       say(st, $, `forward-compaction: reading CLAUDE_CONFIG_DIR failed: ${message(error)}; look_back reads ~/.claude only`, 'warning', { event: 'config-dir-read-failed', where: 'start', error: message(error) });
       st.configDir = home ? `${home}/.claude` : undefined;
     }
-    record(st, $, { event: 'start', main: st.config.main, subagent: st.config.subagent, ceilingNative: st.config.ceilingNative, ignoreModels: st.config.ignoreModels, subagentCallCompacts: st.config.subagentCallCompacts });
+    record(st, $, { event: 'start', main: st.config.main, subagent: st.config.subagent, ceilingNative: st.config.ceilingNative, ignoreModels: st.config.ignoreModels, ignoreCeiling: st.config.ignoreCeiling, subagentCallCompacts: st.config.subagentCallCompacts });
   })().finally(() => settleConfig(st, $)), signal, 'starting the plugin'); // the first caller's work: a later hook's abort ends its wait
 }
 
@@ -467,9 +467,9 @@ async function guard(st: State, $: EngineInterface, where: string, work: () => u
 /** The max context of a sub-agent on `model`, with its source (options.ts `subagentWindow`); no model named is the fallback. */
 const windowOf = (st: State, model: string | undefined): SubagentWindow => subagentWindow(st.config.subagent.maxContext, model, { model: st.mainModel, window: st.mainWindow }, st.windows.get(model));
 
-/** A party's token marks against its max context (main's option or reported window, a sub-agent's `windowOf`; `agent:` alone names no model); undefined while main's is not known. */
+/** A party's token marks against its max context (main's option or reported window, a sub-agent's `windowOf`; `agent:` alone names no model), an ignored party's ceiling held to the ignore ceiling (window.ts `ignoredMarks`); undefined while main's is not known. */
 function marks(st: State, key: string): Marks | undefined {
-  return key === 'main' ? partyMarks(st.config.main, st.config.main.maxContext ?? st.mainWindow, st.apiAsk?.tokens) : partyMarks(st.config.subagent, windowOf(st, key === 'agent:' ? undefined : st.parties.get(key).model).maxContext, st.apiAsk?.tokens);
+  return ignoredMarks(key === 'main' ? partyMarks(st.config.main, st.config.main.maxContext ?? st.mainWindow, st.apiAsk?.tokens) : partyMarks(st.config.subagent, windowOf(st, key === 'agent:' ? undefined : st.parties.get(key).model).maxContext, st.apiAsk?.tokens), key !== 'agent:' && st.parties.ignored(key, st.config.ignoreModels) !== undefined ? st.config.ignoreCeiling : undefined);
 }
 
 /** A sub-agent's step names a model whose window nothing here knows: the Models API is asked beside the step, never ahead of it, once per model id and again after a failure's wait (model-window.ts); `readStep` reads the answer. */
@@ -706,7 +706,7 @@ async function compactAsk(st: State, $: EngineInterface, e: SessionCompactInput,
     if (kind === 'foreign') st.parties.forget(key);
     else (st.parties.asked(key, action.decision), st.installedSince.add(key)); // Claude Code's own summary: its fall is seen
     record(st, $, row);
-    if (action.decision === 'native' && action.why !== 'manual') say(st, $, `forward-compaction: ${label} ${action.why === 'ceiling' ? `reached its ceiling ${k(m!.ceiling)}` : 'was too long for its request'} with no frontier; Claude Code's own summary ran (FORWARD_COMPACTION_CEILING_NATIVE=1).`, 'info', { event: 'native', where: 'compactAsk', party: key, why: action.why });
+    if (action.decision === 'native' && action.why !== 'manual') say(st, $, `forward-compaction: ${label} ${action.why === 'ceiling' ? `reached its ceiling ${k(m!.ceiling)}` : 'was too long for its request'} with no frontier; Claude Code's own summary ran (${matched !== undefined ? `its model ${party.model} is on the ignore list as ${matched}` : 'FORWARD_COMPACTION_CEILING_NATIVE=1'}).`, 'info', { event: 'native', where: 'compactAsk', party: key, why: action.why, ...(matched !== undefined ? { model: party.model ?? null, matched } : {}) });
     return passCompaction(st, $, key, 'compactAsk', pass, signal); // Claude Code's own summary compacts main too, once it stands
   }
   if (action.action === 'skip') {

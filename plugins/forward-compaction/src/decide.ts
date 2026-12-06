@@ -44,7 +44,7 @@ export type DecideInput = {
   ceilingNative?: boolean;
   /** Screen name of the party: "main", or "{subagentType} {agentId first 6}". */
   label?: string;
-  /** `Parties.ignored`: the party's model is on the ignore list: with no frontier stored its asks are held until its ceiling. */
+  /** `Parties.ignored`: the party's model is on the ignore list: with no frontier stored its asks are held until its ceiling (window.ts `ignoredMarks`), then pass to Claude Code's own summary. */
   ignored?: boolean;
   /** `Parties.windowUnknown`: the party's ceiling is not known, so it is never reached; a reactive ask stays mechanical. */
   windowUnknown?: boolean;
@@ -70,7 +70,7 @@ export type Action =
  * the ceiling, or at once when it follows a held ask unanswered (the request was too long), and then the party
  * gets a mechanical wake, or Claude Code's own summary when the ceiling is native. A foreign party (the engine's own
  * fork) is never ours: its automatic ask passes. A party whose model is on the ignore list with nothing stored has its ask
- * held as `ignored-model` until the ceiling; its stored frontier installs like any other's. An automatic ask from any other party with no reading and nothing stored is
+ * held as `ignored-model` until the ceiling, where (or at a reactive ask) Claude Code's own summary runs, never the mechanical wake; its stored frontier installs like any other's. An automatic ask from any other party with no reading and nothing stored is
  * held as `no-reading`: the next reading decides. A stored call that waits (`callWaits`) has one automatic
  * ask held as `unfinished`, so the party's next request can send the rest; an ask that reports the request too long
  * installs it at once. A call with `reply` holds nothing: it installs at the ask before the request its reply answers (`replyStep`).
@@ -89,10 +89,10 @@ export function decide({ trigger, party, stored = false, waits = false, tokens, 
   const atCeiling = !windowUnknown && tokens !== undefined && tokens >= ceiling;
   if (atCeiling || reactive) {
     const why = atCeiling ? 'ceiling' : 'reactive';
-    if (ceilingNative) return { action: 'next', decision: 'native', why };
+    if (ceilingNative || ignored) return { action: 'next', decision: 'native', why };
     return { action: 'mechanical', decision: 'mechanical', why };
   }
-  if (ignored) return { action: 'skip', decision: 'skip', why: 'ignored-model', reason: `forward-compaction: holding Claude Code's compaction for ${label}: its model is on the ignore list, so it is compacted mechanically at its ceiling` };
+  if (ignored) return { action: 'skip', decision: 'skip', why: 'ignored-model', reason: `forward-compaction: holding Claude Code's compaction for ${label}: its model is on the ignore list, so Claude Code's own summary compacts it at its ceiling` };
   if (tokens === undefined) return { action: 'skip', decision: 'skip', why: 'no-reading', reason: `forward-compaction: holding Claude Code's compaction for ${label}: it has no reading yet, and its next reading decides` };
   return { action: 'skip', decision: 'skip', why: 'waiting', reason: `forward-compaction: holding Claude Code's compaction for ${label} until its frontier is stored or the ceiling is reached` };
 }

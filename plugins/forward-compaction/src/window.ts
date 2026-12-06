@@ -46,6 +46,11 @@ export function partyMarks(sizes: PartySizes & { finishStart?: Size }, maxContex
   return { maxContext, askPoint: Math.min(apiAsk ?? maxContext, maxContext), ceiling: ceilingTokens(sizes.ceiling, maxContext), start: sizeTokens(sizes.nudgeStart, maxContext), every: sizeTokens(sizes.nudgeEvery, maxContext), ...(sizes.nudgeRoom === undefined ? {} : { room: sizeTokens(sizes.nudgeRoom, maxContext) }), ...(sizes.finishStart === undefined ? {} : { finish: sizeTokens(sizes.finishStart, maxContext) }) };
 }
 
+/** An ignored party's marks: its ceiling the ignore ceiling against its max context, or its own when that is lower; a party not ignored (no ignore ceiling) keeps its marks; undefined while its max context is not known. */
+export function ignoredMarks(m: Marks | undefined, ignoreCeiling: Size | undefined): Marks | undefined {
+  return m === undefined || ignoreCeiling === undefined ? m : { ...m, ceiling: Math.min(m.ceiling, ceilingTokens(ignoreCeiling, m.maxContext)) };
+}
+
 /** A live window as `$.session.messages({ as: 'api' })` answers it: each message's content blocks. */
 export type ApiWindow = readonly { role?: string; content: readonly { type: string; [field: string]: unknown }[] }[];
 
@@ -148,7 +153,7 @@ export function startWarnings(breakdown: UsageBreakdown | undefined, apiAsk: Ask
     if (m === undefined || m.ceiling >= m.askPoint) continue;
     out.push({
       key,
-      line: `forward-compaction: the ${kind} ceiling ${k(m.ceiling)} is below Claude Code's ask point ${k(m.askPoint)}; a ${kind} with no frontier is compacted mechanically at its first ask.`,
+      line: `forward-compaction: the ${kind} ceiling ${k(m.ceiling)} is below Claude Code's ask point ${k(m.askPoint)}; a ${kind} with no frontier is compacted at its first ask, past its ceiling.`,
       row: { event: 'ceiling-below-ask', key, ceiling: m.ceiling, askPoint: m.askPoint },
     });
   }

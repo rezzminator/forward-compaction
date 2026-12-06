@@ -197,7 +197,7 @@ describe('decide: ignored model (Ignored models)', () => {
   it("holds an ignored party's automatic ask as ignored-model, a Haiku sub-agent asked at 64k included, never passing it to Claude Code", () => {
     for (const party of ['main', 'subagent'] as const) {
       for (const state of [{}, { tokens: 64_000, ceiling: 160_000 }, { tokens: undefined, ceiling: 160_000 }]) {
-        expect(decide({ trigger: 'auto', party, ignored: true, label: 'x', ...state })).toEqual({ action: 'skip', decision: 'skip', why: 'ignored-model', reason: "forward-compaction: holding Claude Code's compaction for x: its model is on the ignore list, so it is compacted mechanically at its ceiling" });
+        expect(decide({ trigger: 'auto', party, ignored: true, label: 'x', ...state })).toEqual({ action: 'skip', decision: 'skip', why: 'ignored-model', reason: "forward-compaction: holding Claude Code's compaction for x: its model is on the ignore list, so Claude Code's own summary compacts it at its ceiling" });
       }
     }
   });
@@ -206,10 +206,16 @@ describe('decide: ignored model (Ignored models)', () => {
     for (const party of ['main', 'subagent'] as const) expect(decide({ trigger: 'auto', party, ignored: true, stored: true })).toEqual({ action: 'install', decision: 'install', why: 'stored' });
   });
 
-  it('gives an ignored party the mechanical wake at its ceiling or a reactive ask, and the native summary with the native flag', () => {
-    expect(decide({ trigger: 'auto', party: 'subagent', ignored: true, tokens: 160_000, ceiling: 160_000 })).toEqual({ action: 'mechanical', decision: 'mechanical', why: 'ceiling' });
-    expect(decide({ trigger: 'auto', party: 'subagent', ignored: true, tokens: 64_000, ceiling: 160_000, reactive: true })).toMatchObject({ action: 'mechanical', why: 'reactive' });
-    expect(decide({ trigger: 'auto', party: 'subagent', ignored: true, tokens: 170_000, ceiling: 160_000, ceilingNative: true })).toMatchObject({ action: 'next', decision: 'native', why: 'ceiling' });
+  it("passes an ignored party's ask to Claude Code's own summary at its ceiling or a reactive ask, whatever the native flag, and holds it one token below", () => {
+    const cases: [string, Parameters<typeof decide>[0], unknown][] = [
+      ['main at 250k on 1M', { trigger: 'auto', party: 'main', ignored: true, tokens: 250_000, ceiling: 250_000 }, { action: 'next', decision: 'native', why: 'ceiling' }],
+      ['sub-agent past its ceiling', { trigger: 'auto', party: 'subagent', ignored: true, tokens: 170_000, ceiling: 160_000 }, { action: 'next', decision: 'native', why: 'ceiling' }],
+      ['native flag on', { trigger: 'auto', party: 'subagent', ignored: true, tokens: 170_000, ceiling: 160_000, ceilingNative: true }, { action: 'next', decision: 'native', why: 'ceiling' }],
+      ['reactive', { trigger: 'auto', party: 'subagent', ignored: true, tokens: 64_000, ceiling: 160_000, reactive: true }, { action: 'next', decision: 'native', why: 'reactive' }],
+      ['one below', { trigger: 'auto', party: 'main', ignored: true, tokens: 249_999, ceiling: 250_000, label: 'x' }, { action: 'skip', decision: 'skip', why: 'ignored-model', reason: "forward-compaction: holding Claude Code's compaction for x: its model is on the ignore list, so Claude Code's own summary compacts it at its ceiling" }],
+      ['managed at its ceiling stays mechanical', { trigger: 'auto', party: 'main', tokens: 250_000, ceiling: 250_000 }, { action: 'mechanical', decision: 'mechanical', why: 'ceiling' }],
+    ];
+    for (const [name, input, want] of cases) expect([name, decide(input)]).toEqual([name, want]);
   });
 
   it('keeps a manual ask native and a precompute skipped', () => {
