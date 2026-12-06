@@ -61,6 +61,25 @@ The full table with its p90 figures, the method, the notes and the commands to r
 
 The figures in the picture at the top of this page, in [Why](#why) and in [What you get](#what-you-get) are another measurement: medians of 2,939 real compactions in long chats over 30 days, in [docs/field-medians.md](docs/field-medians.md).
 
+### Reliability horizon
+
+How long can a chat grow before what it read early is gone? The same ten-turn chat was stretched to about two and three times the text read per turn, three chats a cell, on Sonnet 5.5 at medium effort. It reads 36 crate records, three of them are reweighed mid-chat, and the last turn asks for every crate and the total weight with no file open.
+
+| Chat length | Compaction | Compactions a chat | Crate items recalled | Weights recalled | Reweighed crates right | Total weight right | Cost of 3 chats |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| 1x | Claude Code's own | 3 | 54 of 108 | 64 of 108 | 8 of 9 | 0 of 3 | $5.80 |
+| 1x | forward-compaction | 3 to 4 | **88 of 108** | **94 of 108** | **9 of 9** | **2 of 3** | **$4.92** |
+| 2x | Claude Code's own | 8 | 25 of 108 | 30 of 108 | 5 of 9 | 0 of 3 | $9.54 |
+| 2x | forward-compaction | 5 | **108 of 108** | **108 of 108** | **9 of 9** | **3 of 3** | **$8.03** |
+| 3x | Claude Code's own | 9 to 10 | 24 of 108 | 27 of 108 | 3 of 9 | 0 of 3 | $17.17 |
+| 3x | forward-compaction | 5 | **104 of 108** | **105 of 108** | **9 of 9** | **2 of 3** | **$11.15** |
+
+- **The horizon.** A native summary never carried more than 24 crates, and in the longest chats it settled at the newest 8: recall fell from 50% of items to 22% as the chat grew. forward-compaction held 81%, 100% and 96%.
+- **Blank, never wrong.** Neither side stated a wrong item or weight in any of the 18 chats, and no reweighed crate came back at its old weight. What native lost it left blank, the total weight in all 9 of its chats, though the chat's own summary files on disk held every value and no chat re-read them.
+- **Where both lose.** Shelves, asked for only in the last turn, are gone on both sides: 20 of 324 on native, 28 of 324 on forward-compaction. One forward-compaction chat at 1x kept only 16 of 36 items.
+- **Not the same compaction point.** Native compacted at 111k to 131k tokens at every length. forward-compaction compacts when the chat stores its frontier, which came later as the turns grew: after an early first one, at about 120k tokens at 1x, 147k at 2x and 200k at 3x, so at 2x and 3x it compacted 5 times where native compacted 8 to 10.
+- **Limits.** One scenario, one model, three chats a cell. Run a cell with `BENCH_CORRECTIONS=3 BENCH_FILLER_BATCHES={0|2|4} scripts/bench/bench.sh run --arm {horizon-native|horizon-fc} --runs 3 --claude {binary} --out {dir}`, score a chat with `node scripts/bench/score.mjs {run-dir}` and read what each compaction carried with `node scripts/bench/audit-compactions.mjs {run-dir}`.
+
 ## Install
 
 You need Claude Code with function hooks, an early-access feature. The plugin is tested on Claude Code 2.1.336.
