@@ -313,7 +313,7 @@ describe("the turn.step hook gives main's requests the asked model", () => {
     sent.length = 0;
     await step(f, sent, SONNET, model === 'opus' ? OPUS : SONNET, undefined, reading);
     expect(sent).toEqual([model]);
-    expect((await switchRows(f)).filter((d) => d.phase === logged.phase).map(({ ts: _ts, event: _e, party: _p, ...d }) => d)).toEqual([logged]);
+    expect((await switchRows(f)).filter((d) => d.phase === logged.phase).map(({ ts: _ts, version: _v, event: _e, party: _p, ...d }) => d)).toEqual([logged]);
   });
 
   it.each<[string, Script['stateGet'], string[], string, string, string, Record<string, unknown>]>([
@@ -379,7 +379,7 @@ describe("the turn.step hook gives main's requests the asked model", () => {
       `main's request goes out on ${SONNET}, unswitched: restoring what main kept did not finish within 2 s.`,
       `the switch to opus waits for main's next compaction: a request went out on ${SONNET} while restoring what main kept ran past 2 s.`,
     ]);
-    expect((await switchRows(after)).filter((d) => d.phase === 'unfollow').map(({ ts: _ts, ...d }) => d)).toEqual([{ event: 'model-switch', party: 'agent:f1', phase: 'unfollow', asked: 'opus', from: SONNET, why: 'unrestored', where: 'turn.step' }]);
+    expect((await switchRows(after)).filter((d) => d.phase === 'unfollow').map(({ ts: _ts, version: _v, ...d }) => d)).toEqual([{ event: 'model-switch', party: 'agent:f1', phase: 'unfollow', asked: 'opus', from: SONNET, why: 'unrestored', where: 'turn.step' }]);
   }, 15_000);
 
   it("arms nothing at the plugin's own install whose hook was aborted before it handed the wake back: main's next request stays on Claude Code's model", async () => {
@@ -391,7 +391,7 @@ describe("the turn.step hook gives main's requests the asked model", () => {
     await step(f, sent, SONNET, SONNET);
     expect([stop.signal.aborted, written.filter((path) => path.endsWith('rounds.json')).length], written.join('\n')).toEqual([true, 1]);
     expect(sent).toEqual([SONNET, SONNET]);
-    expect((await switchRows(f)).filter((d) => d.phase === 'armed' || d.phase === 'passed').map(({ ts: _ts, event: _e, party: _p, ...d }) => d)).toEqual([{ phase: 'passed', asked: 'opus', why: 'aborted', where: 'compactAsk' }]);
+    expect((await switchRows(f)).filter((d) => d.phase === 'armed' || d.phase === 'passed').map(({ ts: _ts, version: _v, event: _e, party: _p, ...d }) => d)).toEqual([{ phase: 'passed', asked: 'opus', why: 'aborted', where: 'compactAsk' }]);
   });
 
   it("gives a fork of main spawned while its switch is active the switched model for its whole life, and its forks too; a fork spawned while the switch waits, and any other agent, keep theirs", async () => {
@@ -411,7 +411,7 @@ describe("the turn.step hook gives main's requests the asked model", () => {
     await step(f, sent, SONNET, SONNET, 'p1');
     await step(f, sent, SONNET, OPUS);
     expect(sent).toEqual([SONNET, 'opus', 'opus', 'opus', SONNET, SONNET, 'opus']);
-    expect((await switchRows(f)).filter((d) => d.phase === 'follow' || d.phase === 'ended').map(({ ts: _ts, ...d }) => d)).toEqual([
+    expect((await switchRows(f)).filter((d) => d.phase === 'follow' || d.phase === 'ended').map(({ ts: _ts, version: _v, ...d }) => d)).toEqual([
       { event: 'model-switch', party: 'agent:f1', phase: 'follow', asked: 'opus', from: SONNET, parent: 'main', where: 'agent.spawn' },
       { event: 'model-switch', party: 'agent:f2', phase: 'follow', asked: 'opus', from: SONNET, parent: 'f1', where: 'agent.spawn' },
     ]);
@@ -470,7 +470,7 @@ describe("the turn.step hook gives main's requests the asked model", () => {
     expect(await askOpus(f)).toEqual([`model opus: not taken (${why}); you stay on ${SONNET}.`]);
     await step(f, sent, SONNET, SONNET);
     expect([sent, f.completeCalls, f.texts()]).toEqual([[SONNET, SONNET], [TRIAL], [`main stays on ${SONNET}: a trial request naming opus was not answered (${why}).`]]);
-    expect((await rows(f)).filter((r) => r.event === 'model-switch').map(({ ts: _ts, ...r }) => r)).toEqual([{ ...row('tried', { asked: 'opus', outcome, why, ms: 190 }), where: 'applyForward' }]);
+    expect((await rows(f)).filter((r) => r.event === 'model-switch').map(({ ts: _ts, version: _v, ...r }) => r)).toEqual([{ ...row('tried', { asked: 'opus', outcome, why, ms: 190 }), where: 'applyForward' }]);
   });
 
   it("gives main the asked model from its first request after the plugin's own install when the call compacts, and not before", async () => {

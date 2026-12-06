@@ -117,7 +117,7 @@ describe("a call with reply ends the turn: the plugin answers the party's next r
   const ask = (f: Fake, trigger = 'auto', agentId?: string) => f.dispatch('session.compact', { trigger, messages: transcript().slice(0, 4), ...(agentId ? { agentId } : {}) }, async () => ({ skip: 'native ran' }));
   const ended = (f: Fake, agentId?: string, reason = 'answer') => f.dispatch('turn.complete', { reason, answer: FINAL, durationMs: 1, isAborted: reason === 'aborted', turnId: 't1', ...(agentId ? { agentId } : {}) }, async () => ({ text: FINAL }));
   const asks = async (f: Fake) => (await rows(f)).filter((row) => row.event === 'compact').map((row) => [row.party, row.decision, row.why]);
-  const replyRows = async (f: Fake) => (await rows(f)).filter((row) => typeof row.event === 'string' && (row.event.startsWith('reply-') || row.event === 'raised')).map(({ ts: _ts, session: _s, ...row }) => row);
+  const replyRows = async (f: Fake) => (await rows(f)).filter((row) => typeof row.event === 'string' && (row.event.startsWith('reply-') || row.event === 'raised')).map(({ ts: _ts, version: _v, session: _s, ...row }) => row);
   /** The party's next request: what the hook returned, and whether the model was asked. */
   const request = async (f: Fake, agentId?: string) => {
     let asked = false;

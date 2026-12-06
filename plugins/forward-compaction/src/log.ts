@@ -277,11 +277,17 @@ export function pluginLogDiagnostic(text: string): string {
     .replace(/messages: [\[{"][\s\S]*?(?=; its install is unchecked|$)/, 'messages: unexpected API shape');
 }
 
+/** One decision-log line: the row with the writing plugin version as the key right after `ts`. */
+export function decisionLine(row: Record<string, unknown>, version: string): string {
+  const { ts, ...rest } = row;
+  return JSON.stringify({ ts, version, ...rest });
+}
+
 /** Decision rows that are never level rows: `say` writes its own line, and a plugin-log failure would recurse into the failing log. */
 const NO_LEVEL_ROW = ['said', 'plugin-log-failed'];
 
 /** Every decision event enters the level files, errors and warnings at their levels and the rest at info; never a whole decision or tool input. */
-export function pluginLogEvent(row: Record<string, unknown>): Omit<PluginLogFields, 'plugin' | 'session'> | undefined {
+export function pluginLogEvent(row: Record<string, unknown>): Omit<PluginLogFields, 'plugin' | 'version' | 'session'> | undefined {
   row = Object.fromEntries(Object.entries(row).map(([key, value]) => [key, typeof value === 'string' ? pluginLogDiagnostic(value) : value]));
   let event = String(row.event);
   if (NO_LEVEL_ROW.includes(event)) return undefined;

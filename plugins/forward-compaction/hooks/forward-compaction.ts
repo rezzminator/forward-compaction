@@ -11,7 +11,7 @@ import { keptOrders } from '../src/orders';
 import { answersOf, workOf, type CallAnswer } from '../src/work';
 import { newLedger, markStart, addEntry, deliveryOf, enteredOf, holdSubmitted, runStartOf, dropRunStart, resolveSpawn, attributeSkill, shellsOf, factsFor, promptsKept, restorePrompts, skillsKept, restoreSkills, isUserOrigin, keyOf, originKind, rowText, type Ledger, type PartyKey, type Submitted } from '../src/ledger';
 import { KeptCopies, splitAtCall } from '../src/kept';
-import { buildWake, forkWake, mechanicalWake, landedLine, recentFiles, type AgentRow, type Landing } from '../src/wake';
+import { PLUGIN_VERSION, buildWake, forkWake, mechanicalWake, landedLine, recentFiles, type AgentRow, type Landing } from '../src/wake';
 import { briefFiles, readBriefFiles } from '../src/brief-files';
 import { copyRow, RAISE_TEXT, rowKey, WAKE_OPENING, wakeHead, wakeHeld, wakeRow, type WakeCard } from '../src/wake-row';
 import { callKey, callResultRow, callRow, type CallMeasure } from '../src/call-row';
@@ -23,7 +23,7 @@ import { heldShown, Parties, type Judging } from '../src/parties';
 import { afterEstimate, askPointOf, charsPerToken, partyMarks, startWarnings, apiChars, type AskPoint, type Marks, type UsageBreakdown } from '../src/window';
 import { unseenCompaction } from '../src/unseen';
 import { parseLookBack, boundaryArgv, boundaryLine, searchArgv, entryArgv, namesArgv, processOutput, parseEntries, toolNames, resultIds, searchResults, entryResult, manualTranscriptCall, lookBackNotice, findTranscriptArgv, firstFound, type LookBackResult } from '../src/look-back';
-import { DecisionWriteError, hookRow, sessionLogPath, runCwd, retentionArgv, DECISION_HOLD_ROWS, decisionFailure, endReport, SkipFold, sessionLogId, pluginLogEvent, pluginLogDiagnostic, decisionAppend, levelShown, outsideCause, type LogHost } from '../src/log';
+import { DecisionWriteError, hookRow, sessionLogPath, runCwd, retentionArgv, DECISION_HOLD_ROWS, decisionFailure, endReport, SkipFold, sessionLogId, pluginLogEvent, decisionLine, pluginLogDiagnostic, decisionAppend, levelShown, outsideCause, type LogHost } from '../src/log';
 import { levelFlushDue, levelRow, LevelStall, onScreen, pluginLogDir, PluginLogQueue, requeueRows, type PluginLogIo, type PluginLogLevel, type PluginLogFields } from '../src/plugin-log';
 import { resolveOptions, subagentWindow, type OptionEnvironment, type ResolvedOptions, type SubagentWindow, readOptionVarInto } from '../src/options';
 import { ModelWindows } from '../src/model-window';
@@ -42,7 +42,7 @@ type State = {
   config: ResolvedOptions;
   ignoredOptions: string[]; // The names of the options handed to `register`: none is read, the environment is the only home of an option.
   pluginLog?: PluginLogQueue; pluginLogDir?: string; pluginInitialized: boolean;
-  pluginRows: Omit<PluginLogFields, 'plugin' | 'session'>[]; pluginWriting: Promise<void>; pluginFailing: boolean;
+  pluginRows: Omit<PluginLogFields, 'plugin' | 'version' | 'session'>[]; pluginWriting: Promise<void>; pluginFailing: boolean;
   started?: Promise<void>;
   configured?: boolean; // True once `start` has applied the environment layer to `config`: before it, `config` holds the defaults alone.
   home?: string; // The home directory, for the log directories.
@@ -96,7 +96,7 @@ function say(st: State, $: EngineInterface, line: string, level: PluginLogLevel 
 }
 
 /** Level logging is off the work path; failures report through show, never recursively through say. */
-function plog(st: State, $: EngineInterface, fields: Omit<PluginLogFields, 'plugin' | 'session'>): void {
+function plog(st: State, $: EngineInterface, fields: Omit<PluginLogFields, 'plugin' | 'version' | 'session'>): void {
   const queue = st.pluginLog;
   if (queue === undefined) { if (!st.pluginInitialized) st.pluginRows.push(fields); return; }
   let rows = 1;
@@ -114,10 +114,10 @@ function plog(st: State, $: EngineInterface, fields: Omit<PluginLogFields, 'plug
     if (sessionError !== undefined) {
       rows++;
       st.levelRowsWriting++;
-      queue.add(levelRow({ plugin: 'forward-compaction', level: 'error', event: 'plugin-log-session-error', msg: screenLine(sessionError), where: 'hooks/forward-compaction.ts#plog' }, now));
+      queue.add(levelRow({ plugin: 'forward-compaction', version: PLUGIN_VERSION, level: 'error', event: 'plugin-log-session-error', msg: screenLine(sessionError), where: 'hooks/forward-compaction.ts#plog' }, now));
       show($, sessionError);
     }
-    queue.add(levelRow({ plugin: 'forward-compaction', ...fields, msg: pluginLogDiagnostic(fields.msg), ...(session ? { session } : {}) }, now));
+    queue.add(levelRow({ plugin: 'forward-compaction', version: PLUGIN_VERSION, ...fields, msg: pluginLogDiagnostic(fields.msg), ...(session ? { session } : {}) }, now));
     st.levelBatched += rows;
     if (!levelFlushDue(st.levelLinks, st.levelBatched)) return void (held = true); // a burst of rows is one append process: its last row, or its row that fills a batch, writes them all
     [rows, st.levelBatched] = [st.levelBatched, 0];
@@ -150,11 +150,11 @@ function record(st: State, $: EngineInterface, row: Row, levelRow = true): void 
   if (levelRow) for (const event of st.levelSkips.add({ ts, ...row }).map(pluginLogEvent)) { const diagnostic = levelShown(event, st.warned, st.pluginInitialized && !st.config.debug); if (diagnostic !== undefined) plog(st, $, diagnostic); }
   // The decision log's file may come from the environment, which `start` reads: a row before that waits, so the session's one file is chosen from the full config. `settleConfig` writes what waited.
   if (!st.configured) {
-    st.pendingLost += holdPending(st.pending, st.skips.add({ ts, ...row }).map((out) => JSON.stringify(out)));
+    st.pendingLost += holdPending(st.pending, st.skips.add({ ts, ...row }).map((out) => decisionLine(out, PLUGIN_VERSION)));
     return;
   }
   if (!st.config.logFile) return;
-  for (const out of st.skips.add({ ts, ...row })) st.pending.push(JSON.stringify(out));
+  for (const out of st.skips.add({ ts, ...row })) st.pending.push(decisionLine(out, PLUGIN_VERSION));
   flushDecisions(st, $);
 }
 
@@ -181,8 +181,8 @@ function settleConfig(st: State, $: EngineInterface): void {
     st.pending.length = 0;
     st.skips.drain();
   } else {
-    st.pendingLost += holdPending(st.pending, st.skips.drain().map((out) => JSON.stringify(out)));
-    if (st.pendingLost > 0) st.pending.push(JSON.stringify({ ts: new Date().toISOString(), event: 'rows-lost', rows: st.pendingLost, why: `more than ${PENDING_BEFORE_CONFIG} rows came before the environment layer was read` }));
+    st.pendingLost += holdPending(st.pending, st.skips.drain().map((out) => decisionLine(out, PLUGIN_VERSION)));
+    if (st.pendingLost > 0) st.pending.push(decisionLine({ ts: new Date().toISOString(), event: 'rows-lost', rows: st.pendingLost, why: `more than ${PENDING_BEFORE_CONFIG} rows came before the environment layer was read` }, PLUGIN_VERSION));
     if (st.pending.length > 0) flushDecisions(st, $);
   }
 }
@@ -306,7 +306,7 @@ function start(st: State, $: EngineInterface, signal?: AbortSignal): Promise<voi
     }
     st.pluginInitialized = true;
     st.pluginLogDir = pluginLogDir(override, home, 'forward-compaction');
-    st.pluginLog = new PluginLogQueue(st.pluginLogDir, 'forward-compaction'); // with no directory its first flush says the log is off
+    st.pluginLog = new PluginLogQueue(st.pluginLogDir, 'forward-compaction', PLUGIN_VERSION); // with no directory its first flush says the log is off
     const env = await readOptionEnv($);
     st.config = resolveOptions({ pluginLogDir: override, home, ...env });
     const earlyRows = st.pluginRows.splice(0); // rows held before the level log had a home: debug ones only while the debug log is on
@@ -1125,7 +1125,7 @@ export const register: Register = (on: On, options: PluginOptions) => {
     // The open skip streaks close now, and the session ends only once every queued row is written.
     for (const diagnostic of st.levelSkips.drain().map(pluginLogEvent)) if (diagnostic !== undefined) plog(st, $, diagnostic);
     if (st.config.logFile) {
-      for (const out of st.skips.drain()) st.pending.push(JSON.stringify(out));
+      for (const out of st.skips.drain()) st.pending.push(decisionLine(out, PLUGIN_VERSION));
       flushDecisions(st, $, true);
     }
     // The whole end chain shares one short bound: the writes get what it leaves less core's share, and the conversation starts over either way. A write queued while the end waits (a cleanup failure said) is waited for too.

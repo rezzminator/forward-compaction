@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fakeEngine, usage } from './fakes/engine.ts';
+import { PLUGIN_VERSION } from '../plugins/forward-compaction/src/wake.ts';
 import { LEVEL_STALL_MS } from '../plugins/forward-compaction/src/plugin-log.ts';
 
 // A decision log that cannot be written fails every append the same way. The user is told once per distinct
@@ -201,7 +202,8 @@ describe('a plugin log whose write never returns, through the adapter', () => {
     for (let i = 0; i < 50 && !existsSync(join(dir, 'decisions')); i++) await new Promise((resolve) => setTimeout(resolve, 10));
     const decisions = join(dir, 'decisions');
     const written = readdirSync(decisions).filter((n) => n.endsWith('.jsonl')).flatMap((n) => readFileSync(join(decisions, n), 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l)));
-    expect(written.filter((r) => r.event === 'plugin-log-stalled').map(({ ts: _ts, ...r }) => r), `rows of ${decisions}`).toEqual([{ event: 'plugin-log-stalled', dir, rows: 10, waitedMs: LEVEL_STALL_MS, boundMs: LEVEL_STALL_MS }]);
+    expect(written.map((r) => Object.keys(r).slice(0, 2).join() + ` ${r.version}`)).toEqual(written.map(() => `ts,version ${PLUGIN_VERSION}`));
+    expect(written.filter((r) => r.event === 'plugin-log-stalled').map(({ ts: _ts, version: _v, ...r }) => r), `rows of ${decisions}`).toEqual([{ event: 'plugin-log-stalled', dir, rows: 10, waitedMs: LEVEL_STALL_MS, boundMs: LEVEL_STALL_MS }]);
   });
 });
 

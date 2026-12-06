@@ -149,7 +149,7 @@ async function rows(f: Fake): Promise<Record<string, unknown>[]> {
   const dir = join(f.home, '.local/state/forward-compaction/logs/decisions');
   return readdirSync(dir).filter((n) => n.endsWith('.jsonl')).flatMap((n) => readFileSync(join(dir, n), 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l)));
 }
-const windowRows = (all: Record<string, unknown>[]) => all.filter((r) => r.event === 'window').map(({ ts: _, ...row }) => row);
+const windowRows = (all: Record<string, unknown>[]) => all.filter((r) => r.event === 'window').map(({ ts: _, version: _v, ...row }) => row);
 const compactRows = (all: Record<string, unknown>[]) => all.filter((r) => r.event === 'compact').map((r) => [r.decision, r.tokens, r.ceiling]);
 const request = (model: string) => ({ url: `https://api.anthropic.com/v1/models/${model}`, init: { headers: { 'anthropic-version': '2023-06-01' }, auth: 'handle-1' } });
 
