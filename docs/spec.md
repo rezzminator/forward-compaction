@@ -44,8 +44,9 @@ This is the full behaviour of the plugin: every rule, limit and edge case the co
   is carried in the wake under its own heading, as the model has not read it.
 - 👥 **Every party.** The main chat and every sub-agent use the same tool;
   each has its own stored frontier, nudges, readings and ceiling. A model on
-  the ignore list (Haiku by default) takes no frontier and is held to its
-  ceiling, then compacted mechanically ([Ignored models](#ignored-models)).
+  the ignore list (Haiku by default) gets no nudge and is held to its ignore
+  ceiling (250k by default), where Claude Code's own summary compacts it
+  ([Ignored models](#ignored-models)).
 - 🛟 **A ceiling as the safety net.** A party that never compacts is
   compacted mechanically at its ceiling: the same recorded facts and its
   newest messages, kept verbatim.
@@ -133,7 +134,8 @@ and no ceiling, and an automatic ask from it with nothing stored is held as
    a loop. No nudge goes
    within one `NUDGE_EVERY` of the last one. A model on the ignore list gets
    no nudge. No call is ever refused or held back: a party that does not
-   compact is compacted mechanically at its ceiling.
+   compact is compacted mechanically at its ceiling (an ignored model by
+   Claude Code's own summary at its ignore ceiling).
 
    The finish rule: the main chat also compacts when its whole work is
    finished, with its final report passed as `reply`, `remaining` "none" and
@@ -1206,27 +1208,34 @@ set `FORWARD_COMPACTION_SUBAGENT_MAX_CONTEXT=200k` with it.
 A party whose model id holds an entry of `FORWARD_COMPACTION_IGNORE_MODELS`
 (`haiku` by default, case-insensitive) gets no nudge. Its `forward_compaction`
 call is stored like any party's, and installs at its next ask; with nothing
-stored, every automatic compaction ask is held, as for any party, until its
-ceiling. There it gets the mechanical wake (Claude
-Code's own summary with `FORWARD_COMPACTION_CEILING_NATIVE=1`); Claude Code's
-"prompt is too long" recovery gets it at once. It is never compacted at
-Claude Code's early ask. A manual `/compact` runs Claude Code's summary as for
+stored, every automatic compaction ask is held until its ceiling:
+`FORWARD_COMPACTION_IGNORE_CEILING` (250000 tokens by default, a size) against
+its max context, or its own percent ceiling when that is lower (160k on a 200k
+sub-agent). There its ask passes to Claude Code's own summary, whatever
+`FORWARD_COMPACTION_CEILING_NATIVE` says, never the mechanical wake; Claude
+Code's "prompt is too long" recovery passes at once. It is never compacted at
+Claude Code's early ask; a held ask is asked again before every later request,
+so with `CLAUDE_CODE_AUTO_COMPACT_WINDOW` at `100000` (an ask from about 63k)
+the first request at or past the ceiling compacts it. The error fallback
+(an ask whose handling threw) still installs the mechanical wake. A manual `/compact` runs Claude Code's summary as for
 any party. A party is judged each time a request names its model, and again
 after `/model`; a party, the main chat included, that no request has named a
 model for yet is judged `unknown`, never `managed`, and a request that names no
 model keeps the judgement it has. The decision log's `ignore` row records each
 judgement with the entry matched, only when it is first made or changes; the
 judgement is kept in `$.state`, so a plugin reload writes no row for one that
-holds. A held ask's row carries `why: ignored-model`.
+holds. A held ask's row carries `why: ignored-model`; the ask that passes at
+the ceiling writes a `compact` row `decision: native` with `matched`, and a
+`native` row naming the party's `model` and the entry `matched`.
 
 With the defaults, on a 200k sub-agent max context (on 1M the ceiling is
 800k, and a managed sub-agent is nudged at 165k, then every 65k; on 200k its
 165k start lies past the 160k ceiling):
 
-| Sub-agent | Nudges | Held | Mechanical wake |
+| Sub-agent | Nudges | Held | Compacted |
 | --- | --- | --- | --- |
-| Managed | none on 200k (the 165k start is past the ceiling); on 1M at 165k, then every 65k | every ask below 160k with nothing stored | at 160k |
-| Ignored (Haiku) | none | every ask below 160k, Claude Code's 63k ask included | at 160k |
+| Managed | none on 200k (the 165k start is past the ceiling); on 1M at 165k, then every 65k | every ask below 160k with nothing stored | mechanical wake at 160k |
+| Ignored (Haiku) | none | every ask below 160k (250k on 1M), Claude Code's 63k ask included | Claude Code's own summary at 160k (250k on 1M) |
 
 ### State on disk
 

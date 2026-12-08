@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
-# One benchmark run: one interactive Claude Code chat on Sonnet under its own tmux server, typed the scenario's turns
+# One benchmark run: one interactive Claude Code chat on the arm's model (Sonnet by default) under its own tmux server, typed the scenario's turns
 # one by one, each awaited by the Stop hook the run's settings install; then the transcript is copied in, the chat
 # and its tmux server killed, and the run metered and scored.
 # An arm's scenario (ledger by default; keep and storage the wording scenarios) picks the turns and the scorer; a
 # turn marked untilCompact is skipped once main's decision log holds an installed frontier.
 # Usage: run-one.sh <arm> <seed> <out-dir>
-#   env: BENCH_CLAUDE_BIN (required), BENCH_PLUGIN_DIR (required by an arm with a plugin), BENCH_TURNS (reading
+#   env: BENCH_CLAUDE_BIN (required: the real binary, never a launcher on PATH that wraps it), BENCH_PLUGIN_DIR (required by an arm with a plugin), BENCH_TURNS (reading
 #   turns, default 9), BENCH_TURN_LIMIT_S (default 1500), BENCH_MAX_RUN_USD (a run above it writes <out>/STOP;
 #   default 2), CLAUDE_CONFIG_DIR (the seat; default ~/.claude)
 # Exit: 0 done, 1 failed run, 3 a usage or rate limit was hit (the caller stops starting runs).
@@ -23,7 +23,7 @@ dir=$(cd "$dir" && pwd)
 ws=$dir/ws
 log() { echo "[$arm/run-$seed $(date +%H:%M:%S)] $*" | tee -a "$dir/drive.log" >&2; }
 
-# The arm, by data: whether it loads the plugin, and its extra environment pairs.
+# The arm, by data: whether it loads the plugin, its window, scenario, effort, model (default sonnet), and its extra environment pairs.
 mapfile -t arm_lines < <(node -e '
   const [file, name] = process.argv.slice(1);
   const arm = JSON.parse(require("fs").readFileSync(file, "utf8")).arms.find((a) => a.name === name);
@@ -32,10 +32,11 @@ mapfile -t arm_lines < <(node -e '
   console.log(String(arm.window ?? 100000));
   console.log(arm.scenario ?? "ledger");
   console.log(arm.effort ?? "");
+  console.log(arm.model ?? "sonnet");
   for (const [k, v] of Object.entries(arm.env ?? {})) console.log(`${k}=${v}`);
 ' "$here/arms.json" "$arm")
 plugin_args=()
-window=${arm_lines[1]} kind=${arm_lines[2]} effort=${arm_lines[3]}
+window=${arm_lines[1]} kind=${arm_lines[2]} effort=${arm_lines[3]} model=${arm_lines[4]}
 if [ "${arm_lines[0]}" = plugin ]; then
   plugin=${BENCH_PLUGIN_DIR:?arm $arm loads the plugin: set BENCH_PLUGIN_DIR}
   [ -f "$plugin/.claude-plugin/plugin.json" ] || { echo "run-one: $plugin/.claude-plugin/plugin.json missing" >&2; exit 1; }
@@ -80,8 +81,8 @@ trap kill_chat EXIT
   [ -z "${CLAUDE_CONFIG_DIR:-}" ] || printf ' CLAUDE_CONFIG_DIR=%q' "$CLAUDE_CONFIG_DIR"
   printf ' CLAUDE_CODE_ENABLE_FUNCTION_HOOKS=1 CLAUDE_CODE_AUTO_COMPACT_WINDOW=%q DISABLE_AUTOUPDATER=1 PLUGIN_LOG_DIR=%q' "$window" "$dir/logs"
   printf ' CLAUDE_CODE_ENABLE_TELEMETRY=1 OTEL_LOGS_EXPORTER=otlp OTEL_METRICS_EXPORTER=none OTEL_EXPORTER_OTLP_PROTOCOL=http/json OTEL_LOGS_EXPORT_INTERVAL=1000 OTEL_EXPORTER_OTLP_ENDPOINT=http://127.0.0.1:%s' "$(cat "$dir/otel.port")"
-  for pair in "${arm_lines[@]:4}"; do printf ' %q' "$pair"; done
-  printf ' %q' "$bin" --model sonnet --session-id "$sid" --setting-sources project --settings "$dir/settings.json" --permission-mode dontAsk --debug-file "$dir/debug.log" "${plugin_args[@]}"
+  for pair in "${arm_lines[@]:5}"; do printf ' %q' "$pair"; done
+  printf ' %q' "$bin" --model "$model" --session-id "$sid" --setting-sources project --settings "$dir/settings.json" --permission-mode dontAsk --debug-file "$dir/debug.log" "${plugin_args[@]}"
   echo
 } > "$dir/launch.sh"
 chmod +x "$dir/launch.sh"

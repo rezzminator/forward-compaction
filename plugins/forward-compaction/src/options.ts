@@ -40,6 +40,8 @@ export function subagentWindow(set: number | undefined, model: string | undefine
 export const DEFAULT_CEILING_NATIVE = false;
 /** Models the plugin leaves to Claude Code's own compaction, matched as case-insensitive substrings of the model id a step reports. */
 export const DEFAULT_IGNORE_MODELS: readonly string[] = ['haiku'];
+/** The ceiling of every party on an ignored model, where Claude Code's own summary runs (a lower percent ceiling of the party's own wins): the owner's choice, Haiku benched 3 of 3 correct final answers under Claude Code's own summary and 0 of 3 under the plugin's frontier, well before 60% of its 1M window. */
+export const DEFAULT_IGNORE_CEILING: Size = { tokens: 250_000 };
 /** Skills and commands pinned in every wake by name, as frontmatter's forward-compaction-keep pins one by its file: none. */
 export const DEFAULT_KEEP_SKILLS: readonly string[] = [];
 /** Agent types whose `forward_compaction` call compacts at any size: none, every sub-agent's call is judged by its notice point. */
@@ -112,6 +114,7 @@ export const OPTION_ENV = {
   subagentNudgeEvery: 'FORWARD_COMPACTION_SUBAGENT_NUDGE_EVERY',
   ceilingNative: 'FORWARD_COMPACTION_CEILING_NATIVE',
   ignoreModels: 'FORWARD_COMPACTION_IGNORE_MODELS',
+  ignoreCeiling: 'FORWARD_COMPACTION_IGNORE_CEILING',
   keepSkills: 'FORWARD_COMPACTION_KEEP_SKILLS',
   subagentCallCompacts: 'FORWARD_COMPACTION_SUBAGENT_CALL_COMPACTS',
   frontierWarnChars: 'FORWARD_COMPACTION_FRONTIER_WARN_CHARS',
@@ -142,6 +145,8 @@ export type ResolvedOptions = {
   logFile?: string;
   /** Lower-cased ignore-list entries; empty when the variable is set empty. */
   ignoreModels: string[];
+  /** The ceiling of a party on an ignored model, where Claude Code's own summary runs; the party's own ceiling when that is lower (window.ts `ignoredMarks`). */
+  ignoreCeiling: Size;
   /** Skill and command names every wake carries whole, as given, trimmed; `*` names every one (carry.ts `KEEP_ALL`). */
   keepSkills: string[];
   /** Agent types, as given, trimmed, whose `forward_compaction` call compacts at any size (nudge.ts `callCompacts`): a definition that picks its own moment to shed. */
@@ -242,7 +247,7 @@ export function resolveOptions(env: OptionEnvironment = {}): ResolvedOptions {
   const main = { ...sizes('main', DEFAULT_MAIN), finishStart: size('mainFinishStart', DEFAULT_MAIN_FINISH_START), ...(mainMax !== undefined ? { maxContext: mainMax } : {}) };
   const subagentMax = maxContext('subagentMaxContext', "each sub-agent's model's max context");
   const subagent = { ...sizes('subagent', DEFAULT_SUBAGENT), ...(subagentMax !== undefined ? { maxContext: subagentMax } : {}) };
-  const ceilingNative = flag('ceilingNative', DEFAULT_CEILING_NATIVE);
+  const ceilingNative = flag('ceilingNative', DEFAULT_CEILING_NATIVE), ignoreCeiling = size('ignoreCeiling', DEFAULT_IGNORE_CEILING);
   const debug = flag('debug', DEFAULT_DEBUG), mainFork = flag('mainFork', DEFAULT_MAIN_FORK);
   const rawEffort = fromEnv('mainForkEffort')?.toLowerCase(), mainForkEffort = FORK_EFFORTS.find((level) => level === rawEffort);
   if (rawEffort !== undefined && mainForkEffort === undefined) badEnv('mainForkEffort', `not one of ${FORK_EFFORTS.join(', ')}: ${JSON.stringify(fromEnv('mainForkEffort'))}`, "none: the session's level");
@@ -264,5 +269,5 @@ export function resolveOptions(env: OptionEnvironment = {}): ResolvedOptions {
   // The decision log lives in the plugin's log directory (PLUGIN_LOG_DIR, else under HOME); with neither, there is none.
   const base = pluginLogDir(env.pluginLogDir, env.home, 'forward-compaction');
   const logFile = base === undefined ? undefined : `${base}/decisions/.jsonl`;
-  return { main, subagent, ceilingNative, ...(logFile ? { logFile } : {}), ignoreModels, keepSkills, subagentCallCompacts, frontierWarnChars, doneMaxChars, debug, mainFork, ...(mainForkEffort !== undefined ? { mainForkEffort } : {}), errors };
+  return { main, subagent, ceilingNative, ...(logFile ? { logFile } : {}), ignoreModels, ignoreCeiling, keepSkills, subagentCallCompacts, frontierWarnChars, doneMaxChars, debug, mainFork, ...(mainForkEffort !== undefined ? { mainForkEffort } : {}), errors };
 }

@@ -2,6 +2,17 @@
 
 Every release of forward-compaction, named sub-agent-compact before 1.0.0. Versions follow [semantic versioning](https://semver.org); each release is the `main` commit tagged `forward-compaction--v<version>` (`sub-agent-compact--v<version>` before 1.0.0), with a GitHub release carrying the section below.
 
+## [2.13.0] — 2026-12-08
+
+### Added
+
+- **Ignored models compact by Claude Code's own summary.** A model on the ignore list (Haiku) holds its compaction asks until `FORWARD_COMPACTION_IGNORE_CEILING` (default 250000 tokens, a lower own ceiling wins), then passes them to Claude Code's own summary instead of the mechanical wake; a too-long request from an ignored model gets the same summary. Benches: Haiku writing its own frontier answered 0 of 3 right; Claude Code's summary on Haiku 2-3 of 3.
+
+### Changed
+
+- The tool and its `model` field say that a user's ask for another model ("change the model", "jump into opus") is a `forward_compaction` call with `model`, the only switch, never `/model` or a reload.
+- The README reports the reliability horizon: native compaction against forward-compaction at 1x to 3x chat length.
+
 ## [2.12.1] — 2026-12-06
 
 ### Fixed

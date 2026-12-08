@@ -383,18 +383,18 @@ describe('ignored models: FORWARD_COMPACTION_IGNORE_MODELS, Haiku by default', (
   /** The shipped sub-agent sizes: a 200k max context, the ceiling at 80%, nudges from 165k every 65k, so past the 160k ceiling. */
   const defaults = { FORWARD_COMPACTION_SUBAGENT_MAX_CONTEXT: '', FORWARD_COMPACTION_SUBAGENT_CEILING: '', FORWARD_COMPACTION_SUBAGENT_NUDGE_START: '', FORWARD_COMPACTION_SUBAGENT_NUDGE_EVERY: '' };
 
-  it('holds a Haiku sub-agent Claude Code asks at 64k, never compacting it there, and gives it the mechanical wake at the 160k sub-agent ceiling', async () => {
+  it("holds a Haiku sub-agent Claude Code asks at 64k, never compacting it there, and passes its ask to Claude Code's own summary at the 160k sub-agent ceiling, lower than the 250k ignore ceiling", async () => {
     const f = await begin({ env: { ...defaults, FORWARD_COMPACTION_SUBAGENT_NUDGE_START: '80k', FORWARD_COMPACTION_SUBAGENT_NUDGE_EVERY: '20k' } });
     await spawn(f);
     await haikuStep(f, 64_000);
-    expect(await f.dispatch('session.compact', { trigger: 'auto', agentId: A1, messages: transcript() }, async () => ({ skip: 'native ran' }))).toEqual({ skip: "forward-compaction: holding Claude Code's compaction for general-purpose a1b2c3: its model is on the ignore list, so it is compacted mechanically at its ceiling" });
+    expect(await f.dispatch('session.compact', { trigger: 'auto', agentId: A1, messages: transcript() }, async () => ({ skip: 'native ran' }))).toEqual({ skip: "forward-compaction: holding Claude Code's compaction for general-purpose a1b2c3: its model is on the ignore list, so Claude Code's own summary compacts it at its ceiling" });
     await haikuStep(f, 120_000);
     expect((await read(f, 'tu-1', A1)).context ?? []).toEqual([]); // past 80k, 100k and 120k: no nudge for an ignored model
     await haikuStep(f, 160_000);
-    const r = await f.dispatch('session.compact', { trigger: 'auto', agentId: A1, messages: transcript() }, async () => ({ skip: 'native ran' }));
-    expect(fromFacts(r)[1]!.text).toMatch(/^\[forward-compaction: no frontier written by the model\] Your context reached 160k tokens, past the 160k ceiling/);
-    const compacts = (await rows(f)).filter((row) => row.event === 'compact').map((row) => [row.decision, row.why, row.tokens, row.ceiling, row.matched]);
-    expect(compacts).toEqual([['skip', 'ignored-model', 64_000, 160_000, 'haiku'], ['mechanical', 'ceiling', 160_000, 160_000, 'haiku']]);
+    expect(await f.dispatch('session.compact', { trigger: 'auto', agentId: A1, messages: transcript() }, async () => ({ skip: 'native ran' }))).toEqual({ skip: 'native ran' });
+    const all = await rows(f);
+    expect(all.filter((row) => row.event === 'compact').map((row) => [row.decision, row.why, row.tokens, row.ceiling, row.matched])).toEqual([['skip', 'ignored-model', 64_000, 160_000, 'haiku'], ['native', 'ceiling', 160_000, 160_000, 'haiku']]);
+    expect(all.filter((row) => row.event === 'native').map((row) => [row.party, row.why, row.model, row.matched])).toEqual([[`agent:${A1}`, 'ceiling', 'claude-haiku-4-5-20251001', 'haiku']]);
   });
 
   it("with a working room of 60k and a step of 15k set, nudges a managed sub-agent on a 200k max context once it grew by that room, held two steps below its 160k ceiling (130k after a first reading of 79k), a step later as the last notice, and gives it the mechanical wake at 160k, its nudges then starting the room above the floor the wake's first two readings settle (101k after 40k and 41k)", async () => {

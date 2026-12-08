@@ -5,9 +5,9 @@
 **Claude Code compaction without the wait. The model writes its own handoff while it still remembers everything, so your exact words carry through.**
 
 [![Claude Code plugin](https://img.shields.io/badge/Claude%20Code-plugin-D97757)](https://docs.claude.com/en/docs/claude-code/plugins)
-[![Version](https://img.shields.io/badge/version-2.12.1-blue)](./CHANGELOG.md)
+[![Version](https://img.shields.io/badge/version-2.13.0-blue)](./CHANGELOG.md)
 [![License: MIT](https://img.shields.io/badge/license-MIT-green)](./LICENSE)
-[![Tests](https://img.shields.io/badge/tests-1474%20passing-brightgreen)](#development)
+[![Tests](https://img.shields.io/badge/tests-1476%20passing-brightgreen)](#development)
 [![Built with Professor](https://img.shields.io/badge/built%20with-Professor-8A2BE2)](https://github.com/rezzminator/professor)
 
 </div>
@@ -60,6 +60,25 @@ The same ten-turn chat, run five times on Claude Code's own compaction and five 
 The full table with its p90 figures, the method, the notes and the commands to run it on your own account are in [docs/benchmark.md](docs/benchmark.md).
 
 The figures in the picture at the top of this page, in [Why](#why) and in [What you get](#what-you-get) are another measurement: medians of 2,939 real compactions in long chats over 30 days, in [docs/field-medians.md](docs/field-medians.md).
+
+### Reliability horizon
+
+How long can a chat grow before what it read early is gone? The same ten-turn chat was stretched to about two and three times the text read per turn, three chats a cell, on Sonnet 5.5 at medium effort. It reads 36 crate records, three of them are reweighed mid-chat, and the last turn asks for every crate and the total weight with no file open.
+
+| Chat length | Compaction | Compactions a chat | Crate items recalled | Weights recalled | Reweighed crates right | Total weight right | Cost of 3 chats |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| 1x | Claude Code's own | 3 | 54 of 108 | 64 of 108 | 8 of 9 | 0 of 3 | $5.80 |
+| 1x | forward-compaction | 3 to 4 | **88 of 108** | **94 of 108** | **9 of 9** | **2 of 3** | **$4.92** |
+| 2x | Claude Code's own | 8 | 25 of 108 | 30 of 108 | 5 of 9 | 0 of 3 | $9.54 |
+| 2x | forward-compaction | 5 | **108 of 108** | **108 of 108** | **9 of 9** | **3 of 3** | **$8.03** |
+| 3x | Claude Code's own | 9 to 10 | 24 of 108 | 27 of 108 | 3 of 9 | 0 of 3 | $17.17 |
+| 3x | forward-compaction | 5 | **104 of 108** | **105 of 108** | **9 of 9** | **2 of 3** | **$11.15** |
+
+- **The horizon.** A native summary never carried more than 24 crates, and in the longest chats it settled at the newest 8: recall fell from 50% of items to 22% as the chat grew. forward-compaction held 81%, 100% and 96%.
+- **Blank, never wrong.** Neither side stated a wrong item or weight in any of the 18 chats, and no reweighed crate came back at its old weight. What native lost it left blank, the total weight in all 9 of its chats, though the chat's own summary files on disk held every value and no chat re-read them.
+- **Where both lose.** Shelves, asked for only in the last turn, are gone on both sides: 20 of 324 on native, 28 of 324 on forward-compaction. One forward-compaction chat at 1x kept only 16 of 36 items.
+- **Not the same compaction point.** Native compacted at 111k to 131k tokens at every length. forward-compaction compacts when the chat stores its frontier, which came later as the turns grew: after an early first one, at about 120k tokens at 1x, 147k at 2x and 200k at 3x, so at 2x and 3x it compacted 5 times where native compacted 8 to 10.
+- **Limits.** One scenario, one model, three chats a cell. Run a cell with `BENCH_CORRECTIONS=3 BENCH_FILLER_BATCHES={0|2|4} scripts/bench/bench.sh run --arm {horizon-native|horizon-fc} --runs 3 --claude {binary} --out {dir}`, score a chat with `node scripts/bench/score.mjs {run-dir}` and read what each compaction carried with `node scripts/bench/audit-compactions.mjs {run-dir}`.
 
 ## Install
 
@@ -209,7 +228,8 @@ A **size** is a token count (`100000`), a number with a k or m suffix (`100k`, `
 | `FORWARD_COMPACTION_SUBAGENT_NUDGE_START` | size | `165k` | A sub-agent's context, a token count the same on every max context, at which it is first nudged; after a compaction the next nudge waits for this much growth past its first reading. On a 200k max context it lies past the 160k ceiling, so that sub-agent is never nudged and is compacted mechanically at 160k; on 1M it is nudged at 165k, then 230k. Decides nothing while the room is set. |
 | `FORWARD_COMPACTION_SUBAGENT_NUDGE_EVERY` | size | `65k` | How much a sub-agent's context grows between nudges. |
 | `FORWARD_COMPACTION_CEILING_NATIVE` | flag | `0` | `1`: at the ceiling with no handoff, Claude Code's own summary runs instead of the automatic compaction. |
-| `FORWARD_COMPACTION_IGNORE_MODELS` | model list | `haiku` | Models that get no nudge and are compacted automatically at their ceiling; a handoff they write still installs ([Ignored models](./docs/spec.md#ignored-models)). |
+| `FORWARD_COMPACTION_IGNORE_MODELS` | model list | `haiku` | Models that get no nudge and are compacted by Claude Code's own summary at `FORWARD_COMPACTION_IGNORE_CEILING`; a handoff they write still installs ([Ignored models](./docs/spec.md#ignored-models)). |
+| `FORWARD_COMPACTION_IGNORE_CEILING` | size | `250000` | The ceiling of every party, main chat and sub-agent, on an ignored model: Claude Code's own summary runs there, whatever `FORWARD_COMPACTION_CEILING_NATIVE` says, never the automatic compaction; the party's own ceiling applies when it is lower (160k on a 200k sub-agent). Below it, its compaction asks are held. Claude Code must ask past it: with `CLAUDE_CODE_AUTO_COMPACT_WINDOW` at `100000` it asks before every request from about 63k. |
 | `FORWARD_COMPACTION_KEEP_SKILLS` | name list | `none` | Skills and commands whose text every compaction carries whole, comma-separated, `*` for all of them; a skill file's `forward-compaction-keep: true` frontmatter does the same. Every other one is listed by name and description. |
 | `FORWARD_COMPACTION_SUBAGENT_CALL_COMPACTS` | name list | `none` | Agent types, comma-separated (`flights:lander`), whose forward_compaction call compacts at any context size: for an agent whose definition tells it when to shed its context. A sub-agent of any other type compacts only from its nudge start on; below it, a call only updates its frontier. |
 | `FORWARD_COMPACTION_FRONTIER_WARN_CHARS` | character count | `12000` | The size of the frontier the plugin holds (every live item, the objective and next) past which a forward_compaction result asks for a shorter objective and next, when the frontier holds no list item; a frontier whose lists hold items is asked nothing. Nothing is cut and no call is refused. |

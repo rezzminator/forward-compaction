@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { START_END } from '../plugins/forward-compaction/src/kept.ts';
-import { afterEstimate, ESTIMATE_RATIO, askPointOf, ceilingTokens, charsPerToken, ignoredBy, partyMarks, RATIO_MIN_GROWTH, RATIO_RANGE, startWarnings, apiChars } from '../plugins/forward-compaction/src/window.ts';
+import { afterEstimate, ESTIMATE_RATIO, askPointOf, ceilingTokens, charsPerToken, ignoredBy, ignoredMarks, partyMarks, RATIO_MIN_GROWTH, RATIO_RANGE, startWarnings, apiChars } from '../plugins/forward-compaction/src/window.ts';
 
 describe('askPointOf: the ask point from $.session.usage', () => {
   it("is the breakdown's autoCompactThreshold when Claude Code reports one", () => {
@@ -104,6 +104,25 @@ describe("afterEstimate: a wake's first reading, estimated at its install", () =
   });
 });
 
+describe('ignoredMarks: an ignored party held to the ignore ceiling', () => {
+  const main = { ceiling: { percent: 60 }, nudgeStart: { percent: 15 }, nudgeEvery: { percent: 5 } };
+  const sub = { ceiling: { percent: 80 }, nudgeStart: { tokens: 165_000 }, nudgeEvery: { tokens: 65_000 } };
+
+  it('lowers the ceiling to the ignore ceiling on a 1M window, keeps the party\'s own lower percent ceiling on a small one, and keeps every other mark', () => {
+    const cases: [string, ReturnType<typeof partyMarks>, Parameters<typeof ignoredMarks>[1], number | undefined][] = [
+      ['main on 1M, 250k', partyMarks(main, 1_000_000, 63_000), { tokens: 250_000 }, 250_000],
+      ['sub-agent on 1M, 250k', partyMarks(sub, 1_000_000, 63_000), { tokens: 250_000 }, 250_000],
+      ['sub-agent on 200k, its 160k wins', partyMarks(sub, 200_000, 63_000), { tokens: 250_000 }, 160_000],
+      ['main on 400k, equal 240k', partyMarks(main, 400_000, 63_000), { tokens: 240_000 }, 240_000],
+      ['main on 1M, 30%', partyMarks(main, 1_000_000, 63_000), { percent: 30 }, 300_000],
+      ['main window unknown', partyMarks(main, undefined, 63_000), { tokens: 250_000 }, undefined],
+      ['not ignored keeps 600k', partyMarks(main, 1_000_000, 63_000), undefined, 600_000],
+    ];
+    for (const [name, m, size, ceiling] of cases) expect([name, ignoredMarks(m, size)?.ceiling]).toEqual([name, ceiling]);
+    expect(ignoredMarks(partyMarks(main, 1_000_000, 63_000), { tokens: 250_000 })).toEqual({ maxContext: 1_000_000, askPoint: 63_000, ceiling: 250_000, start: 150_000, every: 50_000 });
+  });
+});
+
 describe('partyMarks: a party sized against its max context', () => {
   const sub = { ceiling: { percent: 80 }, nudgeStart: { percent: 40 }, nudgeEvery: { percent: 10 } };
 
@@ -141,8 +160,8 @@ describe('startWarnings: what session.start names once, from the API numbers', (
     const ok = { rawMaxTokens: 100_000, autocompactSource: 'env', autoCompactThreshold: 63_000 };
     expect(startWarnings(ok, { tokens: 63_000, source: 'autoCompactThreshold' }, main, sub)).toEqual([]);
     expect(startWarnings(ok, { tokens: 63_000, source: 'autoCompactThreshold' }, { ...main, ceiling: 50_000 }, { ...sub, ceiling: 40_000 }).map((w) => [w.key, w.line])).toEqual([
-      ['ceiling-below-ask', "forward-compaction: the main ceiling 50k is below Claude Code's ask point 63k; a main with no frontier is compacted mechanically at its first ask."],
-      ['ceiling-below-ask:subagent', "forward-compaction: the sub-agent ceiling 40k is below Claude Code's ask point 63k; a sub-agent with no frontier is compacted mechanically at its first ask."],
+      ['ceiling-below-ask', "forward-compaction: the main ceiling 50k is below Claude Code's ask point 63k; a main with no frontier is compacted at its first ask, past its ceiling."],
+      ['ceiling-below-ask:subagent', "forward-compaction: the sub-agent ceiling 40k is below Claude Code's ask point 63k; a sub-agent with no frontier is compacted at its first ask, past its ceiling."],
     ]);
   });
 

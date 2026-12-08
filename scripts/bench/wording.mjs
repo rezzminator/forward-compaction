@@ -39,6 +39,11 @@ const EDITS = {
     replace: "description: 'Files that outlive every compaction, for text you will need again word for word and that is too long for a findings item: a brief or prompt you sent to an agent and may send again or check, a command recipe, a result table, a report you still act on. Write each once (name, description, value) and Read it when needed; the wake lists each by name and description.',",
   },
   storageNotice: { file: NUDGE, find: 'what only a later step reads goes in storage (', replace: 'what only a later step reads goes in storage, and so does every brief you sent an agent, whole, and any command recipe or result table you may need again word for word (' },
+  findingsFacts: {
+    file: SCHEMA,
+    find: "findings: 'Your own choices with why, errors verbatim, the commands and recipes you will need again.',",
+    replace: "findings: 'Your own choices with why, errors verbatim, the commands and recipes you will need again, and every fact you read that a later step or the final answer uses (a name, value, place or quote), exact, never only the file it came from.',",
+  },
   lookBackLast: { file: SCHEMA, find: LOOK_BACK_TODAY, replace: 'Exact text you stored → Read its storage file; one you did not foresee → look_back.' },
 };
 
@@ -50,6 +55,7 @@ export const WORDINGS = {
   'keep-named': ['required', 'keepDescription', 'noticeInput', 'noticeText', 'noticeFor', 'noticeForPass', 'noticeCallSite'],
   'store-c4': ['storageDescription', 'lookBackLast'],
   'store-notice': ['storageDescription', 'lookBackLast', 'storageNotice'],
+  'findings-facts': ['findingsFacts'],
 };
 
 export function applyWording(dir, wording) {

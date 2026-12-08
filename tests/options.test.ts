@@ -55,7 +55,7 @@ describe('resolveOptions', () => {
     expect(resolveOptions()).toEqual({
       main: { ceiling: { percent: 60 }, nudgeStart: { percent: 15 }, nudgeEvery: { percent: 5 }, finishStart: { tokens: 100_000 } },
       subagent: { ceiling: { percent: 80 }, nudgeStart: { tokens: 165_000 }, nudgeEvery: { tokens: 65_000 } },
-      ceilingNative: false, ignoreModels: ['haiku'], keepSkills: [], subagentCallCompacts: [], frontierWarnChars: 12_000, doneMaxChars: 12_000, debug: true, mainFork: false, errors: [],
+      ceilingNative: false, ignoreModels: ['haiku'], ignoreCeiling: { tokens: 250_000 }, keepSkills: [], subagentCallCompacts: [], frontierWarnChars: 12_000, doneMaxChars: 12_000, debug: true, mainFork: false, errors: [],
     });
   });
 
@@ -74,6 +74,7 @@ describe('resolveOptions', () => {
       subagentNudgeEvery: 'FORWARD_COMPACTION_SUBAGENT_NUDGE_EVERY',
       ceilingNative: 'FORWARD_COMPACTION_CEILING_NATIVE',
       ignoreModels: 'FORWARD_COMPACTION_IGNORE_MODELS',
+      ignoreCeiling: 'FORWARD_COMPACTION_IGNORE_CEILING',
       keepSkills: 'FORWARD_COMPACTION_KEEP_SKILLS',
       subagentCallCompacts: 'FORWARD_COMPACTION_SUBAGENT_CALL_COMPACTS',
       frontierWarnChars: 'FORWARD_COMPACTION_FRONTIER_WARN_CHARS',
@@ -149,6 +150,21 @@ describe('resolveOptions', () => {
   ] as const)('reads %s from %s %j as %j characters', (option, name, raw, want, errors) => {
     const options = resolveOptions({ vars: { [name]: raw } });
     expect([options[option], options.errors]).toEqual([want, errors]);
+  });
+
+  it('reads the ignore ceiling as a size, tokens or a percentage; unset or invalid is 250000 tokens (Ignored models)', () => {
+    const cases: [string | undefined, unknown, string[]][] = [
+      [undefined, { tokens: 250_000 }, []],
+      ['300k', { tokens: 300_000 }, []],
+      ['180000', { tokens: 180_000 }, []],
+      ['30%', { percent: 30 }, []],
+      ['abc', { tokens: 250_000 }, ['forward-compaction: env FORWARD_COMPACTION_IGNORE_CEILING is invalid (not an integer, a k/m value or a percentage: "abc"); using the default 250000']],
+      ['0', { tokens: 250_000 }, ['forward-compaction: env FORWARD_COMPACTION_IGNORE_CEILING is invalid (not positive: "0"); using the default 250000']],
+    ];
+    for (const [raw, want, errors] of cases) {
+      const options = resolveOptions({ vars: raw === undefined ? {} : { FORWARD_COMPACTION_IGNORE_CEILING: raw } });
+      expect([raw, options.ignoreCeiling, options.errors]).toEqual([raw, want, errors]);
+    }
   });
 
   it('reads the native flag, and treats a blank value as unset with no error (R4)', () => {

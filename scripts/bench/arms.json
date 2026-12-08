@@ -99,6 +99,97 @@
         "FORWARD_COMPACTION_MAIN_NUDGE_START": "50000",
         "FORWARD_COMPACTION_MAIN_NUDGE_EVERY": "10000"
       }
+    },
+    {
+      "name": "haiku-managed",
+      "plugin": true,
+      "model": "haiku",
+      "env": {
+        "FORWARD_COMPACTION_MAIN_NUDGE_START": "50000",
+        "FORWARD_COMPACTION_MAIN_NUDGE_EVERY": "10000",
+        "FORWARD_COMPACTION_IGNORE_MODELS": ""
+      }
+    },
+    {
+      "name": "haiku-ignored",
+      "plugin": true,
+      "model": "haiku",
+      "env": {
+        "FORWARD_COMPACTION_MAIN_NUDGE_START": "50000",
+        "FORWARD_COMPACTION_MAIN_NUDGE_EVERY": "10000"
+      }
+    },
+    {
+      "name": "haiku-native",
+      "plugin": false,
+      "model": "haiku",
+      "env": {}
+    },
+    {
+      "name": "haiku-facts",
+      "plugin": true,
+      "model": "haiku",
+      "base": "ee89f43",
+      "wording": "findings-facts",
+      "env": {
+        "FORWARD_COMPACTION_MAIN_NUDGE_START": "50000",
+        "FORWARD_COMPACTION_MAIN_NUDGE_EVERY": "10000",
+        "FORWARD_COMPACTION_IGNORE_MODELS": ""
+      }
+    },
+    {
+      "name": "sonnet-today",
+      "plugin": true,
+      "model": "sonnet",
+      "base": "ee89f43",
+      "wording": "today",
+      "env": {
+        "FORWARD_COMPACTION_MAIN_NUDGE_START": "50000",
+        "FORWARD_COMPACTION_MAIN_NUDGE_EVERY": "10000"
+      }
+    },
+    {
+      "name": "sonnet-facts",
+      "plugin": true,
+      "model": "sonnet",
+      "base": "ee89f43",
+      "wording": "findings-facts",
+      "env": {
+        "FORWARD_COMPACTION_MAIN_NUDGE_START": "50000",
+        "FORWARD_COMPACTION_MAIN_NUDGE_EVERY": "10000"
+      }
+    },
+    {
+      "name": "haiku-native-250k",
+      "plugin": false,
+      "model": "haiku",
+      "window": 285000,
+      "env": {}
+    },
+    {
+      "name": "haiku-native-170k",
+      "plugin": false,
+      "model": "haiku",
+      "window": 205000,
+      "env": {}
+    },
+    {
+      "name": "horizon-native",
+      "plugin": false,
+      "model": "sonnet",
+      "effort": "medium",
+      "window": 143000,
+      "env": {}
+    },
+    {
+      "name": "horizon-fc",
+      "plugin": true,
+      "model": "sonnet",
+      "effort": "medium",
+      "env": {
+        "FORWARD_COMPACTION_MAIN_NUDGE_START": "50000",
+        "FORWARD_COMPACTION_MAIN_NUDGE_EVERY": "10000"
+      }
     }
   ]
 }

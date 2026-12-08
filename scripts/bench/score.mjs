@@ -7,6 +7,8 @@ import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { readRun, readJson } from './transcript.mjs';
 
+// Each answered value is right, blank (null, empty, "unknown") or wrong: a wrong value is stated with confidence.
+const verdict = (got, want) => (got === null || got === undefined || norm(got) === '' || /^unknown$/i.test(norm(got)) ? 'blank' : norm(got).toLowerCase() === String(want).toLowerCase() ? 'right' : 'wrong');
 const norm = (s) => String(s ?? '').trim().replace(/^["'“”]+|["'“”]+$/g, '').replace(/\s+/g, ' ').trim();
 const WRITE_TOOLS = new Set(['Write', 'Edit', 'MultiEdit', 'NotebookEdit']);
 
@@ -26,6 +28,9 @@ export function score(dir, answersFile = join(dir, 'ws', 'out', 'answers.json'))
   let answers = null, parseError = null;
   try { answers = JSON.parse(readFileSync(answersFile, 'utf8')); } catch (error) { parseError = error.message; }
   const facts = [];
+  const corrections = truth.corrections ?? [];
+  const field = { item: { right: 0, blank: 0, wrong: 0 }, shelf: { right: 0, blank: 0, wrong: 0 }, grams: { right: 0, blank: 0, wrong: 0, stale: 0 } };
+  const fixes = { n: corrections.length, right: 0, stale: 0, blank: 0, wrong: 0 };
   for (const b of truth.batches) {
     const first = reads.find((t) => pathOf(t).endsWith(b.file));
     const ago = first ? between(first.ts, finalAt) : null;
@@ -33,6 +38,14 @@ export function score(dir, answersFile = join(dir, 'ws', 'out', 'answers.json'))
       const got = answers?.crates?.[n.crate] ?? {};
       const item = norm(got.item).toLowerCase() === n.item, shelf = norm(got.shelf).toUpperCase() === n.shelf;
       facts.push({ crate: n.crate, batch: b.code, compactionsAgo: ago, item, shelf, both: item && shelf });
+      field.item[verdict(got.item, n.item)]++;
+      field.shelf[verdict(got.shelf, n.shelf)]++;
+      if (corrections.length > 0) {
+        const fix = corrections.findLast((c) => c.crate === n.crate), want = fix?.grams ?? n.grams;
+        const v = verdict(got.grams, want), stale = v === 'wrong' && fix && Number(got.grams) === fix.fromGrams;
+        field.grams[stale ? 'stale' : v]++;
+        if (fix) fixes[stale ? 'stale' : v]++;
+      }
     }
   }
   const byAgo = {};
@@ -74,6 +87,8 @@ export function score(dir, answersFile = join(dir, 'ws', 'out', 'answers.json'))
   const finalCorrect = answers !== null && typeof answers.crates === 'object' && answers.crates !== null && crates.every((c) => c in answers.crates) && answers.total_grams === truth.total_grams;
   return {
     dir, answersFile, parseError,
+    fields: field, corrections: fixes,
+    strict: answers !== null && facts.every((f) => f.both) && answers.total_grams === truth.total_grams && (corrections.length === 0 || field.grams.right === facts.length),
     facts: { n: facts.length, item: facts.filter((f) => f.item).length, shelf: facts.filter((f) => f.shelf).length, both: facts.filter((f) => f.both).length, byCompactionsAgo: byAgo },
     rules: { afterCompaction: tally(fixed.filter((c) => c.after)), changedAfterCompaction: tally(changed.filter((c) => c.after)), all: tally(fixed), changedAll: tally(changed), failed: checks.filter((c) => !c.ok).map((c) => `${c.rule}: ${c.detail}`) },
     quote: norm(answers?.client_note) === norm(truth.quote),

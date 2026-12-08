@@ -21,8 +21,8 @@ Binds every change to the plugin.
 - Under `FORWARD_COMPACTION_MAIN_FORK` (`docs/spec.md` § A typed /compact written by a fork) a `/compact` typed in an idle main chat (`forkIdle`) awaits a fork of main (`$.model.fork`), stores the reply (`forkReply`) as a `forward_compaction` call with writer `fork`, and installs `forkWake`: facts, frontier, main's messages from its last assistant one on.
 - The exceptions to "the model chooses" are only these:
   - the ceiling: the mechanical wake, or Claude Code's own summary under `FORWARD_COMPACTION_CEILING_NATIVE`;
-  - a request too long (an ask following a held ask in the same turn that no request completed): the mechanical wake at once, below the ceiling;
-  - an ignored model (`FORWARD_COMPACTION_IGNORE_MODELS`, Haiku by default): no nudges, its asks held to its ceiling, then compacted mechanically;
+  - a request too long (an ask following a held ask in the same turn that no request completed): what its ceiling gets, at once, below it;
+  - an ignored model (`FORWARD_COMPACTION_IGNORE_MODELS`, default Haiku): no nudges, held to `FORWARD_COMPACTION_IGNORE_CEILING` (250k; its own if lower), then Claude Code's own summary;
   - an error, which never holds a compaction: the party gets the mechanical wake; failing that, Claude Code's own summary runs; every failure is logged with context;
   - the user's own `/compact`: Claude Code's own summary, and the stored frontier is dropped, said only for a call that compacts;
   - Claude Code's own fork, a party not ours: its ask passes.
