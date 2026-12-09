@@ -1,7 +1,7 @@
 // Main's model switch: the model a `forward_compaction` call names in `model`, given to each of main's requests by the
 // adapter's `turn.step` hook in place of the one Claude Code names. Claude Code's own model and the user's saved default
 // never change, so a switch holds only while Claude Code keeps naming the model it named when the switch was asked or
-// began (`from`). A name is set only once Claude Code answered one trial request naming it (`SWITCH_TRIAL`); one that
+// began (`from`), and ends the moment the user picks a model with /model (`switchPicked`), even the one it began from. A name is set only once Claude Code answered one trial request naming it (`SWITCH_TRIAL`); one that
 // passes it and still answers as `from` (an alias of `from`) ends the switch. A switch costs only the system-and-tools
 // prefix written once on the new model (a cache belongs to one model): it begins only at main's first request after a compaction of main the plugin knew of before that request left, and a
 // fork of main spawned while it is active follows it, as the fork shares main's cached prefix. Pure: the adapter holds
@@ -214,6 +214,14 @@ export function switchStep(held: ModelSwitch | undefined, given: string, agentId
   }
   const modelSwitch = tidy(out), changed = rows.length > 0 || line !== undefined; // every row here is a part begun or ended
   return { modelSwitch, changed, rows, ...(line !== undefined ? { line } : {}), model: modelSwitch?.active?.model ?? given };
+}
+
+/** The user's /model pick in main ends the switch, pending and active, whatever model it names: Claude Code's id may be the very `from` the switch began on, which `switchStep` cannot see change. Forks that follow are kept. */
+export function switchPicked(held: ModelSwitch | undefined): SwitchOutcome {
+  const parts = [held?.active, held?.pending].filter((p): p is { model: string; from?: string } => p !== undefined);
+  if (parts.length === 0) return { modelSwitch: held, changed: false, rows: [] };
+  const [first, ...rest] = parts.map((p) => ended(p.model, p.from, p.from ?? '', 'user-picked'));
+  return { modelSwitch: keeping(held, {}), changed: true, rows: rest, line: { text: `the switch to ${parts[0]!.model} ended: the user picked a model with /model.`, level: 'info', row: first! } };
 }
 
 /**

@@ -4,7 +4,7 @@
 // Claude Code names another.
 import { basename, join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
-import { switchAnswered, switchAsk, switchCompacted, switchCompacts, switchFollow, switchFollowed, switchForkModel, switchMissed, switchPassed, switchRead, switchStep, switchUnrestored, switchWakeLine, type ModelSwitch, type SwitchCall, type SwitchFollow } from '../plugins/forward-compaction/src/model-switch.ts';
+import { switchAnswered, switchAsk, switchCompacted, switchCompacts, switchFollow, switchFollowed, switchForkModel, switchMissed, switchPassed, switchPicked, switchRead, switchStep, switchUnrestored, switchWakeLine, type ModelSwitch, type SwitchCall, type SwitchFollow } from '../plugins/forward-compaction/src/model-switch.ts';
 import { fakeEngine, type Script } from './fakes/engine.ts';
 import { level, rows, transcript } from './fakes/session.ts';
 
@@ -109,6 +109,22 @@ describe("switchStep: the model main's request is given", () => {
   ])('%s', (_, held, given, model, modelSwitch, rows, line) => {
     const out = switchStep(held, given);
     expect(out).toEqual({ modelSwitch, changed: rows.length > 0 || line !== undefined, rows, model, ...(line !== undefined ? { line } : {}) });
+  });
+});
+
+describe("switchPicked: the user's /model pick ends the switch, whatever model it names", () => {
+  const forks = { f1: { model: 'opus', from: SONNET } };
+  const pickedLine = (asked: string, from: string) => ({ text: `the switch to ${asked} ended: the user picked a model with /model.`, level: 'info', row: row('ended', { reason: 'user-picked', asked, from, given: from }) });
+  it.each<[string, ModelSwitch | undefined, ModelSwitch | undefined, boolean, unknown[], unknown]>([
+    ['an active switch ends with its line', active, undefined, true, [], pickedLine('opus', SONNET)],
+    ['a pending switch ends too', { pending: { model: 'fable', from: SONNET } }, undefined, true, [], pickedLine('fable', SONNET)],
+    ['a pending switch asked before any request was read has no from', { pending: { model: 'fable' } }, undefined, true, [], { ...pickedLine('fable', ''), row: row('ended', { reason: 'user-picked', asked: 'fable', from: null, given: '' }) }],
+    ['both end: the active one is said, the pending one a row', { ...active, pending: { model: 'fable', from: SONNET } }, undefined, true, [row('ended', { reason: 'user-picked', asked: 'fable', from: SONNET, given: SONNET })], pickedLine('opus', SONNET)],
+    ['the forks that follow outlive it', { ...active, forks }, { forks }, true, [], pickedLine('opus', SONNET)],
+    ['forks alone change nothing', { forks }, { forks }, false, [], undefined],
+    ['no switch changes nothing', undefined, undefined, false, [], undefined],
+  ])('%s', (_, held, modelSwitch, changed, rows, line) => {
+    expect(switchPicked(held)).toEqual({ modelSwitch: changed ? modelSwitch : held, changed, rows, ...(line !== undefined ? { line } : {}) });
   });
 });
 
@@ -274,6 +290,18 @@ describe("the turn.step hook gives main's requests the asked model", () => {
   };
   const switchRows = async (f: Fake) => (await level(f, 'debug')).filter((r) => r.event === 'model-switch').map((r) => r.detail as Record<string, unknown>);
   const spawnAgent = (f: Fake, agentId: string, fork: boolean, parentAgentId?: string) => f.dispatch('agent.spawn', { tool_use_id: `tu-${agentId}`, prompt: 'Brief', description: 'one', subagentType: fork ? 'fork' : 'general-purpose', provider: { kind: 'local' }, parentModel: SONNET, background: false, fork, ...(parentAgentId !== undefined ? { parentAgentId } : {}) }, async () => ({ model: SONNET, agentId }));
+
+  it.each<[string, string, string]>([
+    ['a /model pick ends the switch, even of the model it started from', 'Set model to \u001b[1mFable 5.2\u001b[22m and saved as your default for new sessions', SONNET],
+    ['a /model the user cancelled changes nothing', 'Kept model as Fable 5.2', 'opus'],
+  ])('%s', async (_name, stdout, next) => {
+    const sent: string[] = [], f = await begin({ complete: async () => ANSWERED });
+    await askOpus(f); await typedCompact(f, { messages: transcript() });
+    await step(f, sent, SONNET, OPUS);
+    await f.dispatch('session.append', { door: 'command', origin: { kind: 'composer' }, uuid: 'u-model', message: { type: 'user', role: 'user', content: [{ type: 'text', text: `<local-command-stdout>${stdout}</local-command-stdout>` }] } }, async (e: unknown) => e);
+    await step(f, sent, SONNET, SONNET);
+    expect(sent).toEqual(['opus', next]);
+  });
 
   it("waits for main's next compaction known before its request, gives a sub-agent its own, keeps the switch across a plugin reload, restored before main's first request, and ends it when Claude Code names another", async () => {
     const files: NonNullable<Script['files']> = {}, sent: string[] = [];

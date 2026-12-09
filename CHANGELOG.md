@@ -2,6 +2,12 @@
 
 Every release of forward-compaction, named sub-agent-compact before 1.0.0. Versions follow [semantic versioning](https://semver.org); each release is the `main` commit tagged `forward-compaction--v<version>` (`sub-agent-compact--v<version>` before 1.0.0), with a GitHub release carrying the section below.
 
+## [Unreleased]
+
+### Fixed
+
+- A `/model` pick in the main chat ends a model switch made through `forward_compaction`'s `model`: before, picking the model the switch started from left every request on the switched model.
+
 ## [2.13.0] — 2026-12-08
 
 ### Added
