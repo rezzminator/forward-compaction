@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  promptsKept, restorePrompts, PROMPTS_KEPT, skillsKept, restoreSkills,
+  promptsKept, restorePrompts, PROMPT_WORDS_KEPT, wordsOf, newestWithinWords, skillsKept, restoreSkills,
   PERSON_ORIGINS, SUBMITTED_HELD, addEntry, attributeSkill, deliveryOf, enteredOf, factsFor, dropRunStart, holdSubmitted, isUserOrigin, markStart, newLedger, resolveSpawn, runStartOf, shellsOf,
   type EntryInput, type Ledger, type PartyKey, type Submitted,
 } from '../plugins/forward-compaction/src/ledger.ts';
@@ -374,17 +374,44 @@ describe('the prompts kept across a plugin reload', () => {
     addEntry(newLedger(), { kind: 'brief', party: 'agent:a1', at: 1, text: 'the brief', subagentType: 'general-purpose', spawnedBy: 'main' }),
   );
 
-  it("keeps main's newest ten messages, oldest first, with their command", () => {
-    expect(PROMPTS_KEPT).toBe(10);
-    expect(promptsKept(said(12), 'main').map((p) => p.text)).toEqual(['m2', 'm3', 'm4', 'm5', 'm6', 'm7', 'm8', 'm9', 'm10', 'm11']);
+  it("keeps main's messages oldest first, with their command", () => {
+    expect(promptsKept(said(12), 'main').map((p) => p.text)).toEqual(['m0', 'm1', 'm2', 'm3', 'm4', 'm5', 'm6', 'm7', 'm8', 'm9', 'm10', 'm11']);
     expect(promptsKept(said(1), 'main')).toEqual([{ kind: 'user', at: 0, text: 'm0', command: 'god-speed' }]);
   });
 
-  it("keeps a sub-agent's brief and its coordinator's newest ten, and no other party's", () => {
+  it('counts words as runs of non-space characters', () => {
+    expect([wordsOf(''), wordsOf('  \n '), wordsOf('one'), wordsOf(' a  b\nc\td ')]).toEqual([0, 0, 1, 4]);
+  });
+
+  const B = PROMPT_WORDS_KEPT;
+  const words = (n: number, tag: string): string => Array.from({ length: n }, (_, i) => (i === 0 ? tag : 'w')).join(' ');
+  const budget: { name: string; sizes: number[]; kept: number[] }[] = [
+    { name: 'the older ones add up to exactly the budget', sizes: [B - 5, 5], kept: [0, 1] },
+    { name: 'the older ones are one word over the budget', sizes: [B - 4, 5], kept: [1] },
+    { name: 'the older ones are one word under the budget', sizes: [B - 6, 5], kept: [0, 1] },
+    { name: 'the newest alone is over the budget', sizes: [3, B + 50], kept: [1] },
+    { name: 'a short older one lies beyond an overflowing one', sizes: [2, B - 1, 5], kept: [2] },
+    { name: 'the walk keeps every one while the total fits', sizes: [10, 20, 30], kept: [0, 1, 2] },
+  ];
+  it.each(budget)('keeps the newest whole while the words fit: $name', ({ sizes, kept }) => {
+    const l = sizes.reduce((acc, n, i) => addEntry(acc, { kind: 'user', party: 'main', at: i, text: words(n, `p${i}`) }), newLedger());
+    expect(promptsKept(l, 'main').map((p) => p.text.split(' ')[0])).toEqual(kept.map((i) => `p${i}`));
+    expect(promptsKept(l, 'main').map((p) => wordsOf(p.text))).toEqual(kept.map((i) => sizes[i]));
+  });
+
+  it('applies the same selection to a list of messages, the newest whole', () => {
+    const items = [{ text: words(2, 'a') }, { text: words(B - 1, 'b') }, { text: words(1, 'c') }];
+    expect(newestWithinWords(items).map((m) => m.text.split(' ')[0])).toEqual(['b', 'c']);
+    expect(newestWithinWords([])).toEqual([]);
+  });
+
+  it("keeps a sub-agent's brief and its coordinator's messages by the same words, and no other party's", () => {
     const kept = promptsKept(agent(12), 'agent:a1');
-    expect(kept.map((p) => p.text)).toEqual(['the brief', 'r2', 'r3', 'r4', 'r5', 'r6', 'r7', 'r8', 'r9', 'r10', 'r11']);
+    expect(kept.map((p) => p.text)).toEqual(['the brief', ...Array.from({ length: 12 }, (_, i) => `r${i}`)]);
     expect(kept[0]).toEqual({ kind: 'brief', at: 1, text: 'the brief', subagentType: 'general-purpose', spawnedBy: 'main' });
     expect(promptsKept(agent(2), 'main')).toEqual([]);
+    const big = [0, 1, 2].reduce((l, i) => addEntry(l, { kind: 'received', party: 'agent:a1', at: i, origin: 'coordinator', text: words(B - 5, `r${i}`) }), agent(0));
+    expect(promptsKept(big, 'agent:a1').map((p) => p.text.split(' ')[0])).toEqual(['the', 'r2']);
   });
 
   it('puts them back ahead of what was recorded since, each once, leaving out anything else', () => {
@@ -408,12 +435,13 @@ describe('the prompts kept across a plugin reload', () => {
     expect(restorePrompts(own, 'main', undefined)).toBe(own);
     expect(restorePrompts(own, 'main', { at: 1 })).toBe(own);
   });
-  it('keeps every answer to a question, however old, besides the ten newest typed messages', () => {
-    const answer: EntryInput = { kind: 'user', party: 'main', at: 0, text: 'Which quote?\nAnswer: Segment', answer: 'Segment' };
-    const l = build(answer, ...Array.from({ length: 11 }, (_, i) => user(`m${i}`, i + 1)));
-    expect(promptsKept(l, 'main').map((p) => p.text)).toEqual(['Which quote?\nAnswer: Segment', 'm1', 'm2', 'm3', 'm4', 'm5', 'm6', 'm7', 'm8', 'm9', 'm10']);
+  it('keeps every answer to a question, however old and however long, outside the word budget', () => {
+    const text = `Which quote?\nAnswer: ${words(B + 10, 'Segment')}`;
+    const answer: EntryInput = { kind: 'user', party: 'main', at: 0, text, answer: 'Segment' };
+    const l = build(answer, user(words(B, 'old'), 1), user(words(2, 'new'), 2));
+    expect(promptsKept(l, 'main').map((p) => p.text.split(/\s/)[0])).toEqual(['Which', 'new']);
     const back = restorePrompts(newLedger(), 'main', promptsKept(l, 'main'));
-    expect(back.entries[0]).toMatchObject({ kind: 'user', text: 'Which quote?\nAnswer: Segment', answer: 'Segment' });
+    expect(back.entries[0]).toMatchObject({ kind: 'user', text, answer: 'Segment' });
   });
 });
 

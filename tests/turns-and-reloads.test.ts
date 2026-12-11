@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fakeEngine, typePrompt, usage, type Script } from './fakes/engine.ts';
+import { PROMPT_WORDS_KEPT } from '../plugins/forward-compaction/src/ledger.ts';
 import { fromFacts, store, transcript } from './fakes/session.ts';
 
 // The adapter's wiring of session-lifetime facts: a new turn ends the request-too-long inference (D8), the user's
@@ -148,7 +149,7 @@ describe('a sub-agent far past its nudges', () => {
 });
 
 describe("the user's answers to AskUserQuestion", () => {
-  it("records main's answered questions as the user's words and carries each into the wake beside the ten newest typed, and keeps both an answer and a file read that finish at the same moment", async () => {
+  it("records main's answered questions as the user's words and carries each into the wake beside the typed ones that fit the word budget, and keeps both an answer and a file read that finish at the same moment", async () => {
     // The Read's stamp (its first clock call once the tool ran) is held until the answer is recorded: two calls finishing together.
     let reading = false, release: (() => void) | undefined;
     const f = await begin({ beforeNow: () => (reading && release === undefined ? new Promise<void>((resolve) => { release = resolve; }) : undefined) });
@@ -160,13 +161,14 @@ describe("the user's answers to AskUserQuestion", () => {
     await f.dispatch('tool.call', { tool: 'AskUserQuestion', tool_use_id: 'tu-q1', questions }, async () => ({ result }));
     release!();
     await read;
-    for (let i = 0; i < 11; i++) await typePrompt(f, `typed ${i}.`);
+    await typePrompt(f, `typed 0. ${'w '.repeat(PROMPT_WORDS_KEPT)}`);
+    await typePrompt(f, 'typed 1.');
     await step(f, 125_000);
     const text = (await ask(f)).messages[0].text;
-    expect(text).toContain("## The user's messages, oldest first (11 of 12 recorded, 1 of them answering your questions; the 1 oldest recorded are not carried: look_back finds them)");
+    expect(text).toContain("## The user's messages, oldest first (2 of 3 recorded, 1 of them answering your questions; the 1 oldest recorded are not carried: look_back finds them)");
     expect(text).toMatch(/### \S+ \(the user answering your question\)\nWhat should notes and guidance show\?\nAnswer: Quote if verbatim, else segment\n/);
     expect(text).not.toContain('typed 0.');
-    expect(text).toContain('typed 10.');
+    expect(text).toContain('typed 1.');
     expect(text).toContain('## Files touched, newest first (R read, E edited, W written)\nR /work/a.ts\n');
   });
 });

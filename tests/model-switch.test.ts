@@ -25,11 +25,13 @@ const REFUSED = (model: string) => `forward-compaction: $.model.complete: model 
 describe('switchAsk: what a call carrying model does', () => {
   const answered = { ms: 640, result: ANSWERED };
   it.each<[string, ModelSwitch | undefined, SwitchCall, ModelSwitch | undefined, boolean, string, unknown[], unknown]>([
-    ['a sub-agent\'s name its trial answered waits for its own next compaction, its rows naming it', undefined, { party: 'agent:a1', asked: 'opus', given: SONNET, tried: answered }, { pending: { model: 'opus', from: SONNET } }, true, 'model opus: you continue on it from the first request after this compaction.', [agentRow('tried', { asked: 'opus', outcome: 'answered', ms: 640 }), agentRow('pending', { asked: 'opus', from: SONNET })], undefined],
+    ['a sub-agent\'s name its trial answered is active at once, its rows naming it', undefined, { party: 'agent:a1', asked: 'opus', given: SONNET, tried: answered }, { active: { model: 'opus', from: SONNET } }, true, 'model opus: you continue on it from your next request.', [agentRow('tried', { asked: 'opus', outcome: 'answered', ms: 640 }), agentRow('begin', { asked: 'opus', from: SONNET })], undefined],
+    ['a sub-agent\'s name replaces its own pending switch and keeps its forks', { pending: { model: 'haiku', from: SONNET }, forks: { f1: { model: 'opus', from: SONNET } } }, { party: 'agent:a1', asked: 'opus', given: SONNET, tried: answered }, { active: { model: 'opus', from: SONNET }, forks: { f1: { model: 'opus', from: SONNET } } }, true, 'model opus: you continue on it from your next request.', [agentRow('tried', { asked: 'opus', outcome: 'answered', ms: 640 }), agentRow('begin', { asked: 'opus', from: SONNET })], undefined],
+    ['a sub-agent before any request is read waits for its compaction', undefined, { party: 'agent:a1', asked: 'opus', tried: answered }, { pending: { model: 'opus' } }, true, 'model opus: you continue on it from the first request after this compaction.', [agentRow('tried', { asked: 'opus', outcome: 'answered', ms: 640 }), agentRow('pending', { asked: 'opus', from: null })], undefined],
     ['a sub-agent naming the model it is on changes nothing', undefined, { party: 'agent:a1', asked: SONNET, given: SONNET }, undefined, false, `model ${SONNET}: you are already on it; nothing changes.`, [agentRow('already-on', { asked: SONNET, dropped: null })], undefined],
     ['a sub-agent\'s name its trial got an API error for is said with the agent named', undefined, { party: 'agent:a1', asked: 'no-such-model-zz', given: SONNET, tried: { ms: 190, result: NOT_FOUND } }, undefined, false, `model no-such-model-zz: not taken (model_not_found, status 404); you stay on ${SONNET}.`, [], { text: `agent a1 stays on ${SONNET}: a trial request naming no-such-model-zz was not answered (model_not_found, status 404).`, level: 'warning', row: agentRow('tried', { asked: 'no-such-model-zz', outcome: 'api-error', why: 'model_not_found, status 404', ms: 190 }) }],
     ['a fork naming the model its follow of main\'s puts it on is already on it, no trial', undefined, { party: 'agent:f1', asked: 'opus', given: SONNET, on: 'opus' }, undefined, false, 'model opus: you are already on it; nothing changes.', [agentRow('already-on', { asked: 'opus', dropped: null }, 'f1')], undefined],
-    ['a fork naming Claude Code\'s own model over its follow waits for its own compaction, no trial', undefined, { party: 'agent:f1', asked: SONNET, given: SONNET, on: 'opus' }, { pending: { model: SONNET, from: SONNET } }, true, `model ${SONNET}: you continue on it from the first request after this compaction.`, [agentRow('pending', { asked: SONNET, from: SONNET }, 'f1')], undefined],
+    ['a fork naming Claude Code\'s own model over its follow is active at once, no trial', undefined, { party: 'agent:f1', asked: SONNET, given: SONNET, on: 'opus' }, { active: { model: SONNET, from: SONNET } }, true, `model ${SONNET}: you continue on it from your next request.`, [agentRow('begin', { asked: SONNET, from: SONNET }, 'f1')], undefined],
     ['a number is no name', undefined, { party: 'main', asked: 4, given: SONNET }, undefined, false, 'model must be a model name; got number: ignored.', [row('ignored', { why: 'no-name', sent: 'number' })], undefined],
     ['a blank text is no name', active, { party: 'main', asked: '  ', given: SONNET }, active, false, 'model must be a model name; got a blank text: ignored.', [row('ignored', { why: 'no-name', sent: 'string' })], undefined],
     ['below its notice point a name its trial answered waits for main\'s next compaction', undefined, { party: 'main', asked: ' opus ', given: SONNET, tried: answered }, { pending: { model: 'opus', from: SONNET } }, true, `model opus: you continue on it from the first request after this compaction.`, [row('tried', { asked: 'opus', outcome: 'answered', ms: 640 }), row('pending', { asked: 'opus', from: SONNET })], undefined],
@@ -202,6 +204,7 @@ describe("switchAnswered: the first answer settles whether the name was taken, a
     ['once taken, the same model answering, dated, changes nothing', { active: { ...took, answered: OPUS } }, `${OPUS}-20261001`, { active: { ...took, answered: OPUS } }, false, [step(`${OPUS}-20261001`)], undefined],
     ['a switch that took, read from a file without answered, gains it at the next answer', { active: took }, OPUS, { active: { ...took, answered: OPUS } }, true, [step(OPUS), row('answered', { asked: 'opus', answered: OPUS, was: null })], undefined],
     ['no usage settles nothing', active, undefined, active, false, [step(null)], undefined],
+    ['a fork that asked back Claude Code\'s own model over its follow stays on it when that model answers', { active: { model: SONNET, from: SONNET } }, SONNET, { active: { model: SONNET, from: SONNET } }, false, [row('step', { given: SONNET, sent: SONNET, answered: SONNET })], undefined],
     ['no switch, no row', undefined, OPUS, undefined, false, [], undefined],
     ['not taken, the forks that follow are kept', { ...active, forks: { f1: { model: 'opus', from: SONNET } } }, SONNET, { forks: { f1: { model: 'opus', from: SONNET } } }, true, [step(SONNET)], { text: `main stays on ${SONNET}: its request named opus and was answered by ${SONNET}; the switch ended.`, level: 'warning', row: row('ended', { reason: 'not-taken', asked: 'opus', from: SONNET, given: SONNET }) }],
   ])('%s', (_, held, answered, modelSwitch, changed, rows, line) => {
@@ -648,19 +651,19 @@ describe("the turn.step hook gives main's requests the asked model", () => {
   const A2 = 'b2c3d4e5f6';
   const agentKept = (f: Fake, agentId: string) => join(f.home, '.local/state/forward-compaction', basename(f.home), 'session-1', 'agents', agentId, 'model-switch.json');
 
-  it("switches a sub-agent's own requests from the first after the compaction its call makes, leaves main and a sibling on theirs, keeps it across a plugin reload, and ends it when Claude Code names that agent another", async () => {
+  it("switches a sub-agent's own requests from its next request after its call, leaves main and a sibling on theirs, keeps it across a plugin reload, and ends it when Claude Code names that agent another", async () => {
     const files: NonNullable<Script['files']> = {}, sent: string[] = [];
     const f = await begin({ files, complete: async () => ANSWERED });
     await spawnAgent(f, A1, false); await spawnAgent(f, A2, false);
     await step(f, sent, SONNET, SONNET, A1);
-    expect(await agentLines(f, A1, 'tu-a', { model: 'opus' })).toEqual(['Frontier stored', 'model opus: you continue on it from the first request after this compaction.']);
+    expect(await agentLines(f, A1, 'tu-a', { model: 'opus' })).toEqual(['Frontier stored', 'model opus: you continue on it from your next request.']);
     expect(f.completeCalls).toEqual([TRIAL]);
-    await step(f, sent, SONNET, SONNET, A1); // before its compaction the agent stays on the model its cache holds
+    await step(f, sent, SONNET, OPUS, A1); // its very next request, no compaction between
     await agentCompact(f, A1, 'tu-a');
     await step(f, sent, SONNET, OPUS, A1);
     await step(f, sent, SONNET, SONNET);
     await step(f, sent, SONNET, SONNET, A2);
-    expect(sent).toEqual([SONNET, SONNET, 'opus', SONNET, SONNET]);
+    expect(sent).toEqual([SONNET, 'opus', 'opus', SONNET, SONNET]);
     expect(f.texts()).toEqual([`agent ${A1} continues on ${OPUS} (asked opus); Claude Code's header and /model still show ${SONNET}.`]);
     expect(JSON.parse(files[agentKept(f, A1)]!.content)).toEqual({ active: { model: 'opus', from: SONNET, took: true, answered: OPUS } });
     const after = await begin({ files, home: f.home }, false), again: string[] = [];
@@ -691,12 +694,12 @@ describe("the turn.step hook gives main's requests the asked model", () => {
     await step(f, sent, SONNET, OPUS, 'f1');
     expect(await agentLines(f, 'f1', 'tu-o', { model: 'opus' })).toEqual(['Frontier updated', 'model opus: you are already on it; nothing changes.']); // the model its follow puts it on: no trial
     expect(f.completeCalls).toEqual([TRIAL]);
-    expect(await agentLines(f, 'f1', 'tu-f', { model: 'fable' })).toEqual(['Frontier stored', 'model fable: you continue on it from the first request after this compaction.']);
-    await step(f, sent, SONNET, OPUS, 'f1'); // waiting: still on main's, which it follows
+    expect(await agentLines(f, 'f1', 'tu-f', { model: 'fable' })).toEqual(['Frontier stored', 'model fable: you continue on it from your next request.']);
+    await step(f, sent, SONNET, 'fable-1', 'f1');
     await agentCompact(f, 'f1', 'tu-f');
     await step(f, sent, SONNET, 'fable-1', 'f1');
     await step(f, sent, SONNET, OPUS);
-    expect(sent).toEqual([SONNET, 'opus', 'opus', 'opus', 'fable', 'opus']);
+    expect(sent).toEqual([SONNET, 'opus', 'opus', 'fable', 'fable', 'opus']);
   });
 
   it('withholds forward_compaction from a sub-agent once its own switch put it on an ignored model, and declines its next call', async () => {
@@ -725,6 +728,8 @@ describe("the turn.step hook gives main's requests the asked model", () => {
       `agent ${A1}'s request goes out on ${SONNET}, unswitched: restoring what main and agent ${A1} kept did not finish within 2 s.`,
       `the switch to opus waits for agent ${A1}'s next compaction: a request went out on ${SONNET} while restoring what agent ${A1} kept ran past 2 s.`,
     ]);
+    await after.dispatch('session.start', { reason: 'resume' }, async () => ({}));
+    expect(await agentLines(after, A1, 'tu-w', {})).toEqual(['Frontier stored', 'model opus: you continue on it from the first request after this compaction.']); // the waiting switch makes its next call compact at any size
   }, 10_000);
 
   it("answers a sub-agent's cache_1h with the truth and sets nothing at its compaction", async () => {

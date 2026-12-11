@@ -71,7 +71,7 @@ const unanswered = (t: SwitchTrial): string | undefined => {
  * A call's `model` (`asked`, as sent): the result's one line and the switch after it. `given`: the model Claude Code
  * named main's last request, unknown before main's first in this process. A name taken waits for the compaction the
  * call feeds, which the call, or main's next call written by the model while it waits, makes at any size (`switchCompacts`): a request before it would miss the cache its
- * context holds on the model main is on. A sub-agent's moves its own switch the same (`held` its own). One that is no name changes nothing; one
+ * context holds on the model main is on. A sub-agent's moves its own switch but begins it at once (a plugin cannot force its compaction): `active`, its next request renamed, its result saying so; with no `given` yet it waits as `pending`. One that is no name changes nothing; one
  * naming the model main is on drops any switch still pending. A name main's requests would newly carry is decided only
  * with its trial's outcome (`tried`): without one it comes back as `trial`, nothing changed; a trial not answered
  * changes nothing and says why. Claude Code's own model, asked back during a switch, needs no trial.
@@ -92,9 +92,14 @@ export function switchAsk(held: ModelSwitch | undefined, call: SwitchCall): (Swi
     const tried = row('tried', { asked, outcome: 'rejected' in call.tried! ? 'rejected' : call.tried!.result.reason ?? null, why, ms: call.tried!.ms });
     return { ...same, rows: [], result: `model ${asked}: not taken (${why}); you stay on ${on ?? 'your model'}.`, line: { text: `${who(p)} stays on ${on ?? 'its model'}: a trial request naming ${asked} was not answered (${why}).`, level: 'warning', row: tried } };
   }
+  const tried = call.tried !== undefined ? [row('tried', { asked, outcome: 'answered', ms: call.tried.ms })] : [];
+  if (p !== 'main' && call.given !== undefined) { // a plugin cannot force a sub-agent's compaction, so its switch begins at once: its next turn.step request is renamed
+    const { pending: _dropped, ...rest } = held ?? {};
+    return { modelSwitch: { ...rest, active: { model: asked, from: call.given } }, changed: true, rows: [...tried, row('begin', { asked, from: call.given })], result: `model ${asked}: you continue on it from your next request.` };
+  }
   const pending = { model: asked, ...(call.given !== undefined ? { from: call.given } : {}) };
   const result = continues(asked);
-  return { modelSwitch: { ...held, pending }, changed: true, rows: [...(call.tried !== undefined ? [row('tried', { asked, outcome: 'answered', ms: call.tried.ms })] : []), row('pending', { asked, from: call.given ?? null })], result };
+  return { modelSwitch: { ...held, pending }, changed: true, rows: [...tried, row('pending', { asked, from: call.given ?? null })], result };
 }
 
 /** The receipt line of a call whose compaction begins a switch waiting on `model`. */
@@ -242,13 +247,13 @@ export function switchPicked(held: ModelSwitch | undefined): SwitchOutcome {
  * Main's rewritten request answered: its row, with the model Claude Code named (`given`), the one it was given and the
  * one that answered (`answered`, the response's `usage.model`; undefined with no usage). The first answer settles the
  * switch: by a model other than `from` it took; by `from` itself the name was not taken (or names `from` by an alias)
- * and the switch ends.
+ * and the switch ends, unless the switch names `from` itself.
  */
 export function switchAnswered(held: ModelSwitch | undefined, given: string, answered: string | undefined, party: Party = 'main'): SwitchOutcome {
   const active = held?.active, row = (phase: string, detail: Row): Row => ({ event: 'model-switch', party, phase, ...detail });
   if (active === undefined) return { modelSwitch: held, changed: false, rows: [] };
   const step = row('step', { given, sent: active.model, answered: answered ?? null });
-  if (answered === undefined || (active.took && active.answered !== undefined && sameModel(answered, active.answered))) return { modelSwitch: held, changed: false, rows: [step] };
+  if (answered === undefined || sameModel(active.model, active.from) || (active.took && active.answered !== undefined && sameModel(answered, active.answered))) return { modelSwitch: held, changed: false, rows: [step] }; // one naming `from` itself (a fork's ask-back over its follow) has no name to confirm
   if (active.took) return { modelSwitch: { ...held, active: { ...active, answered } }, changed: true, rows: [step, row('answered', { asked: active.model, answered, was: active.answered ?? null })] };
   if (sameModel(answered, active.from)) {
     return { modelSwitch: keeping(held, held?.pending === undefined ? {} : { pending: held.pending }), changed: true, rows: [step], line: { text: `${who(party)} stays on ${answered}: its request named ${active.model} and was answered by ${answered}; the switch ended.`, level: 'warning', row: ended(active.model, active.from, given, 'not-taken', party) } };

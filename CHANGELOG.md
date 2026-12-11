@@ -10,6 +10,9 @@ Every release of forward-compaction, named sub-agent-compact before 1.0.0. Versi
 
 ### Fixed
 
+- **A party's kept prompts are the newest that fit a word budget, whole.** The user's last prompts (and a sub-agent's coordinator messages) were the newest 10 however long; they are now the newest that fit 4,000 words, never cut: the newest is always kept, each older one while the total stays within the budget, and the first that would overflow ends the list. Answers to the model's questions stay kept however old and outside the budget.
+- **A sub-agent's model switch begins at its next request.** Its `forward_compaction` call with `model` made the switch wait for the agent's own compaction, which a plugin cannot force and Claude Code asks late or never, so a short run finished on the old model; the switch is now active as the call returns, and its frontier still installs at the agent's next compaction ask.
+
 - A sub-agent's `cache_1h` is answered with the truth: the prompt-cache length is one per Claude Code process, set by the main chat and shared by every sub-agent, so nothing changes; the call's row names it the main chat's process-wide length instead of `ignored`.
 - A `/model` pick in the main chat ends a model switch made through `forward_compaction`'s `model`: before, picking the model the switch started from left every request on the switched model.
 - A model on the ignore list (Haiku by default) no longer has its own `forward_compaction` call stored and installed: the call is answered with a fixed text and stores nothing, and Claude Code's own summary compacts it at its ceiling as before.

@@ -2,7 +2,7 @@
 // typed values; a sub-agent's start and the tail are the engine's own messages, chosen in kept.ts and returned untouched.
 // Pure: files, agents and the clock arrive as inputs.
 import { andList, DEFAULT_TOOL, k as kilo } from './nudge';
-import { keptSaid, PROMPTS_KEPT } from './ledger';
+import { keptSaid, newestWithinWords } from './ledger';
 import { experimental, EXPERIMENTAL_OPENING } from './frontier';
 import { skillSplit, SKILLS_LISTED_NOTE, SKILLS_MAX_CHARS } from './carry';
 import { fitTail, keptStart, keptTexts, messageTokens, splitAtCall, tokensOf, type BuiltMessage, type Sibling, type WakeMessage } from './kept';
@@ -257,7 +257,8 @@ function renderFacts<M>(input: Shared<M>, facts: WakeFacts, { siblings, files, r
 
   const inbox = sub ? { entries: facts.received, title: 'Messages delivered to you' } : { entries: facts.notices, title: 'Notifications delivered to you' };
   if (inbox.entries.length > 0) {
-    const { shown } = newestFitting(sub ? inbox.entries.slice(-PROMPTS_KEPT) : inbox.entries, (m) => `### ${iso(m.at)} (${m.origin})\n${m.text}`, room(SHARE.notices));
+    const render = (m: (typeof inbox.entries)[number]): string => `### ${iso(m.at)} (${m.origin})\n${m.text}`;
+    const shown = sub ? newestWithinWords(inbox.entries).map(render) : newestFitting(inbox.entries, render, room(SHARE.notices)).shown; // a coordinator's messages are the sub-agent's prompts: the word budget alone, each whole, like main's user messages
     const left = inbox.entries.length - shown.length;
     sections.push(section([`## ${inbox.title}`, ...(left > 0 ? [`(${left} older not carried)`] : []), ...shown].join('\n')));
   }

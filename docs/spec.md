@@ -29,9 +29,9 @@ This is the full behaviour of the plugin: every rule, limit and edge case the co
   again by Claude Code under a new id; that copy is no new message
   (`KeptCopies`, kept.ts), so the ledger holds the prompt once, while the same
   words typed again are a new message.
-  Each party's newest prompts (the user's ten newest typed messages and every
-  answer they gave to an AskUserQuestion, or a sub-agent's brief and the ten
-  newest delivered to it) and the skills it loaded
+  Each party's newest prompts (the user's newest typed messages that fit 4,000 words whole and every
+  answer they gave to an AskUserQuestion, or a sub-agent's brief and the newest
+  delivered to it that fit) and the skills it loaded
   (the latest text of each) are also held in Claude Code's session state, so a
   plugin reload (`/reload-plugins`) does not lose them. Its frontier and its
   storage live in its files ([State on disk](#state-on-disk)), so a restarted
@@ -704,8 +704,7 @@ above, kept verbatim.` It holds, each section only when it has content:
   budget;
 - the brief (sub-agent), verbatim under `## Your brief`, only when the wake
   has no kept start (with one, the brief is the first message above and no
-  section repeats it), or the user's newest ten typed messages
-  and every answer they gave to an AskUserQuestion, however old (main chat),
+  section repeats it), or the user's newest typed messages that fit the word budget (`PROMPT_WORDS_KEPT`, 4,000 words: the newest always whole, each older one only while the total stays within it, the first that would overflow and every older one left out, none cut) and every answer they gave to an AskUserQuestion, however old (main chat),
   oldest first, always carried whole, whatever their size. An answer, which
   reaches the model as the tool's result, never as a prompt, is headed
   `(the user answering your question)` and holds each question, its
@@ -737,7 +736,7 @@ above, kept verbatim.` It holds, each section only when it has content:
   last line that fits and ends with `[N more lines not carried: Read {path}
   from line K]`, and one with no room left, or unreadable, empty or binary, is
   named under `## Files not carried` with its problem;
-- the newest ten messages delivered to the sub-agent (its coordinator's, the
+- the newest messages delivered to the sub-agent that fit the same word budget (its coordinator's, the
   returns of the agents it started, and the notifications that resumed it) or
   the notifications delivered (main chat); one delivered into a running
   sub-agent is recorded from the row Claude Code appends as it delivers it
@@ -825,11 +824,11 @@ was last compacted, so the system prompt, tools and skills every reading
 counts cancel. It is unmeasured until the reading has grown 5,000
 tokens past the base, or outside 1 to 8 characters a token, and unmeasured
 nothing is fitted: a frontier's wake carries the facts, the files and every
-message after the call, and a mechanical wake keeps no earlier message. The standing orders, the brief or the user's newest ten typed messages and every answer,
+message after the call, and a mechanical wake keeps no earlier message. The standing orders, the brief or the user's newest typed messages that fit the word budget and every answer, a sub-agent's delivered messages that fit the same budget,
 the brief's documents (within their own 40,000 characters) and the task list are carried whole, outside the budget; the skills and
 commands within their own limits above, the plan file whole, and the files
 each within 250 lines, are outside it too. Every other section has a share — what arrived after the frontier 25%,
-delivered messages or notifications 5%, sibling results 10%, the shell
+main's notifications 5%, sibling results 10%, the shell
 commands 5% — and is carried whole or named as
 not carried, never cut. The room left goes to the messages after the call: the
 oldest are dropped whole until the rest fits, and the frontier message says
@@ -988,9 +987,14 @@ the option off, and sub-agents and ignored models never fork.
 
 - A main chat call carrying `model`, a model name or alias, asks that main
   continue on that model. A sub-agent's call carrying `model`, sent only when
-  its brief asks, switches that agent alone by the same rules as main's: one
-  trial request, the call compacts at any size, the switch begins at that
-  agent's first request after its own compaction, and it ends when Claude
+  its brief asks, switches that agent alone by main's rules but for
+  when it begins: one trial request, then the switch is active at once, so
+  every later request of that agent goes out on the new model (a plugin
+  cannot force a sub-agent's compaction, which only Claude Code's own ask
+  makes); the call's result says `you continue on it from your next
+  request`, and the frontier it stores still installs at the agent's next
+  compaction ask; begun mid-context, it pays one prompt-cache miss, the agent's whole context written once more on the new model. A call made before any request of the agent is read, or a switch suspended by an unrestored request, waits
+  as main's does. It ends when Claude
   Code names that agent another model, on an ask-back of its own model, or
   when the first answer comes from its `from`. Its screen lines name the party
   `agent {id}` where main's say `main`. A sub-agent's ignore judgement reads
