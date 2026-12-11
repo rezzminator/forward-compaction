@@ -297,7 +297,7 @@ export function pluginLogEvent(row: Record<string, unknown>): Omit<PluginLogFiel
   const warnings = ['decision-retention-failed', 'state-retention-failed', 'unseen-compaction', 'compact-window', 'ceiling-below-ask', 'window-unknown'];
   // Rows every process or party writes whatever happens (a process's start and its tool registrations, a party's ignore
   // judgement and known window) filled info.jsonl to its cap in days: they go to the debug log, the decision log keeps them.
-  const debug = ['start', 'tool-registered', 'ignore', 'window'];
+  const debug = ['start', 'tool-registered', 'ignore', 'window', 'withheld'];
   const level = errors.includes(event) ? 'error' : warnings.includes(event) ? 'warning' : debug.includes(event) ? 'debug' : 'info';
   const detail: Record<string, unknown> = {};
   for (const key of ['party', 'type', 'tool', 'tries', 'seq', 'why', 'tokens', 'chars', 'files', 'before', 'after', 'held', 'error', 'problem', 'dir', 'level', 'decision', 'trigger', 'count', 'from', 'to', 'firstTokens', 'lastTokens', 'label', 'model', 'judged', 'matched', 'maxContext', 'source', 'ceiling', 'unknown']) {

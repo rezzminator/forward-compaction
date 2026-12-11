@@ -7,6 +7,8 @@ Every release of forward-compaction, named sub-agent-compact before 1.0.0. Versi
 ### Fixed
 
 - A `/model` pick in the main chat ends a model switch made through `forward_compaction`'s `model`: before, picking the model the switch started from left every request on the switched model.
+- A model on the ignore list (Haiku by default) no longer has its own `forward_compaction` call stored and installed: the call is answered with a fixed text and stores nothing, and Claude Code's own summary compacts it at its ceiling as before.
+- A model on the ignore list is no longer shown `forward_compaction` at all: a sub-agent spawned on it never has the tool in its tool list, `look_back` staying offered, and a party whose model turns ignored later (a `/model` pick, a resumed agent) loses it at its next compaction, its calls declined until then.
 
 ## [2.13.0] — 2026-12-08
 

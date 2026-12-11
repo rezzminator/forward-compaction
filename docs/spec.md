@@ -133,7 +133,9 @@ and no ceiling, and an automatic ask from it with nothing stored is held as
    level, and a nudge a few thousand tokens later makes the party compact in
    a loop. No nudge goes
    within one `NUDGE_EVERY` of the last one. A model on the ignore list gets
-   no nudge. No call is ever refused or held back: a party that does not
+   no nudge, and its call is declined
+   ([Ignored models](#ignored-models)). No other call is ever refused or held
+   back: a party that does not
    compact is compacted mechanically at its ceiling (an ignored model by
    Claude Code's own summary at its ignore ceiling).
 
@@ -243,7 +245,8 @@ and no ceiling, and an automatic ask from it with nothing stored is held as
    makes a tool call instead, the next ask installs, the messages after the
    call kept behind the frontier. A compaction the
    plugin starts itself (the main chat's turn end) and an ask that reports the
-   request too long install at once and never wait. Nothing is refused.
+   request too long install at once and never wait. A managed party's call is
+   never refused ([Ignored models](#ignored-models)).
 4. **The ceiling.** An automatic ask with nothing stored is held. Once the
    party reaches its ceiling with still
    nothing stored, or Claude Code asks again with no response in between
@@ -287,7 +290,7 @@ stays.
   next objective review every order, and the `orders` field's leaves every
   other order to the user. The plugin ties no order to an objective and
   removes none itself.
-- The call is never refused. A plain text sent to a list is one added item (a text that is only an
+- A managed party's call is never refused ([Ignored models](#ignored-models)). A plain text sent to a list is one added item (a text that is only an
   operation's name excepted, below), and an array sent straight to a list its adds; a single number or `{id,
   text}` where an array was due is read as one; a number that is not live, a
   blank text or a malformed entry is skipped. Each is answered by one note
@@ -1207,8 +1210,19 @@ set `FORWARD_COMPACTION_SUBAGENT_MAX_CONTEXT=200k` with it.
 
 A party whose model id holds an entry of `FORWARD_COMPACTION_IGNORE_MODELS`
 (`haiku` by default, case-insensitive) gets no nudge. Its `forward_compaction`
-call is stored like any party's, and installs at its next ask; with nothing
-stored, every automatic compaction ask is held until its ceiling:
+call is declined: nothing is stored and nothing changes (the held frontier,
+files, model switch, prompt-cache length, `reply`), and the result reads
+`Nothing stored: on this model Claude Code compacts your context by itself, and
+forward_compaction does nothing. Do not call it again. Continue your work.`,
+with `Your reply was not delivered: write it as your message.` added when the
+call carried a `reply`. A frontier stored before the party's model became
+ignored still installs. Its loop is never offered `forward_compaction` in its
+tool list (`look_back` stays offered), through Claude Code's `tool.offer`
+event; a sub-agent is judged at spawn, on the model the spawn resolved. A party
+that becomes or stops being ignored has its tool list asked again; the change
+reaches the model at its next compaction (the prompt cache is kept), and its
+calls are declined until then. Every other party's call is never refused. With
+nothing stored, every automatic compaction ask is held until its ceiling:
 `FORWARD_COMPACTION_IGNORE_CEILING` (250000 tokens by default, a size) against
 its max context, or its own percent ceiling when that is lower (160k on a 200k
 sub-agent). There its ask passes to Claude Code's own summary, whatever
@@ -1218,7 +1232,7 @@ Claude Code's early ask; a held ask is asked again before every later request,
 so with `CLAUDE_CODE_AUTO_COMPACT_WINDOW` at `100000` (an ask from about 63k)
 the first request at or past the ceiling compacts it. The error fallback
 (an ask whose handling threw) still installs the mechanical wake. A manual `/compact` runs Claude Code's summary as for
-any party. A party is judged each time a request names its model, and again
+any party. A party is judged at spawn when it is a sub-agent, each time a request names its model, and again
 after `/model`; a party, the main chat included, that no request has named a
 model for yet is judged `unknown`, never `managed`, and a request that names no
 model keeps the judgement it has. The decision log's `ignore` row records each
@@ -1226,7 +1240,10 @@ judgement with the entry matched, only when it is first made or changes; the
 judgement is kept in `$.state`, so a plugin reload writes no row for one that
 holds. A held ask's row carries `why: ignored-model`; the ask that passes at
 the ceiling writes a `compact` row `decision: native` with `matched`, and a
-`native` row naming the party's `model` and the entry `matched`.
+`native` row naming the party's `model` and the entry `matched`. A declined
+call writes a `declined` row (`party`, `model`, `matched`, `tokens`, `argChars`,
+`reply`); each withholding of the tool writes a `withheld` row at debug level
+(`party`, `tool`, `model`, `matched`).
 
 With the defaults, on a 200k sub-agent max context (on 1M the ceiling is
 800k, and a managed sub-agent is nudged at 165k, then every 65k; on 200k its

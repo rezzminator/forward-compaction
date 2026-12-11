@@ -61,7 +61,7 @@ describe('L10 + L11: one ignore row per judgement, across a step with no model a
     await step(before, 20_000, A1);
     await step(before, 21_000, A1, undefined);
     const first = (await rows(before)).filter((r) => r.event === 'ignore').map((r) => [r.party, r.judged]);
-    expect(first).toEqual([['main', 'unknown'], ['main', 'managed'], [`agent:${A1}`, 'unknown'], [`agent:${A1}`, 'managed']]);
+    expect(first).toEqual([['main', 'unknown'], ['main', 'managed'], [`agent:${A1}`, 'managed']]); // a sub-agent is judged on the model its spawn resolved
 
     const after = await begin({ state });
     await step(after, 22_000);

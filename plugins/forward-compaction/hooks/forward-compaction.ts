@@ -16,7 +16,7 @@ import { briefFiles, readBriefFiles } from '../src/brief-files';
 import { copyRow, RAISE_TEXT, rowKey, WAKE_OPENING, wakeHead, wakeHeld, wakeRow, type WakeCard } from '../src/wake-row';
 import { callKey, callResultRow, callRow, type CallMeasure } from '../src/call-row';
 import { planFrom, planRead, PLAN_ROWS, type WakePlan } from '../src/plan';
-import { askAborted, forwardAborted, callWaits, decide, replyStep, installWarnings, turnEndDoor, readingTokens, knownTrigger } from '../src/decide';
+import { askAborted, forwardAborted, IGNORED_CALL, ignoredCall, callWaits, decide, replyStep, installWarnings, turnEndDoor, readingTokens, knownTrigger } from '../src/decide';
 import { callCompacts, DEFAULT_TOOL, k, noticeFor, nudgeLevel, nudgeStart } from '../src/nudge';
 import { forkEndLine, forkIdle, forkPrompt, forkReply, forkRow, forkStartLine, forkTrailing, type ForkFailure, type ForkRowInput } from '../src/fork';
 import { heldShown, Parties, type Judging } from '../src/parties';
@@ -161,10 +161,10 @@ function record(st: State, $: EngineInterface, row: Row, levelRow = true): void 
 /** What every party is judged by now: main's max context known, and the ignore list. */
 const judging = (st: State): Judging => ({ mainKnown: st.config.main.maxContext !== undefined || st.mainWindow !== undefined, ignore: st.config.ignoreModels });
 
-/** A party's ignore judgement, written as an `ignore` row when it is new or has changed, and kept with its model in `$.state`, so a plugin reload writes no row for a judgement that holds. */
+/** A party's ignore judgement, written as an `ignore` row when it is new or has changed, and kept with its model in `$.state`, so a plugin reload writes no row for a judgement that holds. A judgement that turns `ignored` or stops being it has the party's loop ask for its tool list again (the `tool.offer` hook): the changed list goes out at its next compaction, the prompt cache kept, and the declined call answers meanwhile. */
 async function judge(st: State, $: EngineInterface, key: PartyKey, signal?: AbortSignal): Promise<void> {
   await restoreKept(st, $, key, signal);
-  const row = st.parties.judged(key, judging(st));
+  const before = st.parties.get(key).judged, row = st.parties.judged(key, judging(st)); if (row && (before === 'ignored') !== (row.judged === 'ignored')) $.ui.invalidate('tool.offer', key === 'main' ? undefined : { agentId: key.slice('agent:'.length) });
   if (row) { const kept: import('../contract').ForwardCompactionJudged = { judged: row.judged, model: row.model }; record(st, $, row); await $.state.set({ plugin: 'forward-compaction', key: 'judged', id: `${await untilAborted(st.sessionId ??= $.session.id(), signal, 'reading the session id')}/${key}` }, kept); } // the contract type brings contract.d.ts into the validator's program
 }
 
@@ -558,7 +558,7 @@ async function applyForward(st: State, $: EngineInterface, e: Record<string, unk
   try {
     await start(st, $, signal);
     await restoreKept(st, $, key, signal).catch((error: unknown) => hookAborted(error) ? Promise.reject(error) : say(st, $, `forward-compaction: restoring what ${key} kept failed: ${message(error)}; its call is applied without it`, 'error', { event: 'restore-error', where: 'applyForward', party: key, error: message(error) })); // the held frontier, skills and prompts kept across a restart are back before this call changes them; a failed restore never refuses the call
-    const party = st.parties.get(key), input = toolInput(e), fs = fsOf($);
+    const party = st.parties.get(key), input = toolInput(e), fs = fsOf($); if (writer === 'model') { await judge(st, $, key, signal); const matched = st.parties.ignored(key, st.config.ignoreModels), sent = (input as Record<string, unknown>).reply, hadReply = typeof sent === 'string' && sent.trim() !== ''; if (matched !== undefined) return (record(st, $, { event: 'declined', party: key, model: party.model ?? null, matched, ...(party.reading !== undefined ? { tokens: party.reading } : {}), argChars: JSON.stringify(input).length, reply: hadReply }), ignoredCall(hadReply)); } // an ignored model never manages its own context (Claude Code's own summary compacts it at the ignore ceiling): its call stores and changes nothing; a party whose model is not known yet is not ignored
     let call = parseCall(input);
     if ((call.loadFiles ?? []).some((file) => !isAbsolutePath(file.path))) call = parseCall(input, await Promise.resolve().then(() => $.session.cwd()).catch((error: unknown) => (dbg(st, $, 'session.cwd-failed', { error: message(error) }), undefined))); // the session's directory, read only for a relative load file; unknown when the read fails
     const checked: string[] = [], carried: LoadFile[] = [];
@@ -576,7 +576,7 @@ async function applyForward(st: State, $: EngineInterface, e: Record<string, unk
     if (asked !== undefined) await switchApply(st, $, asked, 'applyForward'); const cache = call.cache1h === undefined ? undefined : cacheAsk(st.cachePending, { party: key === 'main' ? 'main' : 'subagent', asked: call.cache1h, ...(st.cacheSet !== undefined ? { set: st.cacheSet } : {}), ...(key === 'main' && call.cache1h ? await cacheForced(() => $.env.get('FORCE_PROMPT_CACHING_5M')) : {}) }); if (cache !== undefined) (st.cachePending = cache.pending, dbg(st, $, 'cache-ttl', { ...cache.row, where: 'applyForward' })); // main's prompt-cache length, set once the compaction this call feeds is handed back
     const tokens = party.reading, m = marks(st, key); // the reading that stands now, after every wait above: the call's own request is often measured during them, and a reading taken before them judged a woken party's first call as one with no reading, which compacts
     const waiting = writer === 'model' && key === 'main' ? { model: switchCompacts(st.parties.get('main').held?.modelSwitch), cache: cacheCompacts(st.cachePending) } : {}; // a switch or a length still waiting for its compaction, this call's or one a call held for its missing objective or next asked for
-    const changes = waiting.model !== undefined || waiting.cache !== undefined, compacts = changes || callCompacts(st.parties, key, tokens, m, st.config.ignoreModels, st.config.subagentCallCompacts); // below where its notice goes a call changes the held frontier and compacts nothing; one that changed main's model or prompt-cache length compacts at any size, as either begins only at a compaction of main
+    const changes = waiting.model !== undefined || waiting.cache !== undefined, compacts = changes || callCompacts(st.parties, key, tokens, m, st.config.subagentCallCompacts); // below where its notice goes a call changes the held frontier and compacts nothing; one that changed main's model or prompt-cache length compacts at any size, as either begins only at a compaction of main
     const waits = writer === 'model' && compacts && callWaits(applied.missing, call.endedBroken === true), reply = writer === 'model' ? call.reply : undefined; // a call that ended at a broken field, or one without its objective or next, installs one request later, so the rest can still arrive; a fork's reply is no model's message, so it never ends a turn
     const facts = factsFor(st.ledger, key, { keptTexts: [] }), keep = call.keepSkills === undefined ? undefined : keepOutcome(facts.skills, call.keepSkills, st.config.keepSkills), keepSkills = writer === 'fork' || compacts ? keep?.kept ?? [] : []; if (writer === 'model') { const at = callKey(input); st.calls.set(at, { ...st.calls.get(at), skills: skillsNamed(skillSplit(facts.skills, facts.unattributedSkills, st.config.keepSkills, keepSkills)) }); void guard(st, $, 'tables', () => keepTables(st, $)); } // its row names the skills the coming wake drops and carries, as of the call (call-row.ts `callRow`); the call's keep_skills against what the party loaded: the whole keep list of the wake that installs this frontier, a later call's replacing it
     const replaced = st.parties.store(key, { loadFiles, toolUseId, storedAtTokens: tokens, since: st.ledger.nextSeq, compacts, ...(waits ? { waits } : {}), ...(keepSkills.length > 0 ? { keepSkills } : {}) }); if (reply !== undefined) st.parties.holdReply(key, reply); // the party's next request is answered with it (replyFor)
@@ -955,8 +955,7 @@ async function noteSpawn(st: State, $: EngineInterface, e: AgentSpawnInput, r: A
   const fact = e.resume !== undefined ? (e.prompt === '' ? undefined : { kind: 'received' as const, party: key, at: await $.clock.now(), origin: 'resume', text: e.prompt }) : { kind: 'brief' as const, party: key, at: await $.clock.now(), text: e.prompt, description: e.description, subagentType: e.subagentType, spawnedBy: st.inFlight.get(e.tool_use_id)?.party ?? 'unknown' };
   st.ledger = resolveSpawn(fact === undefined ? st.ledger : addEntry(e.resume !== undefined ? dropRunStart(st.ledger, key, e.prompt) : st.ledger, fact), e.tool_use_id, id);
   st.knownAgents.set(id, e.subagentType);
-  st.parties.describe(key, { label: `${e.subagentType} ${id.slice(0, 6)}`, type: e.subagentType }); await judge(st, $, key);
-  await keepKept(st, $, key); // its brief, and its preloaded skills filed under the spawn until now
+  st.parties.describe(key, { label: `${e.subagentType} ${id.slice(0, 6)}`, type: e.subagentType, model: r.model }); await judge(st, $, key); await keepKept(st, $, key); // the spawn resolves its model before its loop asks for its tool list, so an ignored one is never offered forward_compaction (the `tool.offer` hook); then its brief, and its preloaded skills filed under the spawn until now
 }
 
 /** The shells and crons running at a stop, the stopping sub-agent left out: the latest snapshot is a fact of every wake. */
@@ -1023,7 +1022,7 @@ export const register: Register = (on: On, options: PluginOptions) => {
   on('tool.call', async ($, e, next) => {
     dbg(st, $, 'hook', hookRow('tool.call', e));
     if (st.toolNames.look_back !== undefined && e.tool === st.toolNames.look_back) return { result: await answerLookBackTool(st, $, e as Record<string, unknown>, next.signal) };
-    if (st.toolNames.forward_compaction !== undefined && e.tool === st.toolNames.forward_compaction) return { result: experimental(await answerForward(st, $, e as Record<string, unknown>, 'model', next.signal), st.pluginLogDir) };
+    if (st.toolNames.forward_compaction !== undefined && e.tool === st.toolNames.forward_compaction) { const text = await answerForward(st, $, e as Record<string, unknown>, 'model', next.signal); return { result: text.startsWith(IGNORED_CALL) ? text : experimental(text, st.pluginLogDir) }; } // a declined call's text is the whole answer: no issues footer
     await unlessAborted(observeManualLookBack(st, $, e as Record<string, unknown>), next.signal);
     const key = keyOf(e.agentId);
     const id = e.tool_use_id;
@@ -1092,6 +1091,7 @@ export const register: Register = (on: On, options: PluginOptions) => {
     return next(e);
   });
 
+  on('tool.offer', async ($, e, next) => { const key = keyOf(e.agentId); let matched: string | undefined; if (e.for === 'list' && e.tool === st.toolNames.forward_compaction) await guard(st, $, 'tool.offer', async () => { await judge(st, $, key, next.signal); matched = st.parties.ignored(key, st.config.ignoreModels); if (matched !== undefined) record(st, $, { event: 'withheld', party: key, tool: e.tool, model: st.parties.get(key).model ?? null, matched }); }, e, next.signal); return matched === undefined ? next(e) : { ...(await next(e)), isOffered: false }; }); // an ignored model never manages its own context, so its loop's model is never shown forward_compaction; a party whose model is not known yet is offered it, and a call (`for: 'call'`) passes to the declined answer (applyForward)
   on('skill.prompt', async ($, e, next) => (await guard(st, $, 'skill.prompt', () => noteSkill(st, $, e), e, next.signal), next(e)));
 
   on('agent.spawn', async ($, e, next) => {

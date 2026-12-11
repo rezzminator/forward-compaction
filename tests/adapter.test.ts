@@ -430,20 +430,19 @@ describe('ignored models: FORWARD_COMPACTION_IGNORE_MODELS, Haiku by default', (
     expect((await rows(after)).filter((r) => r.event === 'nudge').map((r) => [r.party, r.tokens, r.start])).toEqual([[`agent:${A1}`, 100_000, 100_000]]);
   });
 
-  it("stores an ignored party's forward_compaction call like any other's and installs it at the party's next ask", async () => {
+  it("answers an ignored party's forward_compaction call with a fixed text, stores nothing, and leaves its next ask to Claude Code's own summary", async () => {
+    const TEXT = 'Nothing stored: on this model Claude Code compacts your context by itself, and forward_compaction does nothing. Do not call it again. Continue your work.';
     const f = await begin({ env: defaults });
     await spawn(f);
     await haikuStep(f, 30_000);
-    const r = await store(f, A1);
-    expect(r.result.split('\n')[6]).toMatch(/^Frontier stored\. Claude Code has not asked to compact you yet: /);
-    expect(r.result).not.toContain('refused');
+    expect((await store(f, A1)).result).toBe(TEXT);
+    expect((await f.dispatch('tool.call', { tool: FORWARD, tool_use_id: 'tu-r', agentId: A1, ...SECTIONS, reply: 'Final report' }, async () => ({ result: 'not ours' }))).result).toBe(`${TEXT} Your reply was not delivered: write it as your message.`);
     await haikuStep(f, 64_000);
-    const wake = await f.dispatch('session.compact', { trigger: 'auto', agentId: A1, messages: transcript() }, async () => ({ skip: 'native ran' }));
-    expect(fromFacts(wake)[1]!.text).toContain('## Objective');
-    const all = await rows(f);
-    expect(all.filter((row) => row.event === 'stored')).toHaveLength(1);
-    expect(all.filter((row) => row.event === 'refused')).toEqual([]);
-    expect(all.filter((row) => row.event === 'compact').map((row) => row.decision)).toEqual(['install']);
+    expect(await f.dispatch('session.compact', { trigger: 'auto', agentId: A1, messages: transcript() }, async () => ({ skip: 'native ran' }))).toMatchObject({ skip: expect.stringContaining('on the ignore list') });
+    const all = await rows(f), declined = (reply: boolean) => ({ event: 'declined', party: `agent:${A1}`, model: 'claude-haiku-4-5-20251001', matched: 'haiku', tokens: 30_000, argChars: expect.any(Number), reply });
+    expect([all.filter((row) => row.event === 'stored'), all.filter((row) => row.event === 'declined').map(({ ts, ...row }) => row), all.filter((row) => row.event === 'compact').map((row) => [row.decision, row.why])]).toMatchObject([[], [declined(false), declined(true)], [['skip', 'ignored-model']]]);
+    await step(f, 30_000, A1);
+    expect([(await store(f, A1, 'tu-s')).result.split('\n')[6], (await rows(f)).filter((row) => row.event === 'stored').length]).toEqual([expect.stringMatching(/^Frontier updated\. /), 1]); // a managed party's call still stores
   });
 
   it("gives main no nudge and no ceiling until its window is read, and manages it against FORWARD_COMPACTION_MAIN_MAX_CONTEXT when that is set", async () => {
@@ -492,13 +491,13 @@ describe("a reading includes the response's own output (H1)", () => {
 describe('an ignore row records each judgement once (H3)', () => {
   const judged = async (f: Fake) => (await rows(f)).filter((r) => r.event === 'ignore').map((r) => [r.party, r.model ?? null, r.judged, r.matched]);
 
-  it('records main and a sub-agent unknown until a step names its model, managed once one does, and nothing again while that holds', async () => {
+  it('records main unknown until a step names its model and a sub-agent judged on the model its spawn resolved, managed once named, and nothing again while that holds', async () => {
     const f = await begin();
     await spawn(f);
     await step(f, 20_000, A1, undefined, 'claude-sonnet-5-5');
     await step(f, 21_000, A1, undefined, 'claude-sonnet-5-5');
     await step(f, 22_000);
-    expect(await judged(f)).toEqual([['main', null, 'unknown', null], ['agent:a1b2c3d4e5', null, 'unknown', null], ['agent:a1b2c3d4e5', 'claude-sonnet-5-5', 'managed', null], ['main', 'claude-sonnet-4-5', 'managed', null]]);
+    expect(await judged(f)).toEqual([['main', null, 'unknown', null], ['agent:a1b2c3d4e5', 'sonnet', 'managed', null], ['main', 'claude-sonnet-4-5', 'managed', null]]);
   });
 
   it('records an agent resumed with no spawn as unknown, then ignored with the entry its Haiku model matched, never managed between', async () => {

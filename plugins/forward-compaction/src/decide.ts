@@ -70,7 +70,7 @@ export type Action =
  * the ceiling, or at once when it follows a held ask unanswered (the request was too long), and then the party
  * gets a mechanical wake, or Claude Code's own summary when the ceiling is native. A foreign party (the engine's own
  * fork) is never ours: its automatic ask passes. A party whose model is on the ignore list with nothing stored has its ask
- * held as `ignored-model` until the ceiling, where (or at a reactive ask) Claude Code's own summary runs, never the mechanical wake; its stored frontier installs like any other's. An automatic ask from any other party with no reading and nothing stored is
+ * held as `ignored-model` until the ceiling, where (or at a reactive ask) Claude Code's own summary runs, never the mechanical wake; a frontier stored before its model was switched onto the list still installs like any other's (its own forward_compaction call is declined at the tool-call door, `ignoredCall`). An automatic ask from any other party with no reading and nothing stored is
  * held as `no-reading`: the next reading decides. A stored call that waits (`callWaits`) has one automatic
  * ask held as `unfinished`, so the party's next request can send the rest; an ask that reports the request too long
  * installs it at once. A call with `reply` holds nothing: it installs at the ask before the request its reply answers (`replyStep`).
@@ -110,6 +110,11 @@ export const callWaits = (missing: readonly string[], endedBroken: boolean): boo
 
 /** A compaction ask whose hook's dispatch aborted while it waited on work another hook drives: Claude Code went on without its answer, so it installs nothing and holds nothing. */
 export const askAborted = (label: string): { skip: string } => ({ skip: `forward-compaction: the compaction ask for ${label} was abandoned while it waited; nothing was installed` });
+
+export const IGNORED_CALL = 'Nothing stored: on this model Claude Code compacts your context by itself, and forward_compaction does nothing. Do not call it again. Continue your work.';
+
+/** The answer to a forward_compaction call from a party whose model is on the ignore list: nothing is stored; a `reply` it sent is not delivered, and the text says so. */
+export const ignoredCall = (hadReply: boolean): string => (hadReply ? `${IGNORED_CALL} Your reply was not delivered: write it as your message.` : IGNORED_CALL);
 
 /** A forward_compaction call whose hook's dispatch aborted while it waited (`what` names the call): before its apply began, the call stops and nothing is stored; once begun, its apply goes on, as stopping it would leave the frontier half-written. */
 export const forwardAborted = (what: string, applying: boolean): string =>

@@ -152,7 +152,7 @@ export class Parties {
   /** The party's judgement as known now: `ignored`, a party whose model no step has named, and `windowUnknown`, in one word. */
   judgement(key: string, { mainKnown, ignore }: Judging): Judgement {
     if (this.ignored(key, ignore) !== undefined) return 'ignored';
-    if (this.get(key).model === undefined) return 'unknown'; // no step has named its model: the list cannot judge it yet
+    if (this.get(key).model === undefined) return 'unknown'; // no spawn or step has named its model: the list cannot judge it yet
     return this.windowUnknown(key, mainKnown) ? 'unknown' : 'managed';
   }
 
