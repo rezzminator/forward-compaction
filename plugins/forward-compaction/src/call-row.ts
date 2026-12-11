@@ -4,6 +4,7 @@
 // The expanded view (ctrl+o, --verbose, an export) and the stored result, the one the model reads,
 // keep every character. Pure: the row's props arrive as plain data and the tree leaves as plain data.
 
+import { SUBAGENT_CACHE } from './cache-ttl';
 import type { SkillNames } from './carry';
 import { FORWARD_TOOL } from './frontier-schema';
 import { LISTS, num, TEXTS, type ListName, type TextName } from './lists';
@@ -40,6 +41,7 @@ const ids = (text: string): number[] => [...text.matchAll(/\[(\d+)\]/g)].map((m)
 
 /** A result line about the call's `model` or `cache_1h` read back; undefined for any other line. */
 function settingOf(line: string): { key: 'model' | 'cache'; setting: CallSetting } | undefined {
+  if (line === SUBAGENT_CACHE) return { key: 'cache', setting: { state: 'same', note: "the main chat's process-wide length" } };
   const m = /^(model|cache_1h) (.+)$/.exec(line);
   if (m === null) return undefined;
   const key = m[1] === 'model' ? ('model' as const) : ('cache' as const), named = /^(\S+): (.+)$/.exec(m[2]!);

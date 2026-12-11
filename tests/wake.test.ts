@@ -740,7 +740,7 @@ describe('the plan file and plan mode, when the session has them, ride in every 
   });
 });
 
-describe("main's wake names the model its requests go out on while a switch is armed or active", () => {
+describe("a wake names the model its party's requests go out on while its own switch is armed or active", () => {
   const call = assistant('go', [{ id: 't9', tool: 'fc' }]);
   const messages = [user('switch to sonnet'), call, results(['t9', 'stored'])];
   const LINE = "## Your model\nYour requests go out on claude-sonnet-5-5. Claude Code's environment text, header and /model still name claude-opus-5-5: that is the session's setting, not the model answering you.";
@@ -763,7 +763,8 @@ describe("main's wake names the model its requests go out on while a switch is a
     ['main, pending and not armed', 'main', unarmed, undefined],
     ['main, the switch ended', 'main', ended, undefined],
     ['main, no switch', 'main', undefined, undefined],
-    ["a sub-agent, main's switch active", 'subagent', answered, undefined],
+    ["a sub-agent, its own switch active and answered", 'subagent', answered, LINE],
+    ['a sub-agent, no switch of its own', 'subagent', undefined, undefined],
   ];
   it.each(wakes.flatMap(([name, wake]) => cases.map(([label, party, sw, section]) => [`${name}: ${label}`, wake, party, sw, section] as const)))('%s', (_, wake, party, sw, section) => {
     const f = wake(party, sw);

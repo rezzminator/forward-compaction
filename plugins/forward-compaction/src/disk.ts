@@ -1,6 +1,6 @@
 // The files that keep one party's frontier across restarts, under
 // `$HOME/.local/state/forward-compaction/{project}/{session id}/` (a sub-agent's under `agents/{agent id}/`):
-// the live lists and texts, the storage listing and files, the count of compactions installed (`rounds.json`), the party's floor (`floor.json`), main's model switch (`model-switch.json`, model-switch.ts), the
+// the live lists and texts, the storage listing and files, the count of compactions installed (`rounds.json`), the party's floor (`floor.json`), the party's model switch (`model-switch.json`, model-switch.ts), the
 // history every value that left is appended to, and `done-earlier.md`, the done items a wake names instead of showing, with
 // `done-earlier.json`, the highest number that file holds.
 // The plugin alone writes them; a session's whole folder goes only by `stateRetentionArgv`, 30 days after its last change. A file that cannot be written loses no change: it stays dirty
@@ -204,7 +204,7 @@ export class PartyFiles {
     const floored = await readJson('floor'), kept = typeof floored.value === 'object' && floored.value !== null ? (floored.value as Record<string, unknown>) : undefined;
     if (!isInt(kept?.floor)) { if (floored.value !== undefined) bad('floor', 'a {floor}'); }
     else if (kept?.settled === true) held.floor = kept.floor; // one not settled (an install's first reading alone, as an earlier version kept every floor) is below the party's context: its next reading is its floor
-    const switching = await readJson('modelSwitch'), switched = switching.value === undefined ? {} : switchRead(switching.value); // main's alone: no other party's folder holds one
+    const switching = await readJson('modelSwitch'), switched = switching.value === undefined ? {} : switchRead(switching.value); // main's, or a sub-agent's own (model-switch.ts)
     if (switched === undefined) bad('modelSwitch', 'a model switch');
     else if (switched.modelSwitch !== undefined) held.modelSwitch = switched.modelSwitch;
     const record = await this.doneRecordLoad(fs);

@@ -4,8 +4,13 @@ Every release of forward-compaction, named sub-agent-compact before 1.0.0. Versi
 
 ## [Unreleased]
 
+### Added
+
+- **A sub-agent switches its own model.** A sub-agent's `forward_compaction` call with `model`, sent only when its brief asks, switches that agent alone, as the main chat's call switches main: one trial request first, the call compacts at any size, and the new model goes out from that agent's first request after the compaction; the switch is kept in the agent's own folder across a plugin reload and ends when Claude Code names that agent another model. A fork of main that sets its own switch takes it over main's; a switch to an ignored model (Haiku) withholds the tool from then on. Its wake names the model its requests go out on, as main's does.
+
 ### Fixed
 
+- A sub-agent's `cache_1h` is answered with the truth: the prompt-cache length is one per Claude Code process, set by the main chat and shared by every sub-agent, so nothing changes; the call's row names it the main chat's process-wide length instead of `ignored`.
 - A `/model` pick in the main chat ends a model switch made through `forward_compaction`'s `model`: before, picking the model the switch started from left every request on the switched model.
 - A model on the ignore list (Haiku by default) no longer has its own `forward_compaction` call stored and installed: the call is answered with a fixed text and stores nothing, and Claude Code's own summary compacts it at its ceiling as before.
 - A model on the ignore list is no longer shown `forward_compaction` at all: a sub-agent spawned on it never has the tool in its tool list, `look_back` staying offered, and a party whose model turns ignored later (a `/model` pick, a resumed agent) loses it at its next compaction, its calls declined until then.

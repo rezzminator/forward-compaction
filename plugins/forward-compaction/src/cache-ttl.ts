@@ -23,9 +23,12 @@ const lasts = (ttl: CacheTtl): string => `cache_1h ${String(ttl === '1h')}: main
 /** Whether main's call written by the model compacts at any size for a length waiting (`pending`, after the call's own `cache_1h`): it does while one waits, whichever call asked for it, as a call held for its missing objective or next (`callWaits`) passes its compaction to the next call. Its receipt line, the one the asking call's `cacheAsk` result gave; undefined when nothing waits. */
 export const cacheCompacts = (pending: CacheTtl | undefined): string | undefined => (pending === undefined ? undefined : lasts(pending));
 
+/** A sub-agent's `cache_1h` answered: Claude Code takes one prompt-cache length per process (`CLAUDE_CODE_PROMPT_CACHE_TTL`), no per-agent or per-request one, so a sub-agent runs on main's. */
+export const SUBAGENT_CACHE = 'cache_1h: the prompt-cache length is one per Claude Code process, set by the main chat and shared by every sub-agent; a sub-agent cannot set its own, so nothing changes.';
+
 /** A call's `cache_1h`: main's waits for the compaction the call feeds, which the call then makes at any size (`cacheCompacts`), replacing one still waiting; one asking the length last set changes nothing and drops one still waiting; a sub-agent's, or main's true while a 5-minute cache is forced, changes nothing. The result's one line says when it takes effect. */
 export function cacheAsk(pending: CacheTtl | undefined, call: CacheCall): { pending: CacheTtl | undefined; result: string; row: Row } {
-  if (call.party === 'subagent') return { pending, result: 'cache_1h applies to the main chat only: ignored.', row: row('subagent', 'ignored', { why: 'subagent' }) };
+  if (call.party === 'subagent') return { pending, result: SUBAGENT_CACHE, row: row('subagent', 'ignored', { why: 'subagent' }) };
   if (call.asked && call.forced5m === true) return { pending, result: "cache_1h true: FORCE_PROMPT_CACHING_5M=1 keeps main's prompt cache at 5 minutes, so this call changes nothing.", row: row('main', 'ignored', { why: 'force-5m' }) };
   const ttl: CacheTtl = call.asked ? '1h' : '5m';
   if (ttl === call.set) return { pending: undefined, result: `cache_1h ${String(call.asked)}: main's prompt cache already lasts ${SAID[ttl]}; nothing changes.`, row: row('main', 'already', { ttl, dropped: pending ?? null }) };

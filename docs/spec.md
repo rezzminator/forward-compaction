@@ -412,8 +412,11 @@ stays.
   {length} (CLAUDE_CODE_PROMPT_CACHE_TTL={1h|5m}), from this compaction on.`;
   a set Claude Code refuses or that throws says one error line on screen,
   `setting main's prompt cache to {length} failed ({why}); its cache length
-  may be unchanged.`, and the compaction stands. A sub-agent's call changes
-  nothing: `cache_1h applies to the main chat only: ignored.` Nor does main's
+  may be unchanged.`, and the compaction stands. The prompt-cache length is one per Claude Code process, set by the main
+  chat and shared by every sub-agent; a sub-agent's `cache_1h` changes nothing
+  and its answer says exactly: `cache_1h: the prompt-cache length is one per
+  Claude Code process, set by the main chat and shared by every sub-agent; a
+  sub-agent cannot set its own, so nothing changes.` Nor does main's
   `true` while `FORCE_PROMPT_CACHING_5M` is `1`, which keeps Claude Code's
   cache at 5 minutes: `cache_1h true: FORCE_PROMPT_CACHING_5M=1 keeps main's
   prompt cache at 5 minutes, so this call changes nothing.` A value that is
@@ -984,7 +987,17 @@ the option off, and sub-agents and ignored models never fork.
 ### A model switch
 
 - A main chat call carrying `model`, a model name or alias, asks that main
-  continue on that model. The switch costs only the system-and-tools prefix
+  continue on that model. A sub-agent's call carrying `model`, sent only when
+  its brief asks, switches that agent alone by the same rules as main's: one
+  trial request, the call compacts at any size, the switch begins at that
+  agent's first request after its own compaction, and it ends when Claude
+  Code names that agent another model, on an ask-back of its own model, or
+  when the first answer comes from its `from`. Its screen lines name the party
+  `agent {id}` where main's say `main`. A sub-agent's ignore judgement reads
+  the model its switch sends, so one switching to an ignored model (Haiku by
+  default) is no longer offered `forward_compaction`. Its switch is kept in
+  its own folder as `agents/{agent id}/model-switch.json`, so a resumed
+  sub-agent keeps it. The switch costs only the system-and-tools prefix
   written once on the new model, as a prompt cache belongs to one model: it
   begins at main's first request after a compaction of main that the plugin
   knows of before that request leaves, whose context past that prefix the
@@ -1019,9 +1032,9 @@ the option off, and sub-agents and ignored models never fork.
   allowlist) changes nothing: the result's line is `model {name}: not taken
   ({why}); you stay on {model}.`, and one warning screen line says `main stays
   on {model}: a trial request naming {name} was not answered ({why}).`,
-  `{why}` as Claude Code gave it. A sub-agent's call, a non-name, the model
-  main is on, and Claude Code's own model asked back during a switch run no
-  trial; a failed trial is not tried again.
+  `{why}` as Claude Code gave it. A non-name, the model the party is on, and
+  Claude Code's own model asked back during a switch run no trial; a failed
+  trial is not tried again.
 - The switch rewrites each of main's requests in the `turn.step` hook: the
   request goes out naming the asked model in place of the one Claude Code
   named. Claude Code's own model is untouched, so its header and `/model` keep
@@ -1041,9 +1054,10 @@ the option off, and sub-agents and ignored models never fork.
   is then taken as that restore lands (failed too), the spawn not waiting for
   it, before any request that waited for the restore goes on; a fork whose
   parent's request went out unswitched meanwhile follows nothing. A fork's
-  answers never begin or end main's switch. Any other
-  sub-agent's request is never rewritten, and a sub-agent that inherits its
-  model still gets Claude Code's.
+  answers never begin or end main's switch. A fork of main that sets its own
+  switch uses its own over main's follow from then on. A sub-agent with no
+  switch of its own and no follow is never rewritten, and one that inherits
+  its model still gets Claude Code's.
 - Out of the switch's reach, as no hook is handed their request: Claude
   Code's prompt suggestion after each turn (`prompt.suggest` fires once its
   text exists, and `turn.step` never sees its request), its own summary at a
@@ -1078,21 +1092,20 @@ the option off, and sub-agents and ignored models never fork.
   it on, main's requests go out as Claude Code names them, said once: `main is back on {given}: the switch to {model}
   ended.`
 - A `model` that is no text, or blank, is ignored: `model must be a model
-  name; got {kind}: ignored.` A sub-agent's call changes no switch: `model is
-  the main chat's alone: ignored.`
+  name; got {kind}: ignored.`
 - The switch lives in main's folder as `model-switch.json` ([State on
-  disk](#state-on-disk)), so it survives `/reload-plugins` and a restarted or
+  disk](#state-on-disk)), a sub-agent's in its own, `agents/{agent id}/model-switch.json`, so it survives `/reload-plugins` and a restarted or
   resumed chat, and still ends at the first request named another model than
   its `from`. A switch armed by a compaction is read back armed: main's next
   request, in the new process too, is still the first after that compaction,
   as any request since would have begun the switch. A request in the new
   process, main's or a sub-agent's (whose follow main's switch holds), waits
-  for the restore of what main kept, so a kept switch or follow applies to it;
+  for the restore of what main kept, a sub-agent's for its own too, so a kept switch or follow applies to it;
   the wait is bounded by `SWITCH_RESTORE_WAIT_MS` (`src/model-switch.ts`,
   2 s), and past it the request goes out as Claude Code named it with one
   warning row naming its party: `main's request goes out on {given},
   unswitched: restoring what main kept did not finish within 2 s.` (or
-  `agent {id}'s request …`). The wait happens at most once: after a request
+  `agent {id}'s request …`, restoring what main and agent {id} kept). The wait happens at most once: after a request
   ran past the bound, every later one goes out as named at once, said by
   none. Once the restore lands, each party that went out unswitched stays on
   the model its context is now cached on (`switchMissed`): an arm is spent
@@ -1102,6 +1115,8 @@ the option off, and sub-agents and ignored models never fork.
   warning level: `the switch to {model} waits for main's next compaction: a
   request went out on {from} while restoring what main kept ran past 2 s.`
   (a newer ask still pending takes its place); a fork's follow ends for good.
+  A sub-agent's own switch does the same once its own restore lands, said as
+  `agent {id}'s next compaction` and `what agent {id} kept`.
   A restore
   that fails has still loaded main's files, so that request and every later
   one are given the switch they hold, and the failure is said once as an
@@ -1262,7 +1277,7 @@ With the defaults, on a 200k sub-agent max context (on 1M the ceiling is
 | `~/.local/state/forward-compaction/logs/{errors,warnings,info}.jsonl` (`$PLUGIN_LOG_DIR/forward-compaction/` when set) | the plugin's errors, warnings and info: every decision event lands at its level — errors and warnings in their files, every other operational event (nudge, stored, each compaction decision, party, skill, tool-registered, look-back, the lines said) in `info.jsonl`, a held-ask streak folded into its first row and one `skips` row. Each row's `event` names what happened (never a bare `error` or `warning`), and an error or warning row's `where` names the function that raised it. One failure is one row: a tool that fails to register writes one error row and one screen line, and is tried again at each `turn.start`: at once for its first three tries, then after a wait of 30 seconds that doubles with each failure, up to 15 minutes, for the rest of the session. Rows a write could not append (the lock held past its 10-second wait, the writer killed at its 15-second bound, any failure) stay queued, order kept, and are retried with the next write: a row may be written twice, never lost or torn. Only past 2,000 held rows are the oldest dropped, and their count goes to `errors.jsonl` (`plugin-log-rows-dropped`) once a write succeeds. A lock stage or broken lock whose writer died is cleared | a level file over 20 MiB moves to `.1`, the older ones to `.2` … `.5`, the oldest of five deleted |
 | `debug.jsonl` in the same directory (with `FORWARD_COMPACTION_DEBUG` on) | a row at every step: each hook entry (hook, party, trigger, model), each `$` answer the plugin decides on (`session.usage` figures, the `agent.list` count, each `turn.step` reading with its four counts and model, `fs.stat` results), the options and variables resolved, each ratio base and each ratio, measured or not and why, with the base's characters and tokens and the characters and reading now, each wake's section sizes and files (`briefFiles` the picked brief documents, which also stand in `carried` or `notCarried`), its `start` (how many messages stand before the facts: a sub-agent's kept start and its end line, 0 without one), `kept`, `dropped`, `skills` and `storage` counts, each nudge sent or withheld and why, and every decision row whole; numbers as the API gave them | as the level files: `.1` … `.5` |
 | `issues.md` in the same directory | notes a model appends when the plugin gave it trouble, as each tool answer asks | not managed by the plugin |
-| `~/.local/state/forward-compaction/{project}/{session}/`, each sub-agent's under `agents/{agent id}/` in it; `{project}` the name of the session's project directory without a leading dot | the party's frontier, written by the plugin alone when a call changes it: `orders.json` and `data/{decisions,done,remaining,blocked,findings}.json`, each `{next_id, items: [{id, text, round, added}]}` in shown order, `round` the party's count of installed compactions when the item was added or last edited, left out at 0, `added` when the item was added, an ISO 8601 UTC time from Claude Code's clock (`$.clock.now()`), kept through an edit and left out on an item stored before it was kept (none is invented, and one that is no such time is dropped at load); `data/{objective,next}.json`, `{text}`; `storage.json`, the listed `[{name, description}]`; `storage/{name}.md`, each value; `rounds.json`, `{rounds}`, that count, written right after each install of a party that holds a list item; `floor.json`, `{"floor": N, "settled": true|false}`, the party's floor (its first reading ever, after an install the larger of its first two readings, or any lower reading than a settled one), which its nudges and the main chat's finish notice are timed from; `model-switch.json`, main's alone, `{pending?: {model, from?, armed?}, active?: {model, from, took?, answered?}, forks?: {"{agent id}": {model, from}}}`, main's model switch and the forks that follow it ([A model switch](#a-model-switch)), `{}` once none is left, written over with no history; `done-earlier.md` (`doneFiled`), the done items a wake names instead of showing and every live one it held that the party has not yet read in a wake ([The wake](#the-wake)), beside `storage.json` and no storage entry; `done-earlier.json`, `{"through": N}`, the highest done number that file holds, 0 with none. What leaves goes to `history/`, which no model reads: `history/{list}.jsonl`, one line `{id, text, left, added}` (`removed` or `edited`; `added` the item's, when it has one) per value that left; `history/{objective,next}.jsonl`, one `{text}` per text replaced; `history/storage/{name}`, a storage value replaced or removed, numbered before `.md` when the name is taken; `history/unreadable/{file}`, the content of a live file that could not be parsed at start, copied there before the first write over it. An item's `added` is the only date or time a file holds: no text the plugin hands a model (a wake, a call's result or notes, a nudge or notice, `done-earlier.md`, a `look_back` result) and nothing the user's card draws shows it. At the start of a chat process or a sub-agent the party's frontier is loaded from them; every list's next number is past every number its history holds; an unreadable live file is logged and read as an empty list, its next number also past every number its own text names, and left as it is until a call changes that list; `done-earlier.md` of a done list that could not be read is left as it is with it, and its content is copied to `history/unreadable/` before the first write over it; a `done-earlier.json` that cannot be read is logged and copied there the same way, and `done-earlier.md` then holds every live done item ([The wake](#the-wake)). What left is appended to the history before the live file that no longer holds it is written. A party with no `orders.json` takes the standing orders the previous build kept in Claude Code's session state as its first numbered orders | nothing is ever deleted |
+| `~/.local/state/forward-compaction/{project}/{session}/`, each sub-agent's under `agents/{agent id}/` in it; `{project}` the name of the session's project directory without a leading dot | the party's frontier, written by the plugin alone when a call changes it: `orders.json` and `data/{decisions,done,remaining,blocked,findings}.json`, each `{next_id, items: [{id, text, round, added}]}` in shown order, `round` the party's count of installed compactions when the item was added or last edited, left out at 0, `added` when the item was added, an ISO 8601 UTC time from Claude Code's clock (`$.clock.now()`), kept through an edit and left out on an item stored before it was kept (none is invented, and one that is no such time is dropped at load); `data/{objective,next}.json`, `{text}`; `storage.json`, the listed `[{name, description}]`; `storage/{name}.md`, each value; `rounds.json`, `{rounds}`, that count, written right after each install of a party that holds a list item; `floor.json`, `{"floor": N, "settled": true|false}`, the party's floor (its first reading ever, after an install the larger of its first two readings, or any lower reading than a settled one), which its nudges and the main chat's finish notice are timed from; `model-switch.json`, also in a sub-agent's folder (`agents/{agent id}/`), `{pending?: {model, from?, armed?}, active?: {model, from, took?, answered?}, forks?: {"{agent id}": {model, from}}}`, main's model switch and the forks that follow it ([A model switch](#a-model-switch)), `{}` once none is left, written over with no history; `done-earlier.md` (`doneFiled`), the done items a wake names instead of showing and every live one it held that the party has not yet read in a wake ([The wake](#the-wake)), beside `storage.json` and no storage entry; `done-earlier.json`, `{"through": N}`, the highest done number that file holds, 0 with none. What leaves goes to `history/`, which no model reads: `history/{list}.jsonl`, one line `{id, text, left, added}` (`removed` or `edited`; `added` the item's, when it has one) per value that left; `history/{objective,next}.jsonl`, one `{text}` per text replaced; `history/storage/{name}`, a storage value replaced or removed, numbered before `.md` when the name is taken; `history/unreadable/{file}`, the content of a live file that could not be parsed at start, copied there before the first write over it. An item's `added` is the only date or time a file holds: no text the plugin hands a model (a wake, a call's result or notes, a nudge or notice, `done-earlier.md`, a `look_back` result) and nothing the user's card draws shows it. At the start of a chat process or a sub-agent the party's frontier is loaded from them; every list's next number is past every number its history holds; an unreadable live file is logged and read as an empty list, its next number also past every number its own text names, and left as it is until a call changes that list; `done-earlier.md` of a done list that could not be read is left as it is with it, and its content is copied to `history/unreadable/` before the first write over it; a `done-earlier.json` that cannot be read is logged and copied there the same way, and `done-earlier.md` then holds every live done item ([The wake](#the-wake)). What left is appended to the history before the live file that no longer holds it is written. A party with no `orders.json` takes the standing orders the previous build kept in Claude Code's session state as its first numbered orders | nothing is ever deleted |
 | anything else | none: the recorded facts live in memory only | — |
 
 Only errors reach the screen, and the log too, besides the one line a

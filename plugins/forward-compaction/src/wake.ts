@@ -125,7 +125,7 @@ type Shared<M> = {
   keep?: readonly string[];
   /** The frontier as the plugin holds it, rendered (lists.ts `renderFrontier`): a frontier wake installs it, a mechanical wake shows it as it stands; '' or absent when nothing is held. */
   frontier?: string;
-  /** Main's model switch as the compaction this wake installs leaves it (model-switch.ts `switchWakeLine`); absent, no section. */
+  /** The party's own model switch as the compaction this wake installs leaves it (model-switch.ts `switchWakeLine`); absent, no section. */
   modelSwitch?: ModelSwitch;
   /** The documents a sub-agent's brief names, already read by the adapter (brief-files.ts `readBriefFiles`); absent or empty, no section. */
   briefFiles?: readonly WakeFile[];
@@ -201,8 +201,8 @@ function renderFacts<M>(input: Shared<M>, facts: WakeFacts, { siblings, files, r
   const orders = ordersSection(input.orders ?? [], input.rounds);
   if (orders !== undefined) sections.push(section(orders));
 
-  // Main's model, when a switch sends its requests elsewhere than Claude Code's own text names: whole, outside every budget.
-  const model = sub ? undefined : switchWakeLine(input.modelSwitch);
+  // The party's model, when its own switch sends its requests elsewhere than Claude Code's own text names: whole, outside every budget.
+  const model = switchWakeLine(input.modelSwitch);
   if (model !== undefined) sections.push(section(`## Your model\n${model}`));
 
   // Then: what the model has not seen, which a notification-driven party would otherwise wait on forever.

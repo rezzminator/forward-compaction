@@ -397,7 +397,7 @@ export class Parties {
     return earlier;
   }
 
-  /** Main's model switch moved (model-switch.ts): held, and due in its file; none left is no switch. */
+  /** The party's model switch moved (model-switch.ts): held, and due in its file; none left is no switch. */
   switched(key: string, modelSwitch: ModelSwitch | undefined): void {
     const state = this.get(key), held: Held = { ...(state.held ?? emptyHeld()) };
     if (modelSwitch === undefined) delete held.modelSwitch;
