@@ -248,7 +248,7 @@ function renderFacts<M>(input: Shared<M>, facts: WakeFacts, { siblings, files, r
     const inTail = facts.userInTail ?? 0;
     const left = count - shown.length;
     const answers = facts.user.filter((p) => p.answer !== undefined).length;
-    // `recorded`: the count is the plugin's own record, which a restart begins again; the transcript may hold older ones.
+    // `recorded`: the count is the plugin's own record, which a restart begins again from the messages kept with the conversation; the transcript may hold older ones.
     const carried = `${shown.length} of ${count + inTail} recorded${answers === 0 ? '' : `, ${answers} of them answering your questions`}`;
     const notes = [...(left === 0 ? [] : [`the ${left} oldest recorded are not carried: look_back finds them`]), ...(inTail === 0 ? [] : [`${inTail} ${inTail === 1 ? 'is' : 'are'} in the messages below`])];
     const heading = `(${[carried, ...notes].join('; ')})`;
@@ -351,7 +351,7 @@ function renderFacts<M>(input: Shared<M>, facts: WakeFacts, { siblings, files, r
     sections.push(section(['## Files you were working on, newest first, read at install', ...blocks].join('\n')));
   }
 
-  const resume = facts.startReason === 'resume' && facts.startedAt !== undefined ? [`The ledger started at ${iso(facts.startedAt)} when this process resumed; anything earlier is not recorded.`] : [];
+  const resume = facts.startReason === 'resume' && facts.startedAt !== undefined ? [`The ledger started at ${iso(facts.startedAt)} when this process resumed; of anything earlier, only the kept messages and skills came back.`] : [];
   const head = `${WAKE_OPENING.facts} Your context was compacted by forward-compaction ${PLUGIN_VERSION}.${briefAbove ? ' Your brief is the first message above, kept verbatim.' : ''} These facts were recorded as they happened, never reconstructed. ${mechanical ? 'You wrote no frontier: the note after these facts says what happened.' : 'Your own frontier follows in the next message.'}`;
   return {
     text: [[head, ...resume].join('\n'), ...sections.map((s) => s.text)].join('\n\n'),

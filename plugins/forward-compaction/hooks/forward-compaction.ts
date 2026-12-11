@@ -862,12 +862,12 @@ async function noteWork(st: State, $: EngineInterface, party: PartyKey, e: Recor
   await keepKept(st, $, 'main');
 }
 
-/** A party's newest prompts and its loaded skills, held by the host for the session (contract.d.ts), so a plugin reload does not lose them; its frontier is kept in its files (disk.ts). */
+/** A party's newest prompts and its loaded skills, held by the host for the session (contract.d.ts), kept with the conversation, so neither a plugin reload nor a resume loses them; its frontier is kept in its files (disk.ts). */
 async function keepKept(st: State, $: EngineInterface, party: PartyKey): Promise<void> {
   await restoreKept(st, $, party);
   const id = `${await (st.sessionId ??= $.session.id())}/${party}`;
-  await $.state.set({ plugin: 'forward-compaction', key: 'prompts', id }, promptsKept(st.ledger, party));
-  await $.state.set({ plugin: 'forward-compaction', key: 'skills', id }, skillsKept(st.ledger, party));
+  await $.state.set({ plugin: 'forward-compaction', key: 'prompts', id }, promptsKept(st.ledger, party), { lasts: 'transcript' });
+  await $.state.set({ plugin: 'forward-compaction', key: 'skills', id }, skillsKept(st.ledger, party), { lasts: 'transcript' });
 }
 
 /** The session's row tables in `$.state` (contract.d.ts `calls`, `cards`, `copies`), read once per process before their first use, so a plugin reload draws every row as before; what this process already holds wins. Resolves false when the read failed, logged and not tried again: the rows then draw as a process that saw nothing draws them, and `keepTables` never writes over what the session kept. */

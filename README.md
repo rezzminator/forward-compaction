@@ -309,7 +309,7 @@ The classic `PreCompact` hook fires for a sub-agent's compaction without the age
 <details>
 <summary><b>Does a handoff survive a restart or <code>claude --resume</code>?</b></summary>
 
-The lists do: they live on disk and a resumed chat keeps every number. The pending install does not, and the recorded facts live in the plugin's memory: the main chat installs its handoff at the same turn's end, and a sub-agent's ends with its process. The handoff text stays in the transcript as the tool call's input, where `look_back` finds it. After a resume the facts message says when recording started.
+The lists do: they live on disk and a resumed chat keeps every number. The pending install does not, and the recorded facts live in the plugin's memory, except your newest messages and loaded skills, which come back with the conversation: the main chat installs its handoff at the same turn's end, and a sub-agent's ends with its process. The handoff text stays in the transcript as the tool call's input, where `look_back` finds it. After a resume the facts message says when recording started.
 </details>
 
 <details>

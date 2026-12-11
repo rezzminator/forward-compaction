@@ -709,7 +709,8 @@ above, kept verbatim.` It holds, each section only when it has content:
   reaches the model as the tool's result, never as a prompt, is headed
   `(the user answering your question)` and holds each question, its
   `Answer:` and any `Notes:`. The heading counts what is carried of the messages
-  the plugin recorded (`N of M recorded`; a restart begins the record again),
+  the plugin recorded (`N of M recorded`; a restart begins the record again from the kept
+  messages, which a plugin reload and a resume bring back),
   the answers among it, and the oldest recorded typed messages left out, which
   look_back finds. A
   wake carries text only: each `[Image #N]` in them reads

@@ -18,11 +18,11 @@ afterEach(() => {
   }
 });
 
-async function begin(script: Script = {}): Promise<Fake> {
+async function begin(script: Script = {}, reason = 'startup'): Promise<Fake> {
   const env = { CLAUDE_CODE_AUTO_COMPACT_WINDOW: '100000', FORWARD_COMPACTION_MAIN_CEILING: '120000', FORWARD_COMPACTION_MAIN_NUDGE_START: '30000', FORWARD_COMPACTION_MAIN_NUDGE_EVERY: '10000' };
   const f = fakeEngine({ window: 1_000_000, ...script, env: { ...env, ...script.env } });
   fakes.push(f);
-  await f.dispatch('session.start', { reason: 'startup' }, async () => ({}));
+  await f.dispatch('session.start', { reason }, async () => ({}));
   return f;
 }
 
@@ -48,11 +48,15 @@ describe('a request too long (D8)', () => {
 });
 
 describe('the prompts across a plugin reload', () => {
-  it('carries the messages typed before a reload into the wake after it', async () => {
-    const state = new Map<string, { value: unknown; version: number }>();
+  type Held = Map<string, { value: unknown; version: number; lasts?: string }>;
+  it.each([
+    ['a plugin reload', (held: Held) => held, 'startup'],
+    ['a resume, which brings back only what was kept with the conversation', (held: Held): Held => new Map([...held].filter(([, v]) => v.lasts === 'transcript')), 'resume'],
+  ])('carries the messages typed before %s into the wake after it', async (_name, after_, reason) => {
+    const state: Held = new Map();
     const before = await begin({ state });
     await typePrompt(before, 'typed before the reload');
-    const after = await begin({ state });
+    const after = await begin({ state: after_(state) }, reason);
     await typePrompt(after, 'typed after the reload');
     await step(after, 125_000);
     const r = await ask(after);

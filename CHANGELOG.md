@@ -11,6 +11,7 @@ Every release of forward-compaction, named sub-agent-compact before 1.0.0. Versi
 ### Fixed
 
 - **A party's kept prompts are the newest that fit a word budget, whole.** The user's last prompts (and a sub-agent's coordinator messages) were the newest 10 however long; they are now the newest that fit 4,000 words, never cut: the newest is always kept, each older one while the total stays within the budget, and the first that would overflow ends the list. Answers to the model's questions stay kept however old and outside the budget.
+- **Your kept prompts survive a chat restart.** The newest messages and loaded skills a wake carries were held only for the running process, so a resumed or relaunched chat (an account switch reloads it) woke with none of the prompts typed before; they are now kept with the conversation and come back on a resume.
 - **A sub-agent's model switch begins at its next request.** Its `forward_compaction` call with `model` made the switch wait for the agent's own compaction, which a plugin cannot force and Claude Code asks late or never, so a short run finished on the old model; the switch is now active as the call returns, and its frontier still installs at the agent's next compaction ask.
 
 - A sub-agent's `cache_1h` is answered with the truth: the prompt-cache length is one per Claude Code process, set by the main chat and shared by every sub-agent, so nothing changes; the call's row names it the main chat's process-wide length instead of `ignored`.
