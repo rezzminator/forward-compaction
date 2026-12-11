@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it } from 'vitest';
-import { readdirSync, readFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { basename, join } from 'node:path';
 import { fakeEngine, typePrompt, usage, type Script } from './fakes/engine.ts';
 import { PROMPT_WORDS_KEPT } from '../plugins/forward-compaction/src/ledger.ts';
 import { fromFacts, store, transcript } from './fakes/session.ts';
@@ -47,35 +48,100 @@ describe('a request too long (D8)', () => {
   });
 });
 
-describe('the prompts across a plugin reload', () => {
-  type Held = Map<string, { value: unknown; version: number; lasts?: string }>;
-  it.each([
-    ['a plugin reload', (held: Held) => held, 'startup'],
-    ['a resume, which brings back only what was kept with the conversation', (held: Held): Held => new Map([...held].filter(([, v]) => v.lasts === 'transcript')), 'resume'],
-  ])('carries the messages typed before %s into the wake after it', async (_name, after_, reason) => {
-    const state: Held = new Map();
-    const before = await begin({ state });
-    await typePrompt(before, 'typed before the reload');
-    const after = await begin({ state: after_(state) }, reason);
-    await typePrompt(after, 'typed after the reload');
-    await step(after, 125_000);
-    const r = await ask(after);
-    expect(r.messages[0].text).toContain("## The user's messages, oldest first (2 of 2 recorded)\n### ");
-    expect(r.messages[0].text.indexOf('typed before the reload')).toBeLessThan(r.messages[0].text.indexOf('typed after the reload'));
-    expect(r.messages[0].text.indexOf('typed before the reload')).toBeGreaterThan(-1);
+type Held = Map<string, { value: unknown; version: number; lasts?: string }>;
+/** The two ways a party's process starts again over the same files: a plugin reload keeps every `$.state` value, a resume
+ *  only those kept with the conversation. */
+const restarts: [string, (held: Held) => Held, string][] = [
+  ['a plugin reload', (held) => held, 'startup'],
+  ['a resume, which brings back only what was kept with the conversation', (held) => new Map([...held].filter(([, v]) => v.lasts === 'transcript')), 'resume'],
+];
+
+describe('a session across a restart', () => {
+  const before = async (f: Fake) => {
+    await typePrompt(f, 'typed before the restart');
+    await f.dispatch('tool.call', { tool: 'Skill', tool_use_id: 'tu-skill', skill: 'god-speed' }, async () => {
+      await f.dispatch('skill.prompt', { skill: 'god-speed', text: 'GOD SPEED BODY', frontmatter: {} }, async () => ({ text: 'GOD SPEED BODY' }));
+      return { result: 'loaded' };
+    });
+    await f.dispatch('tool.call', { tool: 'Edit', tool_use_id: 'tu-edit', file_path: '/w/edited.ts' }, async () => ({ result: {}, text: 'ok' }));
+    await f.dispatch('tool.call', { tool: 'Bash', tool_use_id: 'tu-bash', command: 'make check', description: 'Run the checks' }, async () => ({ result: 'ok' }));
+    await step(f, 64_000);
+    await store(f);
+  };
+  const after = async (f: Fake) => {
+    await typePrompt(f, 'typed after the restart');
+    await step(f, 125_000);
+    const r = await f.dispatch('session.compact', { trigger: 'auto', messages: transcript() }, async () => ({ skip: 'native ran' }));
+    return r.messages.map((m: { text: string }) => m.text.replaceAll(f.home, '{home}'));
+  };
+
+  it.each(restarts)('wakes after %s with the facts, frontier and skills of a process that never stopped', async (_name, kept, reason) => {
+    const still = await begin();
+    await before(still);
+    const woken = await after(still);
+    for (const fact of [
+      '## Arrived after you wrote your frontier: you have not read these yet\n### 2026-10-23T12:00:00.000Z (user)\ntyped after the restart\n',
+      "## The user's messages, oldest first (1 of 1 recorded)\n### 2026-10-23T12:00:00.000Z\ntyped before the restart\n",
+      '## Skills not carried\nTheir text is not in your context: load one again with the Skill tool before doing work it governs.\n- god-speed (unknown source)\n',
+      '## Files touched, newest first (R read, E edited, W written)\nE /w/edited.ts\n',
+      '## Shell commands you ran, newest first\n### Run the checks\nmake check\n',
+    ]) expect(woken[0]).toContain(fact);
+    expect(woken[1]).toContain('## Objective\nShip U5.');
+    const state: Held = new Map(), files = {};
+    const first = await begin({ state, files });
+    await before(first);
+    expect(await after(await begin({ state: kept(state), files, home: first.home }, reason))).toEqual(woken);
   });
 
-  it("carries a sub-agent's brief and its coordinator's messages from before a reload into its wake", async () => {
-    const state = new Map<string, { value: unknown; version: number }>();
-    const before = await begin({ state });
+  it.each([
+    [restarts[0]![0], restarts[0]![1], restarts[0]![2], '## Background shells and crons (session-wide, from the Stop event 0s before install)\n- shell b7 running: sleep 1800'],
+    [restarts[1]![0], restarts[1]![1], restarts[1]![2], '## Background shells and crons\n(unknown: no Stop event yet in this process)'],
+  ])('carries the background shells across %s only when its process is the same', async (_name, kept, reason, shells) => {
+    const state: Held = new Map(), files = {};
+    const first = await begin({ state, files });
+    await first.dispatch('classic.Stop', { background_tasks: [{ id: 'b7', type: 'shell', status: 'running', description: 'Sleep', command: 'sleep 1800' }], session_crons: [] }, async () => ({}));
+    const f = await begin({ state: kept(state), files, home: first.home }, reason);
+    await step(f, 125_000);
+    expect((await ask(f)).messages[0].text).toContain(shells);
+  });
+
+  it('wakes a chat resumed from a build that kept no record on disk with the facts its transcript holds', async () => {
+    const home = mkdtempSync(join(tmpdir(), 'fc-resumed-'));
+    const at = (minute: number) => `2026-10-23T11:${String(minute).padStart(2, '0')}:00.000Z`;
+    const rows = [
+      { type: 'user', timestamp: at(1), origin: { kind: 'human' }, message: { role: 'user', content: 'typed before this build' } },
+      { type: 'assistant', timestamp: at(2), message: { role: 'assistant', content: [{ type: 'tool_use', id: 'tu-e', name: 'Edit', input: { file_path: '/w/edited-earlier.ts' } }] } },
+      { type: 'user', timestamp: at(3), message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: 'tu-e', content: 'ok' }] } },
+    ];
+    mkdirSync(join(home, '.claude/projects/p'), { recursive: true });
+    writeFileSync(join(home, '.claude/projects/p/session-1.jsonl'), rows.map((r) => JSON.stringify({ parentUuid: null, ...r })).join('\n') + '\n');
+    const files = { [join(home, '.local/state/forward-compaction', basename(home), 'session-1/floor.json')]: { content: '{"floor": 42000, "settled": true}' } }; // the folder the earlier build wrote
+    const f = await begin({ home, files }, 'resume');
+    await typePrompt(f, 'typed after the resume');
+    await step(f, 125_000);
+    const facts = (await ask(f)).messages[0].text;
+    expect(facts).toContain(`## The user's messages, oldest first (2 of 2 recorded)\n### ${at(1)}\ntyped before this build\n### 2026-10-23T12:00:00.000Z\ntyped after the resume\n`);
+    expect(facts).toContain('## Files touched, newest first (R read, E edited, W written)\nE /w/edited-earlier.ts\n');
+  });
+});
+
+describe('a sub-agent across a restart', () => {
+  it.each(restarts)("carries a sub-agent's brief and its coordinator's messages from before %s into its wake, a resumed run's message once", async (_name, kept, reason) => {
+    const state: Held = new Map(), files = {};
+    const before = await begin({ state, files });
     await before.dispatch('agent.spawn', { tool_use_id: 'tu-spawn', prompt: 'Brief for agent one', description: 'one', subagentType: 'general-purpose', provider: { kind: 'local' } }, async () => ({ model: 'sonnet', agentId: 'a1b2c3d4e5' }));
     const note = '<system-reminder>\nThe coordinator sent a message while you were working:\nalso check the docs\n\nAddress this before completing your current task.\n</system-reminder>';
     await before.dispatch('session.append', { door: 'delivery', origin: { kind: 'coordinator' }, uuid: 'u-1', agentId: 'a1b2c3d4e5', message: { type: 'attachment', name: 'queued_command', role: 'user', content: [{ type: 'text', text: note }] } }, async (e: unknown) => e);
-    const after = await begin({ state, agents: () => [{ id: 'a1b2c3d4e5', type: 'general-purpose', status: 'running', description: 'one' }] });
+    await before.dispatch('turn.step', { turnId: 't1', index: 0, model: 'claude-sonnet-4-5', messageCount: 4, agentId: 'a1b2c3d4e5' }, async () => ({ turnId: 't1', index: 0, answer: '', toolUses: [], stopReason: 'end_turn', ...usage(20_000) })); // its folder loaded, so its journal takes what follows
+    await before.dispatch('turn.start', { text: 'Continue with item 2', turnId: 't2', agentId: 'a1b2c3d4e5' }, async () => ({})); // a resumed run's message, journaled as its run-start before the resume's spawn says it
+    await before.dispatch('agent.spawn', { tool_use_id: 'tu-resume', prompt: 'Continue with item 2', description: 'one', subagentType: 'general-purpose', provider: { kind: 'local' }, resume: { agentId: 'a1b2c3d4e5' } }, async () => ({ model: 'sonnet', agentId: 'a1b2c3d4e5' }));
+    const after = await begin({ state: kept(state), files, home: before.home, agents: () => [{ id: 'a1b2c3d4e5', type: 'general-purpose', status: 'running', description: 'one' }] }, reason);
     await after.dispatch('turn.step', { turnId: 't1', index: 0, model: 'claude-sonnet-4-5', messageCount: 4, agentId: 'a1b2c3d4e5' }, async () => ({ turnId: 't1', index: 0, answer: '', toolUses: [], stopReason: 'tool_use', ...usage(170_000) }));
     const r = await after.dispatch('session.compact', { trigger: 'auto', agentId: 'a1b2c3d4e5', messages }, async () => ({ skip: 'native ran' }));
     expect(fromFacts(r)[0]!.text).toContain('## Your brief\nBrief for agent one');
     expect(fromFacts(r)[0]!.text).toContain(`(coordinator)\n${note}`);
+    expect(fromFacts(r)[0]!.text).toMatch(/\(resume\)\nContinue with item 2\n/);
+    expect(fromFacts(r)[0]!.text.split('Continue with item 2').length - 1, fromFacts(r)[0]!.text).toBe(1);
   });
 });
 
@@ -93,18 +159,18 @@ describe('the compaction card across a plugin reload', () => {
   });
 });
 
-describe('the skills across a plugin reload', () => {
-  it("carries main's skills loaded before a reload into the wake after it, one loaded since winning, every one pinned by FORWARD_COMPACTION_KEEP_SKILLS=* set at the reload", async () => {
-    const state = new Map<string, { value: unknown; version: number }>();
+describe('the skills across a restart', () => {
+  it.each(restarts)("carries main's skills loaded before %s into the wake after it, one loaded since winning, every one pinned by FORWARD_COMPACTION_KEEP_SKILLS=* set at the restart", async (_name, kept, reason) => {
+    const state: Held = new Map(), files = {};
     const env = { FORWARD_COMPACTION_KEEP_SKILLS: '*' };
-    const before = await begin({ state });
+    const before = await begin({ state, files });
     for (const [skill, text] of [['god-speed', 'GOD SPEED BODY'], ['ponytail', 'OLD PONYTAIL']]) {
       await before.dispatch('tool.call', { tool: 'Skill', tool_use_id: `tu-${skill}`, skill }, async () => {
         await before.dispatch('skill.prompt', { skill, text, frontmatter: {} }, async () => ({ text }));
         return { result: 'loaded' };
       });
     }
-    const after = await begin({ state, env });
+    const after = await begin({ state: kept(state), files, home: before.home, env }, reason);
     await after.dispatch('tool.call', { tool: 'Skill', tool_use_id: 'tu-p2', skill: 'ponytail' }, async () => {
       await after.dispatch('skill.prompt', { skill: 'ponytail', text: 'NEW PONYTAIL', frontmatter: {} }, async () => ({ text: 'NEW PONYTAIL' }));
       return { result: 'loaded' };

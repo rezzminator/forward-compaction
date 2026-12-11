@@ -1,14 +1,13 @@
-import { describe, expect, it } from 'vitest';
-import { spawnSync } from 'node:child_process';
-import { lstatSync, mkdirSync, mkdtempSync, readdirSync, rmSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
-import { stateRetentionArgv } from '../plugins/forward-compaction/src/disk.ts';
-import { DONE_EARLIER_FILE, DONE_EARLIER_RECORD, notSaved, PartyFiles, partyRoot, projectName, unreadMeans } from '../plugins/forward-compaction/src/disk.ts';
+import { describe, expect, it, vi } from 'vitest';
+import { DONE_EARLIER_FILE, DONE_EARLIER_RECORD, FRONTIER_FILE, LEGACY_DIR, loadParty, notSaved, PartyFiles, partyRoot, projectName, STATE_FILE, unreadMeans } from '../plugins/forward-compaction/src/disk.ts';
 import { memFs } from './fakes/fs.ts';
 import { emptyHeld, listApply, type Held } from '../plugins/forward-compaction/src/lists.ts';
 
 const R = '/h/.local/state/forward-compaction/proj/s1';
+const EMPTY = { next_id: 1, items: [] };
+/** A party's `frontier.json` and `state.json` as parsed, `{}` for one not written. */
+const frontierOf = (fs: { files: Record<string, string> }): Record<string, unknown> => JSON.parse(fs.files[`${R}/${FRONTIER_FILE}`] ?? '{}');
+const stateOf = (fs: { files: Record<string, string> }): Record<string, unknown> => JSON.parse(fs.files[`${R}/${STATE_FILE}`] ?? '{}');
 
 describe('where a party\'s files live', () => {
   it.each([
@@ -20,47 +19,6 @@ describe('where a party\'s files live', () => {
   });
   it('names the project by the last name of the directory, without a leading dot', () => {
     expect([projectName('/a/.hidden'), projectName('/a/b c'), projectName('/')]).toEqual(['hidden', 'b-c', 'unknown']);
-  });
-});
-
-describe('state retention: session folders unchanged for 30 days go at session start', () => {
-  it('removes only the old folders of other sessions, keeping the own, the recent, the log folder and a symlinked one', () => {
-    const home = mkdtempSync(join(tmpdir(), 'fc-state-retention-'));
-    const root = join(home, '.local/state/forward-compaction');
-    const day = 86_400_000, now = Date.now();
-    const folder = (rel: string, ageDays: number, files: Record<string, number> = { 'next.md': ageDays }): void => {
-      mkdirSync(join(root, rel), { recursive: true });
-      for (const [name, age] of Object.entries(files)) { mkdirSync(join(root, rel, name, '..'), { recursive: true }); writeFileSync(join(root, rel, name), 'x'); utimesSync(join(root, rel, name), (now - age * day) / 1000, (now - age * day) / 1000); }
-      utimesSync(join(root, rel), (now - ageDays * day) / 1000, (now - ageDays * day) / 1000);
-    };
-    try {
-      folder('app/old-session', 31);
-      folder('app/edge-session', 29);
-      folder('app/own-session', 60);
-      folder('app/nested-recent', 40, { 'next.md': 40, 'agents/a1/next.md': 1 });
-      folder('logs/decisions', 60, { 'x.jsonl': 60 });
-      folder('other/old-too', 31);
-      const outside = mkdtempSync(join(tmpdir(), 'fc-state-outside-'));
-      mkdirSync(join(outside, 'old-linked')); utimesSync(join(outside, 'old-linked'), (now - 60 * day) / 1000, (now - 60 * day) / 1000);
-      symlinkSync(outside, join(root, 'linked'));
-      symlinkSync(join(outside, 'old-linked'), join(root, 'app/linked-session'));
-      writeFileSync(join(root, 'install-id'), 'id');
-      const argv = stateRetentionArgv(`${home}/`, 'own-session');
-      expect(argv.slice(3)).toEqual(['state-retention', root, 'own-session', '43200']);
-      const out = spawnSync(argv[0]!, argv.slice(1), { cwd: '/', encoding: 'utf8' });
-      expect([out.status, out.stderr]).toEqual([0, '']);
-      expect(readdirSync(join(root, 'app')).sort()).toEqual(['edge-session', 'linked-session', 'nested-recent', 'own-session']);
-      expect(readdirSync(root).sort()).toEqual(['app', 'install-id', 'linked', 'logs', 'other']);
-      expect(readdirSync(join(root, 'other'))).toEqual([]);
-      expect(readdirSync(join(root, 'logs'))).toEqual(['decisions']);
-      expect(lstatSync(join(outside, 'old-linked')).isDirectory()).toBe(true);
-      rmSync(outside, { recursive: true, force: true });
-    } finally { rmSync(home, { recursive: true, force: true }); }
-  });
-
-  it('exits 0 with no state folder yet', () => {
-    const argv = stateRetentionArgv('/nonexistent-fc-home', 's1');
-    expect(spawnSync(argv[0]!, argv.slice(1), { cwd: '/', encoding: 'utf8' }).status).toBe(0);
   });
 });
 
@@ -78,7 +36,7 @@ describe('PartyFiles: write, history and load', () => {
     held.objective = 'goal 2';
     files.changed('decisions', second.left), files.changed('objective', ['goal']);
     expect(await files.flush(fs, held)).toEqual([]);
-    expect(fs.files[`${R}/data/decisions.json`]).toBe('{\n  "next_id": 4,\n  "items": [\n    {\n      "id": 1,\n      "text": "a"\n    },\n    {\n      "id": 3,\n      "text": "C"\n    }\n  ]\n}\n');
+    expect(fs.files[`${R}/${FRONTIER_FILE}`]).toBe(`${JSON.stringify({ orders: EMPTY, decisions: { next_id: 4, items: [{ id: 1, text: 'a' }, { id: 3, text: 'C' }] }, done: EMPTY, remaining: EMPTY, blocked: EMPTY, findings: EMPTY, objective: 'goal 2', next: null }, null, 2)}\n`);
     expect(fs.files[`${R}/history/decisions.jsonl`]).toBe('{"id":3,"text":"c","left":"edited"}\n{"id":2,"text":"b","left":"removed"}\n');
     expect(fs.files[`${R}/history/objective.jsonl`]).toBe('{"text":"goal"}\n');
     expect([files.dirty.size, files.history.size]).toEqual([0, 0]);
@@ -93,44 +51,57 @@ describe('PartyFiles: write, history and load', () => {
     held.lists.done = listApply('done', held.lists.done, { add: ['a'] }, 2).list;
     files.changed('done'), files.changed('rounds');
     expect(await files.flush(fs, held)).toEqual([]);
-    expect([fs.files[`${R}/rounds.json`], fs.files[`${R}/data/done.json`]]).toEqual(['{\n  "rounds": 2\n}\n', '{\n  "next_id": 2,\n  "items": [\n    {\n      "id": 1,\n      "text": "a",\n      "round": 2\n    }\n  ]\n}\n']);
+    expect([stateOf(fs), frontierOf(fs).done]).toEqual([{ floor: null, settled: true, rounds: 2, modelSwitch: {}, kept: {} }, { next_id: 2, items: [{ id: 1, text: 'a', round: 2 }] }]);
     const loaded = await new PartyFiles(R).load(fs);
     expect([loaded.held.rounds, loaded.held.lists.done.items, loaded.problems]).toEqual([2, [{ id: 1, text: 'a', round: 2 }], []]);
-    const behind = await new PartyFiles(R).load(memFs({ ...fs.files, [`${R}/rounds.json`]: '{"rounds": 1}' }));
+    const behind = await new PartyFiles(R).load(memFs({ ...fs.files, [`${R}/${STATE_FILE}`]: '{"rounds": 1}' }));
     expect([behind.held.rounds, behind.problems]).toEqual([2, []]);
-    const unread = await new PartyFiles(R).load(memFs({ ...fs.files, [`${R}/rounds.json`]: '{"rounds": "x"}' }));
-    expect([unread.held.rounds, unread.problems]).toEqual([2, [{ file: 'rounds.json', error: 'not a {rounds}' }]]);
+    const unread = await new PartyFiles(R).load(memFs({ ...fs.files, [`${R}/${STATE_FILE}`]: '{"rounds": "x"}' }));
+    expect([unread.held.rounds, unread.problems]).toEqual([2, [{ file: STATE_FILE, error: 'rounds is not a round count' }]]);
   });
-  it('keeps the party\'s floor in floor.json with whether it has settled, loads a settled one back, and names a file that holds none', async () => {
+  it('keeps the party\'s floor in state.json with whether it has settled, loads a settled one back, and names a file that holds none', async () => {
     const fs = memFs(), files = new PartyFiles(R);
     files.changed('floor');
     expect(await files.flush(fs, { ...emptyHeld(), floor: 42_000 })).toEqual([]);
-    expect([fs.files[`${R}/floor.json`], files.dirty.size]).toEqual(['{\n  "floor": 42000,\n  "settled": true\n}\n', 0]);
+    expect([stateOf(fs), files.dirty.size]).toEqual([{ floor: 42_000, settled: true, rounds: 0, modelSwitch: {}, kept: {} }, 0]);
     const loaded = await new PartyFiles(R).load(fs);
     expect([loaded.held.floor, loaded.problems]).toEqual([42_000, []]);
     files.changed('floor');
     expect(await files.flush(fs, { ...emptyHeld(), floor: 58_000, settling: true })).toEqual([]);
-    expect(fs.files[`${R}/floor.json`]).toBe('{\n  "floor": 58000,\n  "settled": false\n}\n');
+    expect([stateOf(fs).floor, stateOf(fs).settled]).toEqual([58_000, false]);
     // a floor not settled, an install's first reading alone and every floor an earlier version kept, is not loaded: the party's next reading is its floor
-    const unsettled = await Promise.all([fs.files[`${R}/floor.json`]!, '{"floor": 58000}'].map((text) => new PartyFiles(R).load(memFs({ [`${R}/floor.json`]: text }))));
+    const unsettled = await Promise.all([[STATE_FILE, fs.files[`${R}/${STATE_FILE}`]!], ['floor.json', '{"floor": 58000}']].map(([file, text]) => new PartyFiles(R).load(memFs({ [`${R}/${file}`]: text! }))));
     expect(unsettled.map((u) => [u.held.floor, u.problems])).toEqual([[undefined, []], [undefined, []]]);
-    const unread = await new PartyFiles(R).load(memFs({ [`${R}/floor.json`]: '{"floor": "x"}' }));
-    expect([unread.held.floor, unread.problems]).toEqual([undefined, [{ file: 'floor.json', error: 'not a {floor}' }]]);
+    const unread = await new PartyFiles(R).load(memFs({ [`${R}/${STATE_FILE}`]: '{"floor": "x", "settled": true}' }));
+    expect([unread.held.floor, unread.problems]).toEqual([undefined, [{ file: STATE_FILE, error: 'floor is not a floor' }]]);
   });
-  it("keeps main's model switch in model-switch.json, loads it back, writes {} once it ends, and names a file that holds none", async () => {
+  it("keeps main's model switch in state.json, loads it back, writes {} once it ends, and names a file that holds none", async () => {
     const fs = memFs(), files = new PartyFiles(R), modelSwitch = { active: { model: 'opus', from: 'claude-sonnet-5-5', took: true as const } };
     files.changed('modelSwitch');
     expect(await files.flush(fs, { ...emptyHeld(), modelSwitch })).toEqual([]);
-    expect([fs.files[`${R}/model-switch.json`], files.dirty.size]).toEqual(['{\n  "active": {\n    "model": "opus",\n    "from": "claude-sonnet-5-5",\n    "took": true\n  }\n}\n', 0]);
+    expect([stateOf(fs).modelSwitch, files.dirty.size]).toEqual([modelSwitch, 0]);
     const loaded = await new PartyFiles(R).load(fs);
     expect([loaded.held.modelSwitch, loaded.problems]).toEqual([modelSwitch, []]);
     files.changed('modelSwitch');
     expect(await files.flush(fs, emptyHeld())).toEqual([]);
-    expect(fs.files[`${R}/model-switch.json`]).toBe('{}\n');
+    expect(stateOf(fs).modelSwitch).toEqual({});
     const ended = await new PartyFiles(R).load(fs);
     expect([ended.held.modelSwitch, ended.problems]).toEqual([undefined, []]);
-    const unread = await new PartyFiles(R).load(memFs({ [`${R}/model-switch.json`]: '{"active": {"model": "opus"}}' }));
-    expect([unread.held.modelSwitch, unread.problems]).toEqual([undefined, [{ file: 'model-switch.json', error: 'not a model switch' }]]);
+    const unread = await new PartyFiles(R).load(memFs({ [`${R}/${STATE_FILE}`]: '{"modelSwitch": {"active": {"model": "opus"}}}' }));
+    expect([unread.held.modelSwitch, unread.problems]).toEqual([undefined, [{ file: STATE_FILE, error: 'modelSwitch is not a model switch' }]]);
+  });
+
+  it('writes state.json for two flushes at once one after the other, the later value standing and a change made meanwhile written', async () => {
+    const fs = memFs(), files = new PartyFiles(R), modelSwitch = { active: { model: 'opus', from: 'claude-sonnet-5-5', took: true as const } };
+    let release = (): void => undefined, holding = false;
+    const slow = { ...fs, rename: async (from: string, to: string) => { if (to === `${R}/${STATE_FILE}` && !holding) (holding = true), await new Promise<void>((resolve) => { release = resolve; }); return fs.rename(from, to); } };
+    files.changed('floor');
+    const first = files.flush(slow, { ...emptyHeld(), floor: 1 }, undefined, STATE_FILE);
+    await vi.waitFor(() => expect(holding, 'the first flush reached its rename').toBe(true));
+    files.changed('modelSwitch');
+    const second = files.flush(slow, { ...emptyHeld(), floor: 1, modelSwitch }, undefined, STATE_FILE);
+    release();
+    expect([await first, await second, stateOf(fs).floor, stateOf(fs).modelSwitch, files.dirty.size]).toEqual([[], [], 1, modelSwitch, 0]);
   });
 
   it('keeps each item\'s added time in its file and its history line, loads it back, loads an item stored without one as before, and drops one that is no ISO time', async () => {
@@ -141,22 +112,23 @@ describe('PartyFiles: write, history and load', () => {
     const out = listApply('findings', held.lists.findings, { remove: [1] }, 0, '2026-10-28T00:00:00.000Z');
     held.lists.findings = out.list, files.changed('findings', out.left);
     expect(await files.flush(fs, held)).toEqual([]);
-    expect([fs.files[`${R}/data/findings.json`], fs.files[`${R}/history/findings.jsonl`]]).toEqual(['{\n  "next_id": 3,\n  "items": [\n    {\n      "id": 2,\n      "text": "b",\n      "added": "2026-10-27T14:53:00.000Z"\n    }\n  ]\n}\n', '{"id":1,"text":"a","left":"removed","added":"2026-10-27T14:53:00.000Z"}\n']);
-    const loaded = await new PartyFiles(R).load(memFs({ ...fs.files, [`${R}/data/done.json`]: '{"next_id":4,"items":[{"id":1,"text":"old"},{"id":2,"text":"x","added":"yesterday"},{"id":3,"text":"y","added":"2026-10-27T14:53:00Z"}]}' }));
+    expect([frontierOf(fs).findings, fs.files[`${R}/history/findings.jsonl`]]).toEqual([{ next_id: 3, items: [{ id: 2, text: 'b', added: at }] }, '{"id":1,"text":"a","left":"removed","added":"2026-10-27T14:53:00.000Z"}\n']);
+    const done = { next_id: 4, items: [{ id: 1, text: 'old' }, { id: 2, text: 'x', added: 'yesterday' }, { id: 3, text: 'y', added: '2026-10-27T14:53:00Z' }] };
+    const loaded = await new PartyFiles(R).load(memFs({ ...fs.files, [`${R}/${FRONTIER_FILE}`]: JSON.stringify({ ...frontierOf(fs), done }) }));
     expect([loaded.held.lists.findings.items, loaded.held.lists.done.items, loaded.problems]).toEqual([[{ id: 2, text: 'b', added: at }], [{ id: 1, text: 'old' }, { id: 2, text: 'x' }, { id: 3, text: 'y', added: '2026-10-27T14:53:00Z' }], []]);
   });
 
   it('keeps a change it could not write due, and writes it at the next flush', async () => {
-    const fs = memFs({}, { write: { [`${R}/orders.json`]: 'EACCES: permission denied' } });
+    const fs = memFs({}, { write: { [`${R}/${FRONTIER_FILE}`]: 'EACCES: permission denied' } });
     const files = new PartyFiles(R);
     const held = emptyHeld();
     held.lists.orders = listApply('orders', held.lists.orders, { add: ['never push'] }).list;
     files.changed('orders');
-    expect(await files.flush(fs, held)).toEqual([{ file: 'orders.json', error: 'EACCES: permission denied' }]);
+    expect(await files.flush(fs, held)).toEqual([{ file: FRONTIER_FILE, error: 'EACCES: permission denied' }]);
     expect([...files.dirty]).toEqual(['orders']);
     const ok = memFs(fs.files);
     expect(await files.flush(ok, held)).toEqual([]);
-    expect(JSON.parse(ok.files[`${R}/orders.json`]!)).toEqual({ next_id: 2, items: [{ id: 1, text: 'never push' }] });
+    expect(frontierOf(ok).orders).toEqual({ next_id: 2, items: [{ id: 1, text: 'never push' }] });
   });
 
   it('keeps history lines it could not append, never losing the file\'s own lines', async () => {
@@ -169,18 +141,32 @@ describe('PartyFiles: write, history and load', () => {
   });
 
   it('loads an unreadable file as empty, names it, leaves it until a change, then copies its text to history/unreadable first; done-earlier.md of an unreadable done list is left and copied with it', async () => {
-    const fs = memFs({ [`${R}/data/done.json`]: '{broken', [`${R}/history/done.jsonl`]: '{"id":7,"text":"x","left":"removed"}\n', [`${R}/data/next.json`]: '[1]', [`${R}/${DONE_EARLIER_FILE}`]: '[1] the first round\n' });
+    const fs = memFs({ [`${R}/${FRONTIER_FILE}`]: '{broken', [`${R}/history/done.jsonl`]: '{"id":7,"text":"x","left":"removed"}\n', [`${R}/${DONE_EARLIER_FILE}`]: '[1] the first round\n' });
     const files = new PartyFiles(R);
     const { held, problems } = await files.load(fs);
-    expect(problems.map((p) => p.file)).toEqual(['data/done.json', 'data/next.json']);
-    expect([held.lists.done, held.next, [...files.unreadable]]).toEqual([{ next_id: 8, items: [] }, undefined, ['done', 'next']]);
+    expect(problems.map((p) => p.file)).toEqual([FRONTIER_FILE]);
+    expect([held.lists.done, held.next, [...files.unreadable]]).toEqual([{ next_id: 8, items: [] }, undefined, ['orders', 'decisions', 'done', 'remaining', 'blocked', 'findings', 'objective', 'next']]);
     expect(await files.flush(fs, held, 100)).toEqual([]);
-    expect([fs.files[`${R}/data/done.json`], fs.files[`${R}/${DONE_EARLIER_FILE}`]]).toEqual(['{broken', '[1] the first round\n']);
+    expect([fs.files[`${R}/${FRONTIER_FILE}`], fs.files[`${R}/${DONE_EARLIER_FILE}`]]).toEqual(['{broken', '[1] the first round\n']);
     held.lists.done = listApply('done', held.lists.done, { add: ['z'] }).list;
     files.changed('done');
     expect(await files.flush(fs, held, 100)).toEqual([]);
-    expect([fs.files[`${R}/history/unreadable/done.json`], JSON.parse(fs.files[`${R}/data/done.json`]!)]).toEqual(['{broken', { next_id: 9, items: [{ id: 8, text: 'z' }] }]);
+    expect([fs.files[`${R}/history/unreadable/${FRONTIER_FILE}`], frontierOf(fs).done]).toEqual(['{broken', { next_id: 9, items: [{ id: 8, text: 'z' }] }]);
     expect([fs.files[`${R}/history/unreadable/${DONE_EARLIER_FILE}`], fs.files[`${R}/${DONE_EARLIER_FILE}`]]).toEqual(['[1] the first round\n', 'No earlier done items: every live done item is in the wake.\n']);
+  });
+
+  it('writes a list or text of frontier.json that is none back as it was read when a call changes another, until a call changes it', async () => {
+    const fs = memFs({ [`${R}/${FRONTIER_FILE}`]: JSON.stringify({ done: 'not a list', objective: 'ship it' }) }), files = new PartyFiles(R);
+    const { held, problems } = await files.load(fs);
+    expect(problems).toEqual([{ file: FRONTIER_FILE, error: 'done is not a list of {next_id, items}' }]);
+    held.objective = 'ship it today';
+    files.changed('objective');
+    expect(await files.flush(fs, held)).toEqual([]);
+    expect([frontierOf(fs).done, frontierOf(fs).objective]).toEqual(['not a list', 'ship it today']);
+    held.lists.done = listApply('done', held.lists.done, { add: ['z'] }).list;
+    files.changed('done');
+    expect(await files.flush(fs, held)).toEqual([]);
+    expect(frontierOf(fs).done).toEqual({ next_id: 2, items: [{ id: 1, text: 'z' }] });
   });
 
   it('starts every list past the numbers its history holds, and past those an unparsable live file still names', async () => {
@@ -194,22 +180,22 @@ describe('PartyFiles: write, history and load', () => {
   });
 
   it('writes no live file while its history cannot be appended, so what left is never in memory alone', async () => {
-    const fs = memFs({ [`${R}/data/done.json`]: 'as it was' }, { read: { [`${R}/history/done.jsonl`]: 'EIO: i/o error' } });
+    const fs = memFs({ [`${R}/${FRONTIER_FILE}`]: 'as it was' }, { read: { [`${R}/history/done.jsonl`]: 'EIO: i/o error' } });
     const files = new PartyFiles(R);
     files.changed('done', [{ id: 1, text: 'x', left: 'removed' }]);
     expect(await files.flush(fs, emptyHeld())).toEqual([{ file: 'history/done.jsonl', error: 'EIO: i/o error' }]);
-    expect([fs.files[`${R}/data/done.json`], [...files.dirty]]).toEqual(['as it was', ['done']]);
+    expect([fs.files[`${R}/${FRONTIER_FILE}`], [...files.dirty]]).toEqual(['as it was', ['done']]);
     expect(await files.flush(memFs(fs.files), emptyHeld())).toEqual([]);
-    expect([fs.files[`${R}/history/done.jsonl`], JSON.parse(fs.files[`${R}/data/done.json`]!)]).toEqual(['{"id":1,"text":"x","left":"removed"}\n', { next_id: 1, items: [] }]);
+    expect([fs.files[`${R}/history/done.jsonl`], frontierOf(fs).done]).toEqual(['{"id":1,"text":"x","left":"removed"}\n', EMPTY]);
   });
 
   it('copies an unreadable file to history/unreadable once, however often the write after it fails', async () => {
-    const fs = memFs({ [`${R}/data/done.json`]: '{broken' }, { write: { [`${R}/data/done.json`]: 'EACCES' } });
+    const fs = memFs({ [`${R}/${FRONTIER_FILE}`]: '{broken' }, { write: { [`${R}/${FRONTIER_FILE}`]: 'EACCES' } });
     const files = new PartyFiles(R);
     const { held } = await files.load(fs);
     files.changed('done');
-    expect([await files.flush(fs, held), await files.flush(fs, held)]).toEqual([[{ file: 'data/done.json', error: 'EACCES' }], [{ file: 'data/done.json', error: 'EACCES' }]]);
-    expect(Object.keys(fs.files).filter((path) => path.includes('/history/'))).toEqual([`${R}/history/unreadable/done.json`]);
+    expect([await files.flush(fs, held), await files.flush(fs, held)]).toEqual([[{ file: FRONTIER_FILE, error: 'EACCES' }], [{ file: FRONTIER_FILE, error: 'EACCES' }]]);
+    expect(Object.keys(fs.files).filter((path) => path.includes('/history/'))).toEqual([`${R}/history/unreadable/${FRONTIER_FILE}`]);
   });
 
   it('names a file not saved by its list or entry, a storage file by its place in the folder, never the path of a list or history file', () => {
@@ -284,7 +270,7 @@ describe('done-earlier.md: the done items a wake names instead of showing', () =
     const fresh = memFs(), fits = new PartyFiles(R);
     fits.changed('done');
     expect(await fits.flush(fresh, held, 11)).toEqual([]);
-    expect([JSON.parse(fresh.files[`${R}/data/done.json`]!).items.length, PATH in fresh.files, RECORD in fresh.files]).toEqual([2, false, false]);
+    expect([(frontierOf(fresh).done as { items: unknown[] }).items.length, PATH in fresh.files, RECORD in fresh.files]).toEqual([2, false, false]);
   });
 
   it.each<[string, Parameters<typeof listApply>[2], number, number[] | undefined]>([
@@ -359,5 +345,72 @@ describe('done-earlier.md: the done items a wake names instead of showing', () =
     expect([files.doneWake(held, 8), ok.files[PATH], ok.files[RECORD]]).toEqual([undefined, '[1] aaaa\n[2] bbbb\n', through(2)]);
     expect(await files.flush(ok, held, 8)).toEqual([]);
     expect([ok.files[PATH], ok.files[RECORD], ids(files.doneWake(held, 8)?.shown)]).toEqual(['[1] aaaa\n[2] bbbb\n[3] cccc\n', through(3), [4, 5]]);
+  });
+});
+
+describe('the old layout, moved to frontier.json and state.json at the first load', () => {
+  // The files the build before frontier.json wrote, as it wrote them: one per list and text, then rounds, floor and model switch.
+  const json = (value: unknown): string => `${JSON.stringify(value, null, 2)}\n`;
+  const OLD: Record<string, string> = {
+    'orders.json': json({ next_id: 2, items: [{ id: 1, text: 'never push' }] }),
+    'data/done.json': json({ next_id: 3, items: [{ id: 1, text: 'a', round: 1 }, { id: 2, text: 'b', added: '2026-10-27T14:53:00.000Z' }] }),
+    'data/objective.json': json({ text: 'ship it' }),
+    'data/next.json': json({ text: 'wire it' }),
+    'rounds.json': json({ rounds: 1 }),
+    'floor.json': json({ floor: 42_000, settled: true }),
+    'model-switch.json': json({ active: { model: 'opus', from: 'claude-sonnet-5-5', took: true } }),
+  };
+  const oldFs = (more: Record<string, string> = {}, fail: Parameters<typeof memFs>[1] = {}, mtimes: Record<string, number> = {}) =>
+    memFs({ ...Object.fromEntries(Object.entries(OLD).map(([file, text]) => [`${R}/${file}`, text])), [`${R}/history/done.jsonl`]: '{"id":0,"text":"z","left":"removed"}\n', ...more }, fail, mtimes);
+  const WANT = { orders: { next_id: 2, items: [{ id: 1, text: 'never push' }] }, done: { next_id: 3, items: [{ id: 1, text: 'a', round: 1 }, { id: 2, text: 'b', added: '2026-10-27T14:53:00.000Z' }] }, objective: 'ship it', next: 'wire it', rounds: 1, floor: 42_000, modelSwitch: { active: { model: 'opus', from: 'claude-sonnet-5-5', took: true } } };
+  const got = (held: Held) => ({ orders: held.lists.orders, done: held.lists.done, objective: held.objective, next: held.next, rounds: held.rounds, floor: held.floor, modelSwitch: held.modelSwitch });
+  const legacy = Object.fromEntries(Object.entries(OLD).map(([file, text]) => [`${R}/${LEGACY_DIR}/${file}`, text]));
+  const NEW = [`${R}/${FRONTIER_FILE}`, `${R}/${STATE_FILE}`, `${R}/history/done.jsonl`, ...Object.keys(legacy)].sort();
+
+  it('loads every value, writes the new files and moves the old ones byte for byte to history/legacy-layout, which no load reads again', async () => {
+    const fs = oldFs({ [`${R}/data`]: '' }); // the old layout's folder, which goes once it is empty
+    const first = await loadParty(fs, R, async () => []);
+    expect([got(first.held), first.problems, first.migrated, first.unsaved]).toEqual([WANT, [], [], []]);
+    expect(Object.keys(fs.files).sort()).toEqual(NEW);
+    expect(Object.fromEntries(Object.keys(legacy).map((path) => [path, fs.files[path]]))).toEqual(legacy);
+    const again = new PartyFiles(R), loaded = await again.load(fs);
+    expect([got(loaded.held), loaded.problems, loaded.migrated, again.migrating]).toEqual([WANT, [], [], false]);
+  });
+
+  it('keeps the old files readable when moving them fails after the new files are written, moves them at the next flush with every value as it was, and keeps a copy moved earlier', async () => {
+    const fs = oldFs({}, { rename: { [`${R}/${LEGACY_DIR}/orders.json`]: 'EBUSY: resource busy' } });
+    const first = await loadParty(fs, R, async () => []);
+    expect([got(first.held), first.unsaved]).toEqual([WANT, [{ file: 'orders.json', error: 'moving orders.json: EBUSY: resource busy' }]]);
+    expect([fs.files[`${R}/orders.json`], `${R}/${FRONTIER_FILE}` in fs.files]).toEqual([OLD['orders.json'], true]);
+    const ok = memFs(fs.files, {}, fs.mtimes);
+    expect(await first.files.flush(ok, first.held)).toEqual([]); // the next flush tries the move again, nothing changed since
+    expect(Object.keys(ok.files).sort()).toEqual(NEW);
+    const next = await loadParty(ok, R, async () => []);
+    expect([got(next.held), next.migrated, next.unsaved]).toEqual([WANT, [], []]);
+    const twice = oldFs({ [`${R}/${LEGACY_DIR}/orders.json`]: 'moved by an earlier load' }); // the old build ran again after a rollback
+    await loadParty(twice, R, async () => []);
+    expect([twice.files[`${R}/${LEGACY_DIR}/orders.json`], twice.files[`${R}/${LEGACY_DIR}/orders.2.json`]]).toEqual([OLD['orders.json'], 'moved by an earlier load']);
+    expect(Object.keys(ok.files).sort()).toEqual(NEW);
+  });
+
+  it('takes an old file newer than frontier.json over it, names it, and moves it like the rest', async () => {
+    const newer = json({ orders: { next_id: 1, items: [] }, decisions: { next_id: 1, items: [] }, done: WANT.done, remaining: { next_id: 1, items: [] }, blocked: { next_id: 1, items: [] }, findings: { next_id: 1, items: [] }, objective: 'ship it', next: 'wire it' });
+    const state = json({ floor: 42_000, settled: true, rounds: 1, modelSwitch: WANT.modelSwitch, kept: {} });
+    const only = (file: string) => memFs({ [`${R}/${FRONTIER_FILE}`]: newer, [`${R}/${STATE_FILE}`]: state, [`${R}/orders.json`]: OLD['orders.json']!, [`${R}/history/done.jsonl`]: '{"id":0,"text":"z","left":"removed"}\n' }, {}, { [`${R}/${FRONTIER_FILE}`]: file === 'old' ? 1 : 3, [`${R}/${STATE_FILE}`]: 1, [`${R}/orders.json`]: 2 });
+    const [oldWins, newWins] = [only('old'), only('new')];
+    const a = await loadParty(oldWins, R, async () => []), b = await loadParty(newWins, R, async () => []);
+    expect([got(a.held), a.migrated, Object.keys(oldWins.files).sort()]).toEqual([WANT, ['orders.json'], [`${R}/${FRONTIER_FILE}`, `${R}/${STATE_FILE}`, `${R}/history/done.jsonl`, `${R}/${LEGACY_DIR}/orders.json`].sort()]);
+    expect([got(b.held).orders, b.migrated, `${R}/orders.json` in newWins.files]).toEqual([{ next_id: 1, items: [] }, [], false]);
+  });
+
+  it.each([
+    ['its temporary file is torn as it is written', { write: { [`${R}/${FRONTIER_FILE}`]: 'ENOSPC: no space left on device' } }, 'ENOSPC: no space left on device'],
+    ['the rename over it fails', { rename: { [`${R}/${FRONTIER_FILE}`]: 'EBUSY: resource busy' } }, 'EBUSY: resource busy'],
+  ])('never replaces a file when %s, and leaves no temporary file', async (_name, fail, error) => {
+    const fs = memFs({ [`${R}/${FRONTIER_FILE}`]: 'as it was' }, fail), files = new PartyFiles(R), held = emptyHeld();
+    held.objective = 'new';
+    files.changed('objective');
+    expect(await files.flush(fs, held)).toEqual([{ file: FRONTIER_FILE, error }]);
+    expect(fs.files).toEqual({ [`${R}/${FRONTIER_FILE}`]: 'as it was' });
   });
 });

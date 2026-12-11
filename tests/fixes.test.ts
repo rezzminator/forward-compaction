@@ -53,8 +53,8 @@ describe('S6: look-back rows key a sub-agent as agent:{id}', () => {
 
 describe('L10 + L11: one ignore row per judgement, across a step with no model and a plugin reload', () => {
   it('judges main unknown until a step names its model, keeps that judgement through a modelless step, and writes no row again after a reload', async () => {
-    const state = new Map<string, { value: unknown; version: number }>();
-    const before = await begin({ state });
+    const state = new Map<string, { value: unknown; version: number }>(), files = {};
+    const before = await begin({ state, files });
     await step(before, 20_000);
     await step(before, 21_000, undefined, undefined);
     await spawn(before);
@@ -63,10 +63,10 @@ describe('L10 + L11: one ignore row per judgement, across a step with no model a
     const first = (await rows(before)).filter((r) => r.event === 'ignore').map((r) => [r.party, r.judged]);
     expect(first).toEqual([['main', 'unknown'], ['main', 'managed'], [`agent:${A1}`, 'managed']]); // a sub-agent is judged on the model its spawn resolved
 
-    const after = await begin({ state });
+    const after = await begin({ state, files, home: before.home }); // a reload keeps the files: each judgement is kept in its party's state.json
     await step(after, 22_000);
     await step(after, 22_000, A1);
-    expect((await rows(after)).filter((r) => r.event === 'ignore')).toEqual([]);
+    expect((await rows(after)).filter((r) => r.event === 'ignore').map((r) => [r.party, r.judged])).toEqual(first); // the session's one decision log, shared with the run before: no row joined it
   });
 });
 

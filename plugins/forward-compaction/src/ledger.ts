@@ -32,7 +32,20 @@ export type LedgerEntry = UserEntry | NoticeEntry | ReceivedEntry | BriefEntry |
 type Without<T, K extends string> = T extends unknown ? Omit<T, K> : never;
 export type EntryInput = Without<LedgerEntry, 'seq'>;
 
-export type Ledger = { startedAt?: number; startReason?: string; nextSeq: number; entries: readonly LedgerEntry[] };
+/** `restored`: the facts put back from before this process (`putBack`): kept prompts and skills, and the transcript's (ledger-rebuild.ts). */
+/** `dropped`: facts taken back out of `entries` (`dropRunStart`), which a journal that already holds one retracts (ledger-journal.ts `journalPending`); `unread`: the parties whose earlier facts could not be read back. */
+export type Ledger = { startedAt?: number; startReason?: string; nextSeq: number; entries: readonly LedgerEntry[]; restored?: number; dropped?: readonly LedgerEntry[]; unread?: readonly PartyKey[] };
+
+/**
+ * The ledger with older facts put back, numbered below every seq it holds, so none reads as arriving after a call stored
+ * since (`factsFor` `since`), each placed by its time, a fact put back before a live one of the same time.
+ */
+export function putBack(ledger: Ledger, back: readonly EntryInput[]): Ledger {
+  if (back.length === 0) return ledger;
+  const low = Math.min(ledger.nextSeq, ...ledger.entries.map((e) => e.seq)) - back.length;
+  const entries = [...back.map((f, i) => ({ ...f, seq: low + i }) as LedgerEntry), ...ledger.entries].sort((a, b) => a.at - b.at);
+  return { ...ledger, entries, restored: (ledger.restored ?? 0) + back.length };
+}
 
 /** Prompt origins that are the user typing (composer, a bridge client, the SDK); any other origin is a notice. */
 export const PERSON_ORIGINS: ReadonlySet<string> = new Set(['composer', 'bridge', 'sdk']);
@@ -132,7 +145,7 @@ export function runStartOf(ledger: Ledger, party: PartyKey, text: string, at: nu
  */
 export function dropRunStart(ledger: Ledger, party: PartyKey, text: string): Ledger {
   const last = lastReceived(ledger, party);
-  return last?.origin === 'run-start' && (last.text === text || wraps(last.text, text)) ? { ...ledger, entries: ledger.entries.filter((e) => e !== last) } : ledger;
+  return last?.origin === 'run-start' && (last.text === text || wraps(last.text, text)) ? { ...ledger, entries: ledger.entries.filter((e) => e !== last), dropped: [...(ledger.dropped ?? []), last] } : ledger;
 }
 
 export function newLedger(): Ledger {
@@ -181,15 +194,7 @@ type PromptEntry = UserEntry | ReceivedEntry | BriefEntry;
 const isPrompt = (e: LedgerEntry, party: PartyKey): e is PromptEntry => (e.kind === 'user' || e.kind === 'received' || e.kind === 'brief') && e.party === party;
 const promptKey = (p: { kind: string; at: number; text: string }): string => `${p.kind}\u0000${p.at}\u0000${p.text}`;
 
-/** A party's prompts to keep, oldest first: main's newest messages that fit PROMPT_WORDS_KEPT whole; a sub-agent's brief and its coordinator's newest that fit. */
-export function promptsKept(ledger: Ledger, party: PartyKey): KeptPrompt[] {
-  const mine = ledger.entries.filter((e): e is PromptEntry => isPrompt(e, party));
-  const brief = mine.filter((e) => e.kind === 'brief').slice(-1);
-  const said = keptSaid(mine.filter((e) => e.kind !== 'brief'));
-  return [...brief, ...said].map(({ seq: _seq, party: _party, ...kept }) => kept as KeptPrompt);
-}
-
-/** The ledger with a party's kept prompts put back ahead of its own, each only once and a brief only when it has none; anything not a prompt of that party's kind is left out. */
+/** The ledger with a party's kept prompts put back by their time (`putBack`), each only once and a brief only when it has none; anything not a prompt of that party's kind is left out. */
 export function restorePrompts(ledger: Ledger, party: PartyKey, kept: unknown): Ledger {
   if (!Array.isArray(kept)) return ledger;
   const own = ledger.entries.filter((e): e is PromptEntry => isPrompt(e, party));
@@ -200,8 +205,7 @@ export function restorePrompts(ledger: Ledger, party: PartyKey, kept: unknown): 
     .filter((p): p is KeptPrompt => p !== null && typeof p === 'object' && kinds.includes(p.kind) && typeof p.at === 'number' && typeof p.text === 'string')
     .filter((p) => !seen.has(promptKey(p)) && !(p.kind === 'brief' && hasBrief));
   if (back.length === 0) return ledger;
-  const restored = back.map((p, i) => ({ ...p, party, seq: ledger.nextSeq + i, ...(p.kind === 'brief' ? { spawnedBy: (p.spawnedBy ?? 'unknown') as PartyKey } : {}), ...(p.kind === 'received' ? { origin: p.origin ?? 'unknown' } : {}) }) as LedgerEntry);
-  return { ...ledger, nextSeq: ledger.nextSeq + back.length, entries: [...restored, ...ledger.entries] };
+  return putBack(ledger, back.map((p) => ({ ...p, party, ...(p.kind === 'brief' ? { spawnedBy: (p.spawnedBy ?? 'unknown') as PartyKey } : {}), ...(p.kind === 'received' ? { origin: p.origin ?? 'unknown' } : {}) }) as EntryInput));
 }
 
 const latestPerSkill = (skills: SkillEntry[]): SkillEntry[] => {
@@ -212,20 +216,13 @@ const latestPerSkill = (skills: SkillEntry[]): SkillEntry[] => {
 /** A skill as `$.state` keeps it: a skill entry without its seq and party. */
 export type KeptSkill = { at: number; skill: string; text: string; how: SkillHow; source?: string; path?: string; keep?: true; description?: string };
 
-/** A party's skills to keep: the latest text of each skill it loaded, oldest first. */
-export function skillsKept(ledger: Ledger, party: PartyKey): KeptSkill[] {
-  const mine = ledger.entries.filter((e): e is SkillEntry => e.kind === 'skill' && e.party === party);
-  return latestPerSkill(mine.reverse()).reverse().map(({ seq: _seq, party: _party, kind: _kind, ...kept }) => kept);
-}
-
-/** The ledger with a party's kept skills put back ahead of its own, each only when the party has not loaded it since; anything not a skill is left out. */
+/** The ledger with a party's kept skills put back by their time (`putBack`), each only when the party has not loaded it since; anything not a skill is left out. */
 export function restoreSkills(ledger: Ledger, party: PartyKey, kept: unknown): Ledger {
   if (!Array.isArray(kept)) return ledger;
   const own = new Set(ledger.entries.filter((e): e is SkillEntry => e.kind === 'skill' && e.party === party).map((e) => e.skill));
   const back = kept.filter((s): s is KeptSkill => s !== null && typeof s === 'object' && typeof s.at === 'number' && typeof s.skill === 'string' && typeof s.text === 'string' && !own.has(s.skill));
   if (back.length === 0) return ledger;
-  const restored = back.map((s, i) => ({ ...s, how: typeof s.how === 'string' ? s.how : 'ambiguous', kind: 'skill', party, seq: ledger.nextSeq + i }) as SkillEntry);
-  return { ...ledger, nextSeq: ledger.nextSeq + back.length, entries: [...restored, ...ledger.entries] };
+  return putBack(ledger, back.map((s) => ({ ...s, how: typeof s.how === 'string' ? s.how : 'ambiguous', kind: 'skill', party }) as EntryInput));
 }
 
 /** A preload skill is first filed under `spawn:{tool_use_id}`; once the spawn returns, it belongs to the child. */
@@ -279,6 +276,8 @@ export type Facts = {
   work: WorkSummary;
   startedAt?: number;
   startReason?: string;
+  /** The party's facts from before this process could not be read back. */
+  unread?: true;
 };
 
 /** What the wake records for a party. Text already in a kept tail message (equal or contained) is left out. */
@@ -328,5 +327,6 @@ export function factsFor(ledger: Ledger, party: PartyKey, opts: { keptTexts: rea
     work: workSummary(mine('work', party).map((e) => e.fact)),
     startedAt: ledger.startedAt,
     startReason: ledger.startReason,
+    ...(ledger.unread?.includes(party) === true ? { unread: true as const } : {}),
   };
 }

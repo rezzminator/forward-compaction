@@ -363,7 +363,8 @@ describe('F sections', () => {
   });
 
   it('adds the resume line only on resume', () => {
-    expect(wakeOf({ f: { startedAt: T0, startReason: 'resume' } }).f).toContain('The ledger started at 2026-10-23T10:00:00.000Z when this process resumed; of anything earlier, only the kept messages and skills came back.');
+    expect(wakeOf({ f: { startedAt: T0, startReason: 'resume' } }).f).toContain('This process resumed at 2026-10-23T10:00:00.000Z; the facts recorded before it were read back from disk, or once from the transcript for a chat begun on an earlier build.');
+    expect(wakeOf({ f: { startedAt: T0, startReason: 'resume', unread: true } }).f).toContain('This process resumed at 2026-10-23T10:00:00.000Z; the facts recorded before it could not be read back, so this record holds only what came after.');
     expect(wakeOf({ f: { startedAt: T0, startReason: 'startup' } }).f).not.toContain('resumed');
   });
 

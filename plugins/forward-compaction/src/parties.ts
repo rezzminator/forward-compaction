@@ -20,6 +20,8 @@ export type StoredFrontier = {
   since: number;
   /** Store order across all parties. */
   seq: number;
+  /** When it was stored ($.clock ms): a restart re-derives `since` from it (ledger-rebuild.ts `seqAfter`), as a new process numbers its ledger again. */
+  at?: number;
   /** Whether a door installs it (`Parties.compacts`): a call made before the party's context reached where a notice goes only changes its held frontier, and nothing compacts. */
   compacts: boolean;
   /** The call ended at a broken field or left the frontier without its objective or next (decide.ts `callWaits`): one automatic ask is held before it installs (decide.ts `decide`), and `waited` ends the wait. */
@@ -110,7 +112,33 @@ export type PartyState = {
  */
 const finishReached = (state: PartyState, tokens: number, start: number, every: number): boolean => tokens >= start && (state.held?.floor === undefined || tokens >= state.held.floor + every);
 
-/** Per-party state, memory only, keyed "main" or "agent:{id}". A party is created on first touch. */
+/** A party never seen: what `Parties.get` creates, and what a restart's restore fills (`Parties.restoreKept`). */
+const freshParty = (key: string): PartyState => ({ key, label: key, answeredSinceSkip: true, nudgeLevel: 0, absorbNext: false, nudges: 0, finishTold: false, requests: 0, installs: 0, joins: 0 });
+
+const isNum = (v: unknown): boolean => typeof v === 'number' && Number.isFinite(v);
+const isStr = (v: unknown): boolean => typeof v === 'string';
+const isBool = (v: unknown): boolean => typeof v === 'boolean';
+const isObj = (v: unknown, check: (o: Record<string, unknown>) => boolean): boolean => typeof v === 'object' && v !== null && !Array.isArray(v) && check(v as Record<string, unknown>);
+/**
+ * What a restart keeps of a party beyond its files, each field with the check a kept value passes before it is put back.
+ * `lasting` is kept with the conversation (`$.state` `lasts: 'transcript'`), so a resume brings it back too: what the party
+ * was told and when (its nudges, finish notice, wake floor), how it is described and judged, the frontier stored for the
+ * next install, the landing still waiting for its measure, its ratio base. `live` holds for the session's processes alone:
+ * the reading and its ask bookkeeping, which a resumed process measures again at its first request.
+ */
+const KEPT = {
+  lasting: {
+    label: isStr, type: isStr, model: isStr, judged: (v: unknown) => v === 'managed' || v === 'ignored' || v === 'unknown', first: isNum, firstRatio: isNum, nudgeLevel: isNum, nudgedAt: isNum, nudges: isNum, finishTold: isBool, absorbNext: isBool, wokeAt: isNum, installs: isNum, windowed: isStr,
+    base: (v: unknown) => isObj(v, (o) => isNum(o.chars) && isNum(o.tokens)),
+    plan: (v: unknown) => isObj(v, (o) => isBool(o.mode)),
+    landing: (v: unknown) => isObj(v, (o) => (o.kind === 'frontier' || o.kind === 'mechanical') && isStr(o.label)),
+    stored: (v: unknown) => isObj(v, (o) => isStr(o.toolUseId) && Array.isArray(o.loadFiles) && isNum(o.seq) && isBool(o.compacts) && isNum(o.at)),
+  },
+  live: { reading: isNum, baseMisses: isNum, baseRetryAt: isNum, lastDecision: isStr, answeredSinceSkip: isBool, requests: isNum },
+} as const;
+export type PartyKept = { lasting: Record<string, unknown>; live: Record<string, unknown> };
+
+/** Per-party state, kept on disk by `kept` and read back by `restoreKept` (restart.ts), keyed "main" or "agent:{id}". A party is created on first touch. */
 export class Parties {
   private readonly states = new Map<string, PartyState>();
   private seq = 0;
@@ -119,10 +147,47 @@ export class Parties {
   get(key: string): PartyState {
     let state = this.states.get(key);
     if (!state) {
-      state = { key, label: key, answeredSinceSkip: true, nudgeLevel: 0, absorbNext: false, nudges: 0, finishTold: false, requests: 0, installs: 0, joins: 0 };
+      state = freshParty(key);
       this.states.set(key, state);
     }
     return state;
+  }
+
+  /** Every party seen. */
+  keys(): string[] {
+    return [...this.states.keys()];
+  }
+
+  /** What a restart keeps of the party (`KEPT`), its landing named by its row's key (`keyOf`, wake-row.ts `rowKey`) rather than the row; undefined for a party never seen. */
+  kept(key: string, keyOf: (row: string) => string): PartyKept | undefined {
+    const state = this.states.get(key) as Record<string, unknown> | undefined;
+    if (state === undefined) return undefined;
+    const pick = (fields: object): Record<string, unknown> => Object.fromEntries(Object.keys(fields).flatMap((f) => (state[f] === undefined ? [] : [[f, state[f]]])));
+    const lasting = pick(KEPT.lasting), landing = this.states.get(key)!.landing;
+    if (landing?.row !== undefined) lasting.landing = { ...landing, row: undefined, key: keyOf(landing.row) };
+    return { lasting, live: pick(KEPT.live) };
+  }
+
+  /**
+   * What a restart kept of the party put back: each field that passes its check (`KEPT`), only where the party still holds
+   * its fresh value, so what this process set since wins; a stored frontier's `since` from its store time (`sinceAt`), and
+   * the store order past it. Anything else is left out.
+   */
+  restoreKept(key: string, kept: Partial<Record<keyof PartyKept, unknown>>, sinceAt: (at: number) => number): void {
+    const state = this.get(key) as unknown as Record<string, unknown>, fresh = freshParty(key) as unknown as Record<string, unknown>;
+    for (const part of ['lasting', 'live'] as const) {
+      const value = kept[part];
+      if (typeof value !== 'object' || value === null) continue;
+      for (const [field, check] of Object.entries(KEPT[part])) {
+        const v = (value as Record<string, unknown>)[field];
+        if (v !== undefined && state[field] === fresh[field] && (check as (v: unknown) => boolean)(v)) state[field] = v;
+      }
+    }
+    const stored = this.get(key).stored;
+    if (stored !== undefined && stored.at !== undefined && state.stored === (kept.lasting as Record<string, unknown> | undefined)?.stored) {
+      this.get(key).stored = { ...stored, since: sinceAt(stored.at) };
+      this.seq = Math.max(this.seq, stored.seq);
+    }
   }
 
   /** Sets what is named; a step that names no model keeps the one known, so its judgement never falls back to unknown. */
@@ -180,16 +245,6 @@ export class Parties {
     const replaced = state.stored;
     state.stored = { ...frontier, seq: ++this.seq };
     return replaced;
-  }
-
-  /** The judgement and model `$.state` kept for the party before a plugin reload, when usable; what this process already knows wins. */
-  restoreJudged(key: string, kept: unknown): void {
-    if (typeof kept !== 'object' || kept === null) return;
-    const { judged, model } = kept as Record<string, unknown>;
-    if (judged !== 'managed' && judged !== 'ignored' && judged !== 'unknown') return;
-    const state = this.get(key);
-    state.judged ??= judged;
-    if (typeof model === 'string') state.model ??= model;
   }
 
   /** The one ask held for the party's stored call that waits (`StoredFrontier.waits`) has passed: the next ask installs it. A party never seen gains no state. */

@@ -1,8 +1,8 @@
 // Main's prompt-cache length: the one a `forward_compaction` call asks in `cache_1h`, held until the compaction that
 // call feeds, which it makes at any size, and set once that compaction is handed back, before main's next request, through Claude Code's own
 // `CLAUDE_CODE_PROMPT_CACHE_TTL`. A compaction rewrites main's cache anyway, so a length changed there adds only the
-// system-and-tools prefix written once (a cache belongs to one length), where one changed mid-cache rewrites it all. Pure: the adapter holds the length waiting (in memory only, lost on a plugin
-// reload), sets the variable, writes each row as a debug row and says the line.
+// system-and-tools prefix written once (a cache belongs to one length), where one changed mid-cache rewrites it all. Pure: the adapter holds the length waiting (kept in main's `state.json`, restart.ts),
+// sets the variable, writes each row as a debug row and says the line.
 
 import { compactionStood } from './model-switch';
 

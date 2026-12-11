@@ -43,7 +43,7 @@ Binds every change to the plugin.
 - `plugins/forward-compaction/`: everything that installs, nothing else — the directory scans only this folder.
 - `plugins/forward-compaction/hooks/forward-compaction.ts`: the adapter, the only file that touches `$`.
 - `plugins/forward-compaction/contract.d.ts`: the plugin's `$.state` per party, each key commented; `plugin.json` names it in `types`.
-- `plugins/forward-compaction/src/`: every decision, pure and unit-tested, the per-session files reached only through the `Fs` the adapter hands in (`disk.ts`, `storage.ts`); `tests/` holds one vitest file per concern.
+- `plugins/forward-compaction/src/`: every decision, pure and unit-tested, the per-session files, the plugin's one source of truth across a reload and a restart, reached only through the `Fs` the adapter hands in (`disk.ts`, `storage.ts`, `ledger-journal.ts`, `restart.ts`); `tests/` holds one vitest file per concern.
 - `types/claude-code.d.ts`: the plugin API (from `/plugin-types`), the truth for every hook's shape; grep it before using an event.
 - `plugins/forward-compaction/.claude-plugin/`: the manifest; the plugin installs as `forward-compaction@professor`.
 - `scripts/bench/`: the benchmark of native compaction against the plugin on main chats, commands in `bench.sh`'s header; paid and live, never in CI.

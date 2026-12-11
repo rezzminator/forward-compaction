@@ -282,7 +282,7 @@ and not retried until the next session start.
 
 - **Sub-agents are slower to compact.** Writing a handoff takes a sub-agent 28.7 s at the median, against 21.5 s for Claude Code's summary. The gain there is what the handoff keeps, not speed.
 - **Your own `/compact` runs Claude Code's summary.** A pending handoff does not install, and the screen says so; its lists stay for the next one.
-- **A quit before the install keeps the handoff, not the install.** The lists stay on disk and a restarted chat keeps every number, but the pending install is gone: the next compaction is automatic unless the model calls again, and it shows the lists as they stand.
+- **A quit before the install keeps the handoff and the install.** The lists, the recorded facts and the pending install stay on disk: a restarted chat keeps every number, and its next compaction installs the handoff.
 - **A sub-agent's window is asked online.** For a sub-agent on another model than the main chat, the plugin asks Anthropic's Models API for that model's context window, once per model in a session, with the session's own login. Where it gets no answer (no Anthropic login, as with a third-party provider; `CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC`; no network), the sub-agent is measured against 200k and `warnings.jsonl` says why; `FORWARD_COMPACTION_SUBAGENT_MAX_CONTEXT` sets the figure instead, and then nothing is asked. Set it to `200k` with `CLAUDE_CODE_DISABLE_1M_CONTEXT`, since the API states a model's own window.
 - **Function hooks are early access** and may change between Claude Code releases.
 
@@ -309,7 +309,7 @@ The classic `PreCompact` hook fires for a sub-agent's compaction without the age
 <details>
 <summary><b>Does a handoff survive a restart or <code>claude --resume</code>?</b></summary>
 
-The lists do: they live on disk and a resumed chat keeps every number. The pending install does not, and the recorded facts live in the plugin's memory, except your newest messages and loaded skills, which come back with the conversation: the main chat installs its handoff at the same turn's end, and a sub-agent's ends with its process. The handoff text stays in the transcript as the tool call's input, where `look_back` finds it. After a resume the facts message says when recording started.
+Yes: the lists, the recorded facts (your messages, notices, skills, files touched, commands run) and the plugin's own state, the pending install included, live on disk in the session's folder under `~/.local/state/forward-compaction/`, so a plugin reload and a resumed chat carry on as if nothing had stopped. A chat begun on an earlier build has its facts read once from its transcript. A sub-agent's process that ended does not come back. The first load moves an earlier build's files to `history/legacy-layout/` in that folder; to go back to that build, move them back to the folder's root; they hold the values of that first load, not later changes.
 </details>
 
 <details>

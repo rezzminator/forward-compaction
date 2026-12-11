@@ -9,7 +9,7 @@
 
 import type { Bounded } from './bounded';
 
-/** Main's switch as the plugin holds it and keeps it in `model-switch.json` (disk.ts). `pending`: asked, not begun, waiting for main's next compaction; `armed` once one was known before main's next request, which begins it. `active`: begun, each main request given `model` while Claude Code names `from`; `took` once one was answered by a model other than `from`; `answered`, the id that answered main's newest request since it took. `forks`: each fork that follows a switch, by agent id, kept while the conversation lives (a finished fork can be resumed), past the switch's end too. */
+/** Main's switch as the plugin holds it and keeps it in `state.json`'s `modelSwitch` (disk.ts). `pending`: asked, not begun, waiting for main's next compaction; `armed` once one was known before main's next request, which begins it. `active`: begun, each main request given `model` while Claude Code names `from`; `took` once one was answered by a model other than `from`; `answered`, the id that answered main's newest request since it took. `forks`: each fork that follows a switch, by agent id, kept while the conversation lives (a finished fork can be resumed), past the switch's end too. */
 export type ModelSwitch = { pending?: { model: string; from?: string; armed?: true }; active?: { model: string; from: string; took?: true; answered?: string }; forks?: Record<string, SwitchFollow> };
 
 type Row = Record<string, unknown>;
@@ -261,7 +261,7 @@ export function switchAnswered(held: ModelSwitch | undefined, given: string, ans
   return { modelSwitch: { ...held, active: { ...active, took: true, answered } }, changed: true, rows: [step], line: { text: `${who(party)} continues on ${answered} (asked ${active.model}); Claude Code's header and /model still show ${active.from}.`, level: 'info', row: row('took', { asked: active.model, from: active.from, answered }) } };
 }
 
-/** `model-switch.json` as read: the switch it holds (none for `{}`), or undefined when it holds no switch (a bad `pending`, `active` or `forks` entry). An arm is kept: main's next request, in this process or after a restart, is still the first after that compaction, as any request since would have begun the switch. An earlier file's `at` (`request`, `compaction`) says no such thing and reads as waiting for a compaction. */
+/** `state.json`'s `modelSwitch` (or the old layout's `model-switch.json`) as read: the switch it holds (none for `{}`), or undefined when it holds no switch (a bad `pending`, `active` or `forks` entry). An arm is kept: main's next request, in this process or after a restart, is still the first after that compaction, as any request since would have begun the switch. An earlier file's `at` (`request`, `compaction`) says no such thing and reads as waiting for a compaction. */
 export function switchRead(value: unknown): { modelSwitch?: ModelSwitch } | undefined {
   const isObject = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
   const name = (v: unknown): v is string => typeof v === 'string' && v.trim() !== '';

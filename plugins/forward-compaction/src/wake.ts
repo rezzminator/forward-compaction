@@ -75,6 +75,7 @@ export type WakeFacts = {
   work?: { files: readonly { path: string; tag: 'R' | 'E' | 'W' }[]; commands?: readonly { command: string; description?: string }[]; tasks: readonly string[] };
   startedAt?: number;
   startReason?: string;
+  unread?: true;
 };
 
 /** The heading over the documents a sub-agent's brief names, as the adapter read them at install. */
@@ -248,7 +249,7 @@ function renderFacts<M>(input: Shared<M>, facts: WakeFacts, { siblings, files, r
     const inTail = facts.userInTail ?? 0;
     const left = count - shown.length;
     const answers = facts.user.filter((p) => p.answer !== undefined).length;
-    // `recorded`: the count is the plugin's own record, which a restart begins again from the messages kept with the conversation; the transcript may hold older ones.
+    // `recorded`: the count is the plugin's own record, kept on disk across a restart (restart.ts), and read once from the transcript for a chat begun on a build that kept none.
     const carried = `${shown.length} of ${count + inTail} recorded${answers === 0 ? '' : `, ${answers} of them answering your questions`}`;
     const notes = [...(left === 0 ? [] : [`the ${left} oldest recorded are not carried: look_back finds them`]), ...(inTail === 0 ? [] : [`${inTail} ${inTail === 1 ? 'is' : 'are'} in the messages below`])];
     const heading = `(${[carried, ...notes].join('; ')})`;
@@ -351,7 +352,7 @@ function renderFacts<M>(input: Shared<M>, facts: WakeFacts, { siblings, files, r
     sections.push(section(['## Files you were working on, newest first, read at install', ...blocks].join('\n')));
   }
 
-  const resume = facts.startReason === 'resume' && facts.startedAt !== undefined ? [`The ledger started at ${iso(facts.startedAt)} when this process resumed; of anything earlier, only the kept messages and skills came back.`] : [];
+  const resume = facts.startReason === 'resume' && facts.startedAt !== undefined ? [`This process resumed at ${iso(facts.startedAt)}; ${facts.unread === true ? 'the facts recorded before it could not be read back, so this record holds only what came after.' : 'the facts recorded before it were read back from disk, or once from the transcript for a chat begun on an earlier build.'}`] : [];
   const head = `${WAKE_OPENING.facts} Your context was compacted by forward-compaction ${PLUGIN_VERSION}.${briefAbove ? ' Your brief is the first message above, kept verbatim.' : ''} These facts were recorded as they happened, never reconstructed. ${mechanical ? 'You wrote no frontier: the note after these facts says what happened.' : 'Your own frontier follows in the next message.'}`;
   return {
     text: [[head, ...resume].join('\n'), ...sections.map((s) => s.text)].join('\n\n'),
@@ -468,7 +469,8 @@ export function forkWake<M extends WakeMessage>(input: ForkWakeInput<M>): Wake<M
 }
 
 /** An installed wake whose landed line waits for the party's first reading after it: what the line says, `before` the last reading before the install. */
-export type Landing = { label: string; before?: number; row?: string | undefined } & ({ kind: 'frontier'; chars: number; facts: number; kept: number; dropped: number } | { kind: 'mechanical'; tokens?: number; ceiling: number; /** The party held a frontier no call had compacted (one stored below its notice point). */ held?: boolean });
+/** `key`: the wake row's key (wake-row.ts `rowKey`) where a restart kept the landing without its row (parties.ts `kept`). */
+export type Landing = { label: string; before?: number; row?: string | undefined; key?: string } & ({ kind: 'frontier'; chars: number; facts: number; kept: number; dropped: number } | { kind: 'mechanical'; tokens?: number; ceiling: number; /** The party held a frontier no call had compacted (one stored below its notice point). */ held?: boolean });
 
 /** The measured sizes: the last reading before the install and the first after it; one never read is said as unknown, never estimated. */
 function measured(before: number | undefined, after: number | undefined): string {
