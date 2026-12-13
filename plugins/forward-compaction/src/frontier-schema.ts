@@ -15,7 +15,7 @@ const LIST_DESCRIPTION: Record<ListName, string> = {
   done: 'Finished pieces, each with how it was verified; every figure with the command that produced it.',
   remaining: 'Every step left, in order. An added step lands last, or before a step it names: {"before": 4, "text": "..."}.',
   blocked: "Every question or choice on hold until the user answers, in the user's words; removed once answered.",
-  findings: 'Your own choices with why, errors verbatim, the commands and recipes you will need again.',
+  findings: 'Everything the work found out: each cause, measurement and result of an investigation, audit or test, one per item with its figure and where it came from, kept until it is acted on or disproved; then your own choices with why, errors verbatim, the commands and recipes you will need again.',
   orders:
     "Every rule of the user's that binds the rest of the work (a prohibition, a limit, a rule), in the user's words; several may share one item. An instruction for one part of the work is no order: it goes to remaining. A rule the user changes is edited. You lift a rule given only for an objective now reached; every other rule only the user lifts. A lifted rule leaves entirely, never kept as a LIFTED note: remove its item, or edit the item down to its other rules. Example: [2] reads 'Never push. Tests go in tests/. One CHANGELOG line per fix.' and the user drops the CHANGELOG rule. Wrong: {\"edit\": [{\"id\": 2, \"text\": \"Never push. Tests go in tests/. LIFTED: one CHANGELOG line per fix.\"}]}. Right: {\"edit\": [{\"id\": 2, \"text\": \"Never push. Tests go in tests/.\"}]}.",
 };

@@ -8,7 +8,7 @@ import type { CacheTtl } from './cache-ttl';
 import { STATE_FILE, type FileProblem, type Fs, type PartyFiles } from './disk';
 import { FactsJournal, journalPending } from './ledger-journal';
 import { addEntry, putBack, restorePrompts, restoreSkills, type EntryInput, type Ledger, type PartyKey } from './ledger';
-import { ledgerRestore, seqAfter, transcriptEntries, transcriptFacts, transcriptOf, type TranscriptRun } from './ledger-rebuild';
+import { ledgerRestore, promptReplies, replyFinder, seqAfter, transcriptEntries, transcriptFacts, transcriptOf, type PromptReply, type TranscriptRun } from './ledger-rebuild';
 import type { Parties } from './parties';
 import type { AskPoint, UsageBreakdown } from './window';
 
@@ -85,6 +85,25 @@ export async function restartTranscript(run: TranscriptRun, configDir: string | 
   if (configDir === undefined || !(party === 'main' || party.startsWith('agent:'))) return [];
   const file = await transcriptOf(run, configDir, session, party === 'main' ? undefined : party.slice('agent:'.length));
   return file === undefined ? [] : transcriptFacts(await transcriptEntries(run, file), party, before);
+}
+
+/** Main's prompts with the transcript entry of the reply to each (ledger-rebuild.ts `promptReplies`); none when it has no transcript yet. A read that fails is thrown. */
+export async function restartReplies(run: TranscriptRun, configDir: string | undefined, session: string): Promise<PromptReply[]> {
+  if (configDir === undefined) return [];
+  const file = await transcriptOf(run, configDir, session);
+  return file === undefined ? [] : promptReplies(await transcriptEntries(run, file));
+}
+
+/**
+ * Main's reply to a prompt of the ledger, as the transcript entry look_back fetches it by and its words; none for a prompt without a
+ * reply, and none for `passed`, the reply a call hands over, which is delivered after the install. A transcript that cannot be read is
+ * `failed` with its error and leaves every line out: the install goes on.
+ */
+export async function restartReplyOf(run: TranscriptRun, configDir: string | undefined, session: string, passed: string | undefined, failed: (error: unknown) => void): Promise<((e: { at: number; text: string }) => { line: number; text: string } | undefined) | undefined> {
+  try {
+    const find = replyFinder(await restartReplies(run, configDir, session));
+    return (e) => { const r = find(e); return r === undefined || r.reply.trim() === passed?.trim() ? undefined : { line: r.line, text: r.reply }; };
+  } catch (error) { failed(error); return undefined; }
 }
 
 /** The plugin's own values `state.json` kept for the party put back (`Parties.restoreKept`): a stored frontier's `since` from its store time, against the facts restored. */

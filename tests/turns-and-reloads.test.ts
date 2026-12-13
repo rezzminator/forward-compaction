@@ -110,8 +110,10 @@ describe('a session across a restart', () => {
     const at = (minute: number) => `2026-10-23T11:${String(minute).padStart(2, '0')}:00.000Z`;
     const rows = [
       { type: 'user', timestamp: at(1), origin: { kind: 'human' }, message: { role: 'user', content: 'typed before this build' } },
+      { type: 'assistant', timestamp: at(2), message: { role: 'assistant', content: [{ type: 'text', text: 'the reply to it' }] } },
       { type: 'assistant', timestamp: at(2), message: { role: 'assistant', content: [{ type: 'tool_use', id: 'tu-e', name: 'Edit', input: { file_path: '/w/edited-earlier.ts' } }] } },
       { type: 'user', timestamp: at(3), message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: 'tu-e', content: 'ok' }] } },
+      { type: 'user', timestamp: '2026-10-23T12:00:00.000Z', origin: { kind: 'human' }, message: { role: 'user', content: 'typed after the resume' } }, // the running turn's prompt, as Claude Code writes it
     ];
     mkdirSync(join(home, '.claude/projects/p'), { recursive: true });
     writeFileSync(join(home, '.claude/projects/p/session-1.jsonl'), rows.map((r) => JSON.stringify({ parentUuid: null, ...r })).join('\n') + '\n');
@@ -120,7 +122,7 @@ describe('a session across a restart', () => {
     await typePrompt(f, 'typed after the resume');
     await step(f, 125_000);
     const facts = (await ask(f)).messages[0].text;
-    expect(facts).toContain(`## The user's messages, oldest first (2 of 2 recorded)\n### ${at(1)}\ntyped before this build\n### 2026-10-23T12:00:00.000Z\ntyped after the resume\n`);
+    expect(facts).toContain(`## The user's messages, oldest first (2 of 2 recorded)\n### ${at(1)}\n(your reply: look_back entry 2)\ntyped before this build\n### 2026-10-23T12:00:00.000Z\ntyped after the resume\n`);
     expect(facts).toContain('## Files touched, newest first (R read, E edited, W written)\nE /w/edited-earlier.ts\n');
   });
 });

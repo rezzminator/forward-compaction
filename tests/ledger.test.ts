@@ -257,6 +257,14 @@ describe('factsFor', () => {
     expect(a1.notices).toEqual([]);
   });
 
+  it("names the entry of main's reply on each prompt, unless its words are in the kept tail or the reply is unknown", () => {
+    const ledger = build(user('ask a', 1), user('ask b', 2), user('ask c', 3));
+    const replies: Record<string, { line: number; text: string }> = { 'ask a': { line: 7, text: 'answer one' }, 'ask b': { line: 9, text: 'answer two' } };
+    const replyOf = (e: { text: string }) => replies[e.text];
+    expect(factsFor(ledger, 'main', { keptTexts: ['the tail holds: answer two'], replyOf }).user.map((e) => [e.text, e.reply])).toEqual([['ask a', 7], ['ask b', undefined], ['ask c', undefined]]);
+    expect(factsFor(ledger, 'main', none).user.map((e) => e.reply)).toEqual([undefined, undefined, undefined]);
+  });
+
   it('gives a sub-agent its own brief and no other', () => {
     const brief = (id: string, text: string): EntryInput => ({
       kind: 'brief', party: `agent:${id}`, text, subagentType: 'general-purpose', description: 'd', spawnedBy: 'main', at: 1,

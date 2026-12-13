@@ -713,7 +713,10 @@ above, kept verbatim.` It holds, each section only when it has content:
   the plugin recorded (`N of M recorded`; the record is kept on disk, so a
   plugin reload and a resume bring all of it back),
   the answers among it, and the oldest recorded typed messages left out, which
-  look_back finds. A
+  look_back finds. Under a main chat's message whose reply the wake drops, one line
+  `(your reply: look_back entry N)` names the transcript line of the turn's last assistant
+  text, read from the transcript at each wake and left out for the newest message, whose turn
+  may still run, and when it cannot be told. A
   wake carries text only: each `[Image #N]` in them reads
   `[Image #N] (image not carried: the wake cannot hold images)`. A resumed
   sub-agent's resuming message is a delivered message, never part of its

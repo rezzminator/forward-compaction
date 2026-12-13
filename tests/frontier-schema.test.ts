@@ -26,7 +26,7 @@ describe('the forward_compaction tool as registered', () => {
       done: 'Finished pieces, each with how it was verified; every figure with the command that produced it.',
       remaining: 'Every step left, in order. An added step lands last, or before a step it names: {"before": 4, "text": "..."}.',
       blocked: "Every question or choice on hold until the user answers, in the user's words; removed once answered.",
-      findings: 'Your own choices with why, errors verbatim, the commands and recipes you will need again.',
+      findings: 'Everything the work found out: each cause, measurement and result of an investigation, audit or test, one per item with its figure and where it came from, kept until it is acted on or disproved; then your own choices with why, errors verbatim, the commands and recipes you will need again.',
     });
     const done = FORWARD_INPUT_SCHEMA.properties.done.properties;
     expect([done.add.description, done.remove.description, done.edit.description]).toEqual(['New items, one text each; the result gives each its number. Your first call has only adds.', 'Numbers of items to drop, as the wake shows them: [2, 5].', 'Replaces one item\'s whole text: [{"id": 4, "text": "..."}].']);

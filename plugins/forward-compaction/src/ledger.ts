@@ -254,7 +254,8 @@ export function attributeSkill(input: {
 }
 
 export type Facts = {
-  user: UserEntry[];
+  /** `reply`: the look_back entry of the party's reply to the prompt, when the wake drops it (`factsFor` `replyOf`). */
+  user: (UserEntry & { reply?: number })[];
   /** User messages left out because the kept tail already holds them. */
   userInTail: number;
   notices: NoticeEntry[];
@@ -281,7 +282,7 @@ export type Facts = {
 };
 
 /** What the wake records for a party. Text already in a kept tail message (equal or contained) is left out. */
-export function factsFor(ledger: Ledger, party: PartyKey, opts: { keptTexts: readonly string[]; /** A ledger seq: deliveries from it on are `arrived`. */ since?: number }): Facts {
+export function factsFor(ledger: Ledger, party: PartyKey, opts: { keptTexts: readonly string[]; /** A ledger seq: deliveries from it on are `arrived`. */ since?: number; /** Main's reply to a prompt: its look_back entry and words; the entry is named unless the kept tail holds the words. */ replyOf?: (e: UserEntry) => { line: number; text: string } | undefined }): Facts {
   const fresh = <T extends { text: string }>(e: T): boolean =>
     e.text === '' || !opts.keptTexts.some((kept) => kept.includes(e.text));
   const before = (e: { seq: number }): boolean => opts.since === undefined || e.seq < opts.since;
@@ -294,7 +295,7 @@ export function factsFor(ledger: Ledger, party: PartyKey, opts: { keptTexts: rea
   const delivered = entries.filter((e): e is UserEntry | NoticeEntry | ReceivedEntry => (e.kind === 'user' || e.kind === 'notice' || e.kind === 'received') && e.party === party);
   const arrived = delivered.filter((e) => !before(e) && e.text !== '' && fresh(e)).map((e) => ({ at: e.at, origin: e.kind === 'user' ? 'user' : e.origin, text: e.text }));
   const user = mine('user', party).filter(before);
-  const kept = user.filter(fresh);
+  const kept = user.filter(fresh).map((e) => { const r = opts.replyOf?.(e); return r === undefined || opts.keptTexts.some((t) => t.includes(r.text)) ? e : { ...e, reply: r.line }; });
   const snapshot = entries.find((e): e is ShellsEntry => e.kind === 'shells');
   const children = new Map<string, Facts['children'][number]>();
   for (const e of entries) {

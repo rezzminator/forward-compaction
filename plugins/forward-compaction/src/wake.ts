@@ -49,7 +49,7 @@ export function wakeBudget(askPoint: number): number {
 
 /** What the ledger gives for a party (ledger.ts `Facts` fits); only what the wake renders. */
 export type WakeFacts = {
-  user: readonly { at: number; text: string; answer?: string }[];
+  user: readonly { at: number; text: string; answer?: string; reply?: number }[];
   /** User messages the ledger left out because the tail holds them. */
   userInTail?: number;
   notices: readonly { at: number; origin: string; text: string }[];
@@ -244,7 +244,7 @@ function renderFacts<M>(input: Shared<M>, facts: WakeFacts, { siblings, files, r
   } else if (facts.user.length === 0) {
     sections.push({ text: `## The user's messages\n(none recorded${facts.startedAt === undefined ? '' : ` since ${iso(facts.startedAt)}`})`, content: false });
   } else {
-    const shown = keptSaid(facts.user).map((p) => `### ${iso(p.at)}${p.answer === undefined ? '' : ' (the user answering your question)'}\n${p.text.replace(IMAGE, IMAGE_NOTE)}`);
+    const shown = keptSaid(facts.user).map((p) => `### ${iso(p.at)}${p.answer === undefined ? '' : ' (the user answering your question)'}\n${p.reply === undefined ? '' : `(your reply: look_back entry ${p.reply})\n`}${p.text.replace(IMAGE, IMAGE_NOTE)}`);
     const count = facts.user.length;
     const inTail = facts.userInTail ?? 0;
     const left = count - shown.length;

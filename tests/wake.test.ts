@@ -262,6 +262,11 @@ describe('F sections', () => {
     expect(f).toContain('### 2026-10-23T10:00:00.000Z\nfix the parser');
   });
 
+  it('names the look_back entry of the reply under the time of each prompt it was given for, before the text', () => {
+    const { f } = wakeOf({ f: { user: [{ at: T0, text: 'fix the parser', reply: 114 }, { at: T0 + 1000, text: 'also add tests', answer: 'tests', reply: 190 }, { at: T0 + 2000, text: 'last one' }] } });
+    expect(f).toContain('### 2026-10-23T10:00:00.000Z\n(your reply: look_back entry 114)\nfix the parser\n### 2026-10-23T10:00:01.000Z (the user answering your question)\n(your reply: look_back entry 190)\nalso add tests\n### 2026-10-23T10:00:02.000Z\nlast one');
+  });
+
   it('carries the user messages whole, however much of B they take', () => {
     const user = Array.from({ length: 5 }, (_, i) => ({ at: T0 + i * 1000, text: `p${i} ${'w'.repeat(3000)}` }));
     const { f } = wakeOf({ askPoint: 2000, f: { user } });
