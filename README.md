@@ -82,7 +82,7 @@ How long can a chat grow before what it read early is gone? The same ten-turn ch
 
 ## Install
 
-You need Claude Code with function hooks, an early-access feature. The plugin is tested on Claude Code 2.1.336.
+You need Claude Code with function hooks, an early-access feature. The plugin is tested on Claude Code 2.1.340.
 
 **1. Turn on function hooks and lower the compaction window**, in the shell that starts Claude Code:
 
