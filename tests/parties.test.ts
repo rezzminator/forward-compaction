@@ -460,15 +460,18 @@ describe('Parties ignore judgement', () => {
     expect(parties.judged('agent:a1', read)).toBeUndefined();
   });
 
-  it('takes back the judgement and model $.state kept across a plugin reload, so an unchanged judgement writes no row', () => {
-    const parties = new Parties();
-    parties.restoreJudged('main', 'junk');
+  it('takes back the judgement and model a restart kept, so an unchanged judgement writes no row', () => {
+    const before = new Parties();
+    before.describe('main', { model: 'claude-sonnet-5-5' });
+    before.judged('main', read);
+    const kept = before.kept('main', (row) => row)!, parties = new Parties();
+    parties.restoreKept('main', { lasting: { judged: 'junk' } }, () => 0);
     expect(parties.get('main').judged).toBeUndefined();
-    parties.restoreJudged('main', { judged: 'managed', model: 'claude-sonnet-5-5' });
+    parties.restoreKept('main', kept, () => 0);
     expect(parties.get('main')).toMatchObject({ judged: 'managed', model: 'claude-sonnet-5-5' });
     expect(parties.judged('main', read)).toBeUndefined();
     parties.describe('agent:a1', { model: 'claude-haiku-4-5' });
-    parties.restoreJudged('agent:a1', { judged: 'managed', model: 'claude-sonnet-5-5' });
+    parties.restoreKept('agent:a1', kept, () => 0);
     expect(parties.get('agent:a1').model).toBe('claude-haiku-4-5'); // a model named in this process wins
   });
 });

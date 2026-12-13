@@ -2,6 +2,25 @@
 
 Every release of forward-compaction, named sub-agent-compact before 1.0.0. Versions follow [semantic versioning](https://semver.org); each release is the `main` commit tagged `forward-compaction--v<version>` (`sub-agent-compact--v<version>` before 1.0.0), with a GitHub release carrying the section below.
 
+## [2.14.0] — 2026-12-13
+
+### Added
+
+- **A sub-agent switches its own model.** A sub-agent's `forward_compaction` call with `model`, sent only when its brief asks, switches that agent alone, as the main chat's call switches main: one trial request first, the call compacts at any size, and the new model goes out from that agent's first request after the compaction; the switch is kept in the agent's own folder across a plugin reload and ends when Claude Code names that agent another model. A fork of main that sets its own switch takes it over main's; a switch to an ignored model (Haiku) withholds the tool from then on. Its wake names the model its requests go out on, as main's does.
+- **A wake names where each carried reply sits.** A main chat's wake puts "(your reply: look_back entry N)" under each carried user message whose reply the compaction drops, so the reply is one `look_back` away; the newest prompt, whose turn is still open, gets none. The `findings` field now asks first for what the work found out: each cause, measurement and result.
+
+### Fixed
+
+- **The last notice orders the call first.** The last compaction notice opens on the order to call `forward_compaction`, names the plugin's limit and what is lost, and every notice ends on "Only if the tool is missing, carry on without it". In replay, Sonnet called the tool on the last notice in 6 of 6 runs with this wording against 3 of 9 with the old one, which read as optional.
+- **A party's kept prompts are the newest that fit a word budget, whole.** The user's last prompts (and a sub-agent's coordinator messages) were the newest 10 however long; they are now the newest that fit 4,000 words, never cut: the newest is always kept, each older one while the total stays within the budget, and the first that would overflow ends the list. Answers to the model's questions stay kept however old and outside the budget.
+- **A restart loses nothing the plugin holds.** A plugin reload or a resumed or relaunched chat began the plugin's record again, so a wake carried only the messages typed since, lost the files touched, commands run, notices and coordinator messages, and forgot a stored frontier waiting to install, the nudges already sent, the pending cache length and each party's judged model; all of it now lives on disk in the party's folder (`frontier.json`, `state.json`, `facts/`, `skills/`), each file written whole and renamed into place, and is read back after any restart. A chat begun on an earlier build has its facts read once from its transcript, and its old files are moved to `history/legacy-layout/` at the first load.
+- **A sub-agent's model switch begins at its next request.** Its `forward_compaction` call with `model` made the switch wait for the agent's own compaction, which a plugin cannot force and Claude Code asks late or never, so a short run finished on the old model; the switch is now active as the call returns, and its frontier still installs at the agent's next compaction ask.
+
+- A sub-agent's `cache_1h` is answered with the truth: the prompt-cache length is one per Claude Code process, set by the main chat and shared by every sub-agent, so nothing changes; the call's row names it the main chat's process-wide length instead of `ignored`.
+- A `/model` pick in the main chat ends a model switch made through `forward_compaction`'s `model`: before, picking the model the switch started from left every request on the switched model.
+- A model on the ignore list (Haiku by default) no longer has its own `forward_compaction` call stored and installed: the call is answered with a fixed text and stores nothing, and Claude Code's own summary compacts it at its ceiling as before.
+- A model on the ignore list is no longer shown `forward_compaction` at all: a sub-agent spawned on it never has the tool in its tool list, `look_back` staying offered, and a party whose model turns ignored later (a `/model` pick, a resumed agent) loses it at its next compaction, its calls declined until then.
+
 ## [2.13.0] — 2026-12-08
 
 ### Added

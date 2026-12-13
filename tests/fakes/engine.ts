@@ -9,7 +9,7 @@ import { register } from '../../plugins/forward-compaction/hooks/forward-compact
 
 type Fn = (...args: any[]) => any;
 export type ScreenCall = { text: string; opts?: unknown };
-export type FileEntry = { content: string; kind?: 'file' | 'dir' | 'other' };
+export type FileEntry = { content: string; kind?: 'file' | 'dir' | 'other'; mtimeMs?: number };
 
 /** A `$.model.complete` request as the plugin sends it. */
 type TrialRequest = { model: string; prompt: unknown; maxTokens?: number; timeoutMs?: number };
@@ -99,6 +99,7 @@ export function fakeEngine(script: Script = {}) {
   const state = script.state ?? new Map<string, { value: unknown; version: number; lasts?: string }>();
 
   const enoent = (path: string) => new Error(`forward-compaction: $.fs.read(${path}) failed: ENOENT`);
+  let writes = Math.max(0, ...Object.values(script.files ?? {}).map((f) => f.mtimeMs ?? 0)); // each write a step of the files' own clock: `$.fs.stat`'s mtimeMs
   const base = {
     session: {
       id: () => (hangs('session.id') ? never : Promise.resolve('session-1')),
@@ -148,7 +149,7 @@ export function fakeEngine(script: Script = {}) {
       stat: async (path: string) => {
         const file = script.files?.[path];
         if (!file) throw enoent(path);
-        return { kind: file.kind ?? 'file', size: Buffer.byteLength(file.content), mtimeMs: now, isLink: false };
+        return { kind: file.kind ?? 'file', size: Buffer.byteLength(file.content), mtimeMs: file.mtimeMs ?? 0, isLink: false };
       },
       read: async (path: string) => {
         const file = script.files?.[path];
@@ -159,9 +160,21 @@ export function fakeEngine(script: Script = {}) {
       write: async (path: string, text: string) => {
         const error = script.writeError?.(path);
         if (error !== undefined) throw new Error(error);
-        (script.files ??= {})[path] = { content: text };
+        (script.files ??= {})[path] = { content: text, mtimeMs: (writes += 1) };
       },
       exists: async (path: string) => script.files?.[path] !== undefined,
+      rename: async (from: string, to: string) => {
+        const file = script.files?.[from];
+        if (!file) throw enoent(from);
+        const error = script.writeError?.(to);
+        if (error !== undefined) throw new Error(error);
+        script.files![to] = file;
+        delete script.files![from];
+      },
+      remove: async (path: string) => {
+        if (!script.files?.[path]) throw enoent(path);
+        delete script.files[path];
+      },
     },
     process: {
       run: async (argv: string[], init?: { stdin?: string; cwd?: string }) => {
@@ -172,7 +185,7 @@ export function fakeEngine(script: Script = {}) {
       },
     },
     clock: { now: async () => (await script.beforeNow?.(), now), after: (ms: number, fn: () => void) => { const t = setTimeout(fn, ms); return { cancel: () => clearTimeout(t) }; } },
-    ui: { log: (text: string, opts?: unknown) => void screen.push(opts === undefined ? { text } : { text, opts }), invalidate: (event: string) => void invalidated.push(event) },
+    ui: { log: (text: string, opts?: unknown) => void screen.push(opts === undefined ? { text } : { text, opts }), invalidate: (event: string, loop?: { agentId?: string }) => void invalidated.push(loop?.agentId === undefined ? event : `${event} ${loop.agentId}`) },
     agent: { list: async () => (script.agents ? script.agents() : []) },
     prompt: { submit: async (request: { text: string }) => (submitCalls.push(request), { text: request.text, origin: { kind: 'plugin', name: 'forward-compaction' } }) },
     state: {

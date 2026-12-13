@@ -75,6 +75,9 @@ export const ANSWERS: Record<(typeof PATHS)[number], { from: 'recorded'; subject
   'session.root': { from: 'harness' },
   'fs.write': { from: 'harness' },
   'fs.exists': { from: 'harness' },
+  // the party's folder is the plugin's own, written whole through a temporary file renamed over it (disk.ts `writeWhole`)
+  'fs.rename': { from: 'harness' },
+  'fs.remove': { from: 'harness' },
   'clock.now': { from: 'harness' },
   'clock.after': { from: 'harness', sync: true },
   'clock.sleep': { from: 'harness' },
@@ -154,7 +157,8 @@ async function drive(recorded: Invocation[], root: string): Promise<Replay> {
   const signal = new AbortController().signal;
   const world = recorded.flatMap((inv) => inv.calls).sort((a, b) => a.seq! - b.seq!);
   const held = new Map<string, { value: unknown; version: number }>();
-  const files = new Map<string, string>();
+  const files = new Map<string, string>(), mtimes = new Map<string, number>();
+  let written = 0; // each write a step of the files' own clock: `fs.stat`'s mtimeMs
   const home = world.find((c) => c.path === 'env.get' && c.args[0] === 'HOME' && typeof c.result === 'string')?.result as string | undefined;
   const logDir = pluginLogDir(world.find((c) => c.path === 'env.get' && c.args[0] === 'PLUGIN_LOG_DIR' && typeof c.result === 'string')?.result as string | undefined, home, 'forward-compaction');
   /** The seq of the next timeline event: every call recorded before it happened by now. */
@@ -211,7 +215,13 @@ async function drive(recorded: Invocation[], root: string): Promise<Replay> {
               return new Error(line);
             });
           } else if (path === 'session.root') result = world.find((c) => c.path === 'session.root' && !c.error)?.result ?? REPLAY_ROOT;
-          else if (path === 'fs.write') result = void files.set(args[0] as string, args[1] as string);
+          else if (path === 'fs.write') result = void (files.set(args[0] as string, args[1] as string), mtimes.set(args[0] as string, (written += 1)));
+          else if (path === 'fs.rename' || path === 'fs.remove') {
+            const from = args[0] as string, text = files.get(from);
+            if (text === undefined) throw Object.assign(new Error(`ENOENT: no such file, ${from}`), { code: 'ENOENT' });
+            if (path === 'fs.rename') files.set(args[1] as string, text), mtimes.set(args[1] as string, mtimes.get(from) ?? 0);
+            files.delete(from), mtimes.delete(from);
+          }
           else if (path === 'fs.exists') result = files.has(args[0] as string);
           else if (path === 'plugin.root') result = REPLAY_PLUGIN_ROOT;
           else if (path === 'clock.after') result = { cancel: () => undefined }; // a timer never fires in replay
@@ -248,12 +258,13 @@ async function drive(recorded: Invocation[], root: string): Promise<Replay> {
       const exact = pool.find((p) => !p.used && p.call.path === path && norm(p.call.args) === norm(args));
       if (exact) exact.used = true;
       const call = exact?.call ?? latest((c) => c.path === path && subject(c));
-      const own = path === 'fs.read' && (files.has(args[0] as string) || (!call && home !== undefined && String(args[0]).startsWith(`${home}/${STATE_DIR}/`) && !String(args[0]).startsWith(`${home}/${STATE_DIR}/logs/`)));
+      const own = (path === 'fs.read' || path === 'fs.stat') && (files.has(args[0] as string) || (!call && home !== undefined && String(args[0]).startsWith(`${home}/${STATE_DIR}/`) && !String(args[0]).startsWith(`${home}/${STATE_DIR}/logs/`)));
       if (own || (path === 'env.get' && OPTIONS_SINCE_RECORDING.includes(String(args[0])) && !world.some((c) => c.path === 'env.get' && norm(c.args[0]) === norm(args[0])))) {
-        const text = path === 'fs.read' ? files.get(args[0] as string) : undefined;
-        const error = path === 'fs.read' && text === undefined ? { message: `ENOENT: no such file, ${String(args[0])}`, code: 'ENOENT' } : undefined;
-        out.calls.push({ path, args, ...(error ? { error } : { result: text }) });
-        return error ? Promise.reject(failure(error)) : Promise.resolve(text);
+        const text = path === 'fs.read' || path === 'fs.stat' ? files.get(args[0] as string) : undefined;
+        const error = (path === 'fs.read' || path === 'fs.stat') && text === undefined ? { message: `ENOENT: no such file, ${String(args[0])}`, code: 'ENOENT' } : undefined;
+        const result = path === 'fs.stat' && text !== undefined ? { kind: 'file', size: text.length, mtimeMs: mtimes.get(args[0] as string) ?? 0, isLink: false } : text;
+        out.calls.push({ path, args, ...(error ? { error } : { result }) });
+        return error ? Promise.reject(failure(error)) : Promise.resolve(result);
       }
       if (!call) throw missing();
       out.calls.push({ path, args, ...(call.error ? { error: call.error } : { result: call.result }) });

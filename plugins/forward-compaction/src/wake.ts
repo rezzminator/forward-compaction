@@ -2,7 +2,7 @@
 // typed values; a sub-agent's start and the tail are the engine's own messages, chosen in kept.ts and returned untouched.
 // Pure: files, agents and the clock arrive as inputs.
 import { andList, DEFAULT_TOOL, k as kilo } from './nudge';
-import { keptSaid, PROMPTS_KEPT } from './ledger';
+import { keptSaid, newestWithinWords } from './ledger';
 import { experimental, EXPERIMENTAL_OPENING } from './frontier';
 import { skillSplit, SKILLS_LISTED_NOTE, SKILLS_MAX_CHARS } from './carry';
 import { fitTail, keptStart, keptTexts, messageTokens, splitAtCall, tokensOf, type BuiltMessage, type Sibling, type WakeMessage } from './kept';
@@ -26,7 +26,7 @@ const iso = (at: number): string => new Date(at).toISOString();
  */
 const SHARE = { arrived: 0.25, notices: 0.05, siblings: 0.1, commands: 0.05 } as const;
 /** The plugin version that builds a wake, named in its facts header so a chat on an old build is visible; tests/layout.test.ts pins it to plugin.json. */
-export const PLUGIN_VERSION = '2.13.0';
+export const PLUGIN_VERSION = '2.14.0';
 /** An image the user attached: a built wake message holds only text (`session.compact`'s messages), so each is named, never silently gone. */
 const IMAGE = /\[Image #\d+\]/g;
 const IMAGE_NOTE = '$& (image not carried: the wake cannot hold images)';
@@ -49,7 +49,7 @@ export function wakeBudget(askPoint: number): number {
 
 /** What the ledger gives for a party (ledger.ts `Facts` fits); only what the wake renders. */
 export type WakeFacts = {
-  user: readonly { at: number; text: string; answer?: string }[];
+  user: readonly { at: number; text: string; answer?: string; reply?: number }[];
   /** User messages the ledger left out because the tail holds them. */
   userInTail?: number;
   notices: readonly { at: number; origin: string; text: string }[];
@@ -75,6 +75,7 @@ export type WakeFacts = {
   work?: { files: readonly { path: string; tag: 'R' | 'E' | 'W' }[]; commands?: readonly { command: string; description?: string }[]; tasks: readonly string[] };
   startedAt?: number;
   startReason?: string;
+  unread?: true;
 };
 
 /** The heading over the documents a sub-agent's brief names, as the adapter read them at install. */
@@ -125,7 +126,7 @@ type Shared<M> = {
   keep?: readonly string[];
   /** The frontier as the plugin holds it, rendered (lists.ts `renderFrontier`): a frontier wake installs it, a mechanical wake shows it as it stands; '' or absent when nothing is held. */
   frontier?: string;
-  /** Main's model switch as the compaction this wake installs leaves it (model-switch.ts `switchWakeLine`); absent, no section. */
+  /** The party's own model switch as the compaction this wake installs leaves it (model-switch.ts `switchWakeLine`); absent, no section. */
   modelSwitch?: ModelSwitch;
   /** The documents a sub-agent's brief names, already read by the adapter (brief-files.ts `readBriefFiles`); absent or empty, no section. */
   briefFiles?: readonly WakeFile[];
@@ -201,8 +202,8 @@ function renderFacts<M>(input: Shared<M>, facts: WakeFacts, { siblings, files, r
   const orders = ordersSection(input.orders ?? [], input.rounds);
   if (orders !== undefined) sections.push(section(orders));
 
-  // Main's model, when a switch sends its requests elsewhere than Claude Code's own text names: whole, outside every budget.
-  const model = sub ? undefined : switchWakeLine(input.modelSwitch);
+  // The party's model, when its own switch sends its requests elsewhere than Claude Code's own text names: whole, outside every budget.
+  const model = switchWakeLine(input.modelSwitch);
   if (model !== undefined) sections.push(section(`## Your model\n${model}`));
 
   // Then: what the model has not seen, which a notification-driven party would otherwise wait on forever.
@@ -243,12 +244,12 @@ function renderFacts<M>(input: Shared<M>, facts: WakeFacts, { siblings, files, r
   } else if (facts.user.length === 0) {
     sections.push({ text: `## The user's messages\n(none recorded${facts.startedAt === undefined ? '' : ` since ${iso(facts.startedAt)}`})`, content: false });
   } else {
-    const shown = keptSaid(facts.user).map((p) => `### ${iso(p.at)}${p.answer === undefined ? '' : ' (the user answering your question)'}\n${p.text.replace(IMAGE, IMAGE_NOTE)}`);
+    const shown = keptSaid(facts.user).map((p) => `### ${iso(p.at)}${p.answer === undefined ? '' : ' (the user answering your question)'}\n${p.reply === undefined ? '' : `(your reply: look_back entry ${p.reply})\n`}${p.text.replace(IMAGE, IMAGE_NOTE)}`);
     const count = facts.user.length;
     const inTail = facts.userInTail ?? 0;
     const left = count - shown.length;
     const answers = facts.user.filter((p) => p.answer !== undefined).length;
-    // `recorded`: the count is the plugin's own record, which a restart begins again; the transcript may hold older ones.
+    // `recorded`: the count is the plugin's own record, kept on disk across a restart (restart.ts), and read once from the transcript for a chat begun on a build that kept none.
     const carried = `${shown.length} of ${count + inTail} recorded${answers === 0 ? '' : `, ${answers} of them answering your questions`}`;
     const notes = [...(left === 0 ? [] : [`the ${left} oldest recorded are not carried: look_back finds them`]), ...(inTail === 0 ? [] : [`${inTail} ${inTail === 1 ? 'is' : 'are'} in the messages below`])];
     const heading = `(${[carried, ...notes].join('; ')})`;
@@ -257,7 +258,8 @@ function renderFacts<M>(input: Shared<M>, facts: WakeFacts, { siblings, files, r
 
   const inbox = sub ? { entries: facts.received, title: 'Messages delivered to you' } : { entries: facts.notices, title: 'Notifications delivered to you' };
   if (inbox.entries.length > 0) {
-    const { shown } = newestFitting(sub ? inbox.entries.slice(-PROMPTS_KEPT) : inbox.entries, (m) => `### ${iso(m.at)} (${m.origin})\n${m.text}`, room(SHARE.notices));
+    const render = (m: (typeof inbox.entries)[number]): string => `### ${iso(m.at)} (${m.origin})\n${m.text}`;
+    const shown = sub ? newestWithinWords(inbox.entries).map(render) : newestFitting(inbox.entries, render, room(SHARE.notices)).shown; // a coordinator's messages are the sub-agent's prompts: the word budget alone, each whole, like main's user messages
     const left = inbox.entries.length - shown.length;
     sections.push(section([`## ${inbox.title}`, ...(left > 0 ? [`(${left} older not carried)`] : []), ...shown].join('\n')));
   }
@@ -350,7 +352,7 @@ function renderFacts<M>(input: Shared<M>, facts: WakeFacts, { siblings, files, r
     sections.push(section(['## Files you were working on, newest first, read at install', ...blocks].join('\n')));
   }
 
-  const resume = facts.startReason === 'resume' && facts.startedAt !== undefined ? [`The ledger started at ${iso(facts.startedAt)} when this process resumed; anything earlier is not recorded.`] : [];
+  const resume = facts.startReason === 'resume' && facts.startedAt !== undefined ? [`This process resumed at ${iso(facts.startedAt)}; ${facts.unread === true ? 'the facts recorded before it could not be read back, so this record holds only what came after.' : 'the facts recorded before it were read back from disk, or once from the transcript for a chat begun on an earlier build.'}`] : [];
   const head = `${WAKE_OPENING.facts} Your context was compacted by forward-compaction ${PLUGIN_VERSION}.${briefAbove ? ' Your brief is the first message above, kept verbatim.' : ''} These facts were recorded as they happened, never reconstructed. ${mechanical ? 'You wrote no frontier: the note after these facts says what happened.' : 'Your own frontier follows in the next message.'}`;
   return {
     text: [[head, ...resume].join('\n'), ...sections.map((s) => s.text)].join('\n\n'),
@@ -467,7 +469,8 @@ export function forkWake<M extends WakeMessage>(input: ForkWakeInput<M>): Wake<M
 }
 
 /** An installed wake whose landed line waits for the party's first reading after it: what the line says, `before` the last reading before the install. */
-export type Landing = { label: string; before?: number; row?: string | undefined } & ({ kind: 'frontier'; chars: number; facts: number; kept: number; dropped: number } | { kind: 'mechanical'; tokens?: number; ceiling: number; /** The party held a frontier no call had compacted (one stored below its notice point). */ held?: boolean });
+/** `key`: the wake row's key (wake-row.ts `rowKey`) where a restart kept the landing without its row (parties.ts `kept`). */
+export type Landing = { label: string; before?: number; row?: string | undefined; key?: string } & ({ kind: 'frontier'; chars: number; facts: number; kept: number; dropped: number } | { kind: 'mechanical'; tokens?: number; ceiling: number; /** The party held a frontier no call had compacted (one stored below its notice point). */ held?: boolean });
 
 /** The measured sizes: the last reading before the install and the first after it; one never read is said as unknown, never estimated. */
 function measured(before: number | undefined, after: number | undefined): string {

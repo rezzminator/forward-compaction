@@ -308,6 +308,12 @@ function skillSubject(view: View): { skill: Invocation; call: Invocation; wake: 
   throw new Error('no skill.prompt inside a Skill call is followed by a wake of its party');
 }
 
+/** Main's prompts in each write of its facts journal (ledger-journal.ts) made in `view` from `from` on, as written. */
+function journaled(view: View, from: number): string[][] {
+  return view.filter((i) => party(i.input) === 'main' && i.seq >= from).flatMap((i) => i.calls.filter((c) => c.path === 'fs.write' && /\/facts\/\d{4}\.jsonl\.tmp-/.test(String(c.args[0])) && !String(c.args[0]).includes('/agents/')))
+    .map((c) => String(c.args[1]).split('\n').filter(Boolean).map((line) => JSON.parse(line) as { kind: string; text?: string }).flatMap((f) => (f.kind === 'user' && f.text !== undefined ? [f.text] : [])));
+}
+
 // Each replay really runs the plugin's log appends, so a fixture replay takes seconds.
 describe('replay gate (D19)', { timeout: 120_000 }, () => {
   it.each(fixtureDirs())('fixture %s passes every invariant on its recorded and replayed outputs', async (dir) => {
@@ -349,9 +355,11 @@ describe('replay gate (D19)', { timeout: 120_000 }, () => {
       expect([label, wakes.filter((w) => w.seq > hotel).slice(0, 1).map((w) => [w.seq > entry, w.input.trigger, said(wakeOf(w)!)])]).toEqual([label, [[true, 'plugin', [B, E]]]]);
       expect([label, wakes.map((w) => said(wakeOf(w)!))]).toEqual([label, [[B, E], ...Array<string[]>(6).fill([B, E, H])]]);
       expect([label, wakes.map((w) => count(texts(wakeOf(w)!), 'queued DELTA') + count(texts(wakeOf(w)!), 'queued BRAVO pulled back\n'))]).toEqual([label, Array<number>(7).fill(0)]);
-      // What main keeps in $.state at each save from the pull-back on: the prompts that entered, each once, with their true text.
-      const saves = main.flatMap((i) => i.calls.filter((c) => c.path === 'state.set' && (c.args[0] as any)?.key === 'prompts' && String((c.args[0] as any)?.id).endsWith('/main') && i.seq > pulled).map((c) => (c.args[1] as { text: string }[]).map((p) => p.text).filter((text) => text.startsWith('queued '))));
-      expect([label, saves]).toEqual([label, [[B], [B, E], [B, E], ...Array<string[]>(7).fill([B, E, H])]]);
+      // What main keeps at each save from the pull-back on, the recording's build in $.state, this one in its facts journal: the prompts that entered, each once, with their true text.
+      const saves = label === 'recorded'
+        ? main.flatMap((i) => i.calls.filter((c) => c.path === 'state.set' && (c.args[0] as any)?.key === 'prompts' && String((c.args[0] as any)?.id).endsWith('/main') && i.seq > pulled).map((c) => (c.args[1] as { text: string }[]).map((p) => p.text).filter((text) => text.startsWith('queued '))))
+        : journaled(view, pulled + 1).map((texts) => texts.filter((text) => text.startsWith('queued '))).filter((texts, n, all) => n === 0 || JSON.stringify(texts) !== JSON.stringify(all[n - 1])); // the journal is written at every fact: each change once
+      expect([label, saves]).toEqual(label === 'recorded' ? [label, [[B], [B, E], [B, E], ...Array<string[]>(7).fill([B, E, H])]] : [label, [[], [B], [B, E], [B, E, H]]]);
     }
   });
 
@@ -363,8 +371,10 @@ describe('replay gate (D19)', { timeout: 120_000 }, () => {
     expect(draws).toEqual([['placeholder', false, { type: 'engine', ref: 1 }], [appends[0]!.input.uuid, true, { type: 'engine', ref: 1 }], [appends[1]!.input.uuid, true, { type: 'Box', props: { display: 'none' } }]]);
     // Main's prompts at each save from the first entry on, recorded and replayed: KILO once, its copy never.
     for (const [label, view] of [['recorded', invocations(rows)], ['replayed', (await replay(rows)).replayed]] as const) {
-      const saves = view.filter((i) => party(i.input) === 'main' && i.seq >= appends[0]!.seq).flatMap((i) => i.calls.filter((c) => c.path === 'state.set' && (c.args[0] as any)?.key === 'prompts' && String((c.args[0] as any)?.id).endsWith('/main')).map((c) => count((c.args[1] as { text: string }[]).map((p) => p.text).join('\n'), K)));
-      expect([label, saves]).toEqual([label, [1, 1, 1]]);
+      const saves = label === 'recorded'
+        ? view.filter((i) => party(i.input) === 'main' && i.seq >= appends[0]!.seq).flatMap((i) => i.calls.filter((c) => c.path === 'state.set' && (c.args[0] as any)?.key === 'prompts' && String((c.args[0] as any)?.id).endsWith('/main')).map((c) => count((c.args[1] as { text: string }[]).map((p) => p.text).join('\n'), K)))
+        : journaled(view, appends[0]!.seq).map((texts) => count(texts.join('\n'), K));
+      expect([label, label === 'recorded' ? saves : [...new Set(saves)], saves.length > 0]).toEqual([label, label === 'recorded' ? [1, 1, 1] : [1], true]); // the journal is written at every fact: KILO once in each
     }
   });
 
@@ -485,7 +495,7 @@ describe('replay gate (D19)', { timeout: 120_000 }, () => {
 
   it('classifies every $ path the adapter calls, and the utility paths are the harness\'s', () => {
     expect(new Set(Object.keys(ANSWERS))).toEqual(new Set(PATHS));
-    expect(Object.entries(ANSWERS).filter(([, how]) => how.from === 'harness').map(([path]) => path).sort()).toEqual(['clock.after', 'clock.now', 'clock.sleep', 'fs.exists', 'fs.write', 'plugin.root', 'process.run', 'prompt.submit', 'session.id', 'session.root', 'state.get', 'state.set', 'tool.register', 'ui.invalidate', 'ui.log']);
+    expect(Object.entries(ANSWERS).filter(([, how]) => how.from === 'harness').map(([path]) => path).sort()).toEqual(['clock.after', 'clock.now', 'clock.sleep', 'fs.exists', 'fs.remove', 'fs.rename', 'fs.write', 'plugin.root', 'process.run', 'prompt.submit', 'session.id', 'session.root', 'state.get', 'state.set', 'tool.register', 'ui.invalidate', 'ui.log']);
   });
 
   it('replays concurrent parties on the recorded timeline: a step that starts inside another party\'s open step runs after the steps recorded before it', async () => {

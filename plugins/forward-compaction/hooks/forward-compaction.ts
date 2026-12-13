@@ -5,18 +5,18 @@ import { bounded, chainsSettled, hookAborted, unlessAborted, untilAborted } from
 import { applyCall, experimental, isAbsolutePath, parseCall, loadFileNote, readLoadFiles, receipt, LOAD_FILE_MAX_CHARS, toolInput, type FileCheck, type LoadFile } from '../src/frontier';
 import { descriptionOf, keepLines, keepOutcome, pinnedBy, skillSplit, skillsNamed } from '../src/carry';
 import { doneLines, doneSizes, emptyHeld, frontierSize, sizeLines, TEXTS } from '../src/lists';
-import { absent, DONE_EARLIER_FILES, loadParty, partyRoot, stateRetentionArgv, STATE_DIR, STATE_RETENTION_DAYS, notSaved, NO_FOLDER, unreadMeans, type FileProblem, type Fs } from '../src/disk';
+import { absent, DONE_EARLIER_FILES, loadParty, partyRoot, STATE_DIR, notSaved, NO_FOLDER, unreadMeans, type FileProblem, type Fs } from '../src/disk'; import { stateRetentionArgv, STATE_RETENTION_DAYS } from '../src/state-retention';
 import { storageApply, storageHeld } from '../src/storage';
 import { keptOrders } from '../src/orders';
 import { answersOf, workOf, type CallAnswer } from '../src/work';
-import { newLedger, markStart, addEntry, deliveryOf, enteredOf, holdSubmitted, runStartOf, dropRunStart, resolveSpawn, attributeSkill, shellsOf, factsFor, promptsKept, restorePrompts, skillsKept, restoreSkills, isUserOrigin, keyOf, originKind, rowText, type Ledger, type PartyKey, type Submitted } from '../src/ledger';
+import { newLedger, markStart, addEntry, deliveryOf, enteredOf, holdSubmitted, runStartOf, dropRunStart, resolveSpawn, attributeSkill, shellsOf, factsFor, isUserOrigin, keyOf, originKind, rowText, type Ledger, type PartyKey, type Submitted } from '../src/ledger'; import { restartFacts, restartKeep, restartParty, restartSession, restartShells, restartReplyOf, restartTranscript } from '../src/restart';
 import { KeptCopies, splitAtCall } from '../src/kept';
 import { PLUGIN_VERSION, buildWake, forkWake, mechanicalWake, landedLine, recentFiles, type AgentRow, type Landing } from '../src/wake';
 import { briefFiles, readBriefFiles } from '../src/brief-files';
 import { copyRow, RAISE_TEXT, rowKey, WAKE_OPENING, wakeHead, wakeHeld, wakeRow, type WakeCard } from '../src/wake-row';
 import { callKey, callResultRow, callRow, type CallMeasure } from '../src/call-row';
 import { planFrom, planRead, PLAN_ROWS, type WakePlan } from '../src/plan';
-import { askAborted, forwardAborted, callWaits, decide, replyStep, installWarnings, turnEndDoor, readingTokens, knownTrigger } from '../src/decide';
+import { askAborted, forwardAborted, IGNORED_CALL, ignoredCall, callWaits, decide, replyStep, installWarnings, turnEndDoor, readingTokens, knownTrigger } from '../src/decide';
 import { callCompacts, DEFAULT_TOOL, k, noticeFor, nudgeLevel, nudgeStart } from '../src/nudge';
 import { forkEndLine, forkIdle, forkPrompt, forkReply, forkRow, forkStartLine, forkTrailing, type ForkFailure, type ForkRowInput } from '../src/fork';
 import { heldShown, Parties, type Judging } from '../src/parties';
@@ -27,7 +27,7 @@ import { DecisionWriteError, hookRow, sessionLogPath, runCwd, retentionArgv, DEC
 import { levelFlushDue, levelRow, LevelStall, onScreen, pluginLogDir, PluginLogQueue, requeueRows, type PluginLogIo, type PluginLogLevel, type PluginLogFields } from '../src/plugin-log';
 import { resolveOptions, subagentWindow, type OptionEnvironment, type ResolvedOptions, type SubagentWindow, readOptionVarInto } from '../src/options';
 import { ModelWindows } from '../src/model-window';
-import { switchAnswered, switchAsk, switchCompacted, switchCompacts, switchFollow, switchFollowed, switchMissed, switchPassed, switchStep, switchUnrestored, SWITCH_RESTORE_WAIT_MS, SWITCH_TRIAL, type ModelSwitch, type SwitchFollow, type SwitchOutcome, type SwitchTrial } from '../src/model-switch'; import { cacheAsk, cacheCompacts, cacheForced, cachePassed, cacheSetLine, type CacheTtl } from '../src/cache-ttl';
+import { switchAnswered, switchAsk, switchCompacted, switchCompacts, switchFollow, switchFollowed, switchForkModel, switchMissed, switchPassed, switchPicked, switchOn, switchStep, switchUnrestored, SWITCH_RESTORE_WAIT_MS, SWITCH_TRIAL, type ModelSwitch, type SwitchFollow, type SwitchOutcome, type SwitchTrial } from '../src/model-switch'; import { cacheAsk, cacheCompacts, cacheForced, cachePassed, cacheSetLine, type CacheTtl } from '../src/cache-ttl';
 import { TOOLS, toolsToRegister, ENSURE_TOOLS_TIMEOUT_MS, END_CORE_RESERVE_MS, PENDING_BEFORE_CONFIG, nextTry, holdPending, type ToolKind } from '../src/register';
 
 // Thin adapter: every decision lives in src/. Each hook catches its own failures, logs them with context and lets the compaction through.
@@ -66,12 +66,12 @@ type State = {
   rowsDropped?: { rows: number; error: string }; // Rows the hold let go this session, and the failure that dropped the last of them: counted at session end.
   logPath?: Promise<string | undefined>;
   writing: Promise<void>;
-  parties: Parties; ledger: Ledger;
+  parties: Parties; ledger: Ledger; sent: Set<number>; // sent: the ledger seqs a facts journal holds, written or read back (restart.ts)
   inFlight: Map<string, { party: PartyKey; tool: string }>; // Skill and Agent calls running now, by tool_use_id: the party that made each, for skill attribution and a spawn's parent.
   pendingCommand?: string; submitted: Submitted[]; // The command main typed, until its first step: a skill it expands is main's; what the user submitted that has not entered main's conversation yet, oldest first (ledger.ts `enteredOf`), in memory alone.
   pendingSpawns: Set<string>; // agent.spawn calls running now: a skill loaded meanwhile is a preload of the one spawn.
   knownAgents: Map<string, string>; unswitched: Set<PartyKey>; // Sub-agents spawned here, id to type: an ask for any other agent id is the engine's own (C6); parties whose request went out unswitched past main's restore's bound, until it lands (switchUnswitched).
-  mainModel?: string; mainWindow?: number; cachePending?: CacheTtl; cacheSet?: CacheTtl; // Main's prompt-cache length a call's cache_1h asked, set at main's next compaction (cache-ttl.ts), and the length last set so, both memory only so a plugin reload drops them; Main's model as its last step named it (a sub-agent on that model id is measured against main's window), and its window as `$.session.usage()` last reported it: main's max context unless FORWARD_COMPACTION_MAIN_MAX_CONTEXT is set.
+  mainModel?: string; mainWindow?: number; cachePending?: CacheTtl; cacheSet?: CacheTtl; // Main's prompt-cache length a call's cache_1h asked, set at main's next compaction (cache-ttl.ts), and the length last set so, kept in main's state.json (restart.ts `SessionKept`, the length set only while this process's variable says it); Main's model as its last step named it (a sub-agent on that model id is measured against main's window), and its window as `$.session.usage()` last reported it: main's max context unless FORWARD_COMPACTION_MAIN_MAX_CONTEXT is set.
   windows: ModelWindows; // Every other sub-agent model's window, as the Models API stated it this session.
   apiAsk?: AskPoint; breakdown?: UsageBreakdown; // Claude Code's ask point and the breakdown it was read from, at session start and each main-window read.
   calls: Map<string, CallMeasure>; cards: Map<string, WakeCard>; copies: KeptCopies; tablesRead?: Promise<boolean>; // What Claude Code measured of each forward_compaction call's request, by `callKey`, and each install's card, by its row's key (wake-row.ts `rowKey`): what their rows draw; the messages an install kept, so a kept prompt is recorded once and a kept prompt or reply draws once (kept.ts `KeptCopies`). Each is the session's table in `$.state` (tablesOf, keepTables), held here once read.
@@ -161,11 +161,11 @@ function record(st: State, $: EngineInterface, row: Row, levelRow = true): void 
 /** What every party is judged by now: main's max context known, and the ignore list. */
 const judging = (st: State): Judging => ({ mainKnown: st.config.main.maxContext !== undefined || st.mainWindow !== undefined, ignore: st.config.ignoreModels });
 
-/** A party's ignore judgement, written as an `ignore` row when it is new or has changed, and kept with its model in `$.state`, so a plugin reload writes no row for a judgement that holds. */
+/** A party's ignore judgement, written as an `ignore` row when it is new or has changed, and kept with its model in `$.state`, so a plugin reload writes no row for a judgement that holds. A judgement that turns `ignored` or stops being it has the party's loop ask for its tool list again (the `tool.offer` hook): the changed list goes out at its next compaction, the prompt cache kept, and the declined call answers meanwhile. */
 async function judge(st: State, $: EngineInterface, key: PartyKey, signal?: AbortSignal): Promise<void> {
   await restoreKept(st, $, key, signal);
-  const row = st.parties.judged(key, judging(st));
-  if (row) { const kept: import('../contract').ForwardCompactionJudged = { judged: row.judged, model: row.model }; record(st, $, row); await $.state.set({ plugin: 'forward-compaction', key: 'judged', id: `${await untilAborted(st.sessionId ??= $.session.id(), signal, 'reading the session id')}/${key}` }, kept); } // the contract type brings contract.d.ts into the validator's program
+  const before = st.parties.get(key).judged, row = st.parties.judged(key, judging(st)); if (row && (before === 'ignored') !== (row.judged === 'ignored')) $.ui.invalidate('tool.offer', key === 'main' ? undefined : { agentId: key.slice('agent:'.length) });
+  if (row) record(st, $, row); // the judgement and its model are kept in the party's state.json (restart.ts `restartKeep`)
 }
 
 /** A debug row (`debug.jsonl`) while FORWARD_COMPACTION_DEBUG is on: numbers as the API gave them. */
@@ -457,7 +457,7 @@ async function ensureTools(st: State, $: EngineInterface, signal?: AbortSignal):
 async function guard(st: State, $: EngineInterface, where: string, work: () => unknown, e?: unknown, signal?: AbortSignal): Promise<void> {
   dbg(st, $, 'hook', hookRow(where, e));
   try {
-    await untilAborted(Promise.resolve().then(work), signal, where, (late) => record(st, $, { event: 'hook-error', where, late: true, error: message(late) }));
+    await untilAborted(Promise.resolve().then(work), signal, where, (late) => record(st, $, { event: 'hook-error', where, late: true, error: message(late) })); await keepRestart(st, $); // what a restart brings back, written as the hook changed it
   } catch (error) {
     if (hookAborted(error)) record(st, $, { event: 'hook-aborted', where, error: message(error) });
     else say(st, $, `forward-compaction: ${where} failed: ${message(error)}`, 'error', { event: 'hook-error', where, error: message(error) });
@@ -482,7 +482,7 @@ function lookUpWindow(st: State, $: EngineInterface, e: TurnStepInput): void {
 async function conversationStartsOver(st: State, $: EngineInterface, reason: string): Promise<void> {
   st.parties = new Parties();
   st.ledger = markStart(newLedger(), await $.clock.now(), reason);
-  for (const held of [st.inFlight, st.pendingSpawns, st.installedSince, st.restored, st.unswitched]) held.clear();
+  for (const held of [st.inFlight, st.pendingSpawns, st.installedSince, st.restored, st.unswitched, st.sent]) held.clear();
   st.pendingCommand = undefined;
   Object.assign(st, { calls: new Map(), cards: new Map(), copies: new KeptCopies(), tablesRead: undefined }); // the new session's tables are its own
 }
@@ -516,38 +516,38 @@ async function writeDue(st: State, $: EngineInterface, key: PartyKey, where: str
   return problems;
 }
 
-/** A model-switch.ts outcome: each row as a `model-switch` debug row, its one line on screen, and main's switch held and written when it moved. */
-async function switchApply(st: State, $: EngineInterface, out: SwitchOutcome, where: string): Promise<void> {
+/** A model-switch.ts outcome: each row as a `model-switch` debug row, its one line on screen, and the party's own switch (main's unless `key` names a sub-agent) held and written when it moved. */
+async function switchApply(st: State, $: EngineInterface, out: SwitchOutcome, where: string, key: PartyKey = 'main'): Promise<void> {
   for (const row of [...out.rows, ...(out.line !== undefined ? [out.line.row] : [])]) dbg(st, $, 'model-switch', { ...row, where });
   if (out.line !== undefined) say(st, $, `forward-compaction: ${out.line.text}`, out.line.level, { ...out.line.row, where }, true);
-  if (out.changed) (st.parties.switched('main', out.modelSwitch), await writeDue(st, $, 'main', where));
+  if (out.changed) (st.parties.switched(key, out.modelSwitch), await writeDue(st, $, key, where));
 }
-/** Main's switch as the compaction a wake of main installs leaves it, for the wake's model fact (wake.ts); none for a sub-agent's wake. */
-const wakeSwitch = (st: State, main: boolean): { modelSwitch?: ModelSwitch } => { const modelSwitch = main ? switchCompacted(st.parties.get('main').held?.modelSwitch, 'before').modelSwitch : undefined; return modelSwitch !== undefined ? { modelSwitch } : {}; };
+/** The party's own switch as the compaction its wake installs leaves it, for the wake's model fact (wake.ts): main's, or a sub-agent's own (a follow of main's has none). */
+const wakeSwitch = (st: State, key: PartyKey): { modelSwitch?: ModelSwitch } => { const modelSwitch = switchCompacted(st.parties.get(key).held?.modelSwitch, 'before').modelSwitch; return modelSwitch !== undefined ? { modelSwitch } : {}; };
 /** Main's held switch moved at a door by a model-switch.ts decision: a compaction (`switchCompacted`, `switchPassed`) arms a waiting switch only when known before main's next request, a request gone out unswitched keeps its party on that model (`switchMissed`), a spawned fork follows (`switchFollowed`); held at once, its file write not waited on by the caller. */
-function switchDecide(st: State, $: EngineInterface, where: string, decide: (held: ModelSwitch | undefined) => SwitchOutcome): Promise<void> {
-  const out = decide(st.parties.get('main').held?.modelSwitch); return out.changed || out.rows.length > 0 ? guard(st, $, 'model switch', () => switchApply(st, $, out, where)) : Promise.resolve();
+function switchDecide(st: State, $: EngineInterface, where: string, decide: (held: ModelSwitch | undefined) => SwitchOutcome, key: PartyKey = 'main'): Promise<void> {
+  const out = decide(st.parties.get(key).held?.modelSwitch); return out.changed || out.rows.length > 0 ? guard(st, $, 'model switch', () => switchApply(st, $, out, where, key)) : Promise.resolve();
 }
 /** A compaction handed back at `session.compact`, Claude Code's own summary or the plugin's wake: main's waiting switch is armed once the result holds the compacted messages and the hook was not aborted, as an aborted dispatch went on without it (model-switch.ts `switchPassed`), its file write not waited on; a prompt-cache length a call's cache_1h asked is set then (cache-ttl.ts `cachePassed`), awaited so main's next request carries it, a refused or thrown set said in one error line, never failing the compaction. */
 async function passCompaction(st: State, $: EngineInterface, key: PartyKey, where: string, pass: () => Promise<SessionCompactResult>, signal?: AbortSignal): Promise<SessionCompactResult> {
-  const out = await pass(); if (key !== 'main') return out; const aborted = signal?.aborted === true, cache = cachePassed(st.cachePending, out, aborted), ttl = cache.set; st.cachePending = cache.pending; void switchDecide(st, $, where, (held) => switchPassed(held, out, aborted)); for (const row of cache.rows) dbg(st, $, 'cache-ttl', { ...row, where }); if (ttl !== undefined) { const failure = await Promise.resolve().then(() => $.env.set('CLAUDE_CODE_PROMPT_CACHE_TTL', ttl)).then((r) => r?.deny, (error: unknown) => message(error)), line = cacheSetLine(ttl, failure); if (failure === undefined) st.cacheSet = ttl; say(st, $, `forward-compaction: ${line.text}`, line.level, { ...line.row, where }); } return out;
+  const out = await pass(), aborted = signal?.aborted === true; if (key !== 'main') return (void switchDecide(st, $, where, (held) => switchPassed(held, out, aborted, key), key), out); const cache = cachePassed(st.cachePending, out, aborted), ttl = cache.set; st.cachePending = cache.pending; void switchDecide(st, $, where, (held) => switchPassed(held, out, aborted)); for (const row of cache.rows) dbg(st, $, 'cache-ttl', { ...row, where }); if (ttl !== undefined) { const failure = await Promise.resolve().then(() => $.env.set('CLAUDE_CODE_PROMPT_CACHE_TTL', ttl)).then((r) => r?.deny, (error: unknown) => message(error)), line = cacheSetLine(ttl, failure); if (failure === undefined) st.cacheSet = ttl; say(st, $, `forward-compaction: ${line.text}`, line.level, { ...line.row, where }); } return out;
 }
 /** A request as it goes out: main's given the model its switch names, a following fork's the model its follow in main's switch names (model-switch.ts `switchStep`), else as Claude Code named it. */
 async function switchStepOf(st: State, $: EngineInterface, e: TurnStepInput, signal: AbortSignal): Promise<TurnStepInput> {
   const key = keyOf(e.agentId); if (typeof e.model !== 'string') return e;
   try { // a switch or follow kept across a restart applies from the party's first request, which waits for main's restore, bounded, until one request ran past the bound; a switch file write is never waited on
-    if (st.unswitched.size > 0 && st.restored.get('main') !== RESTORED) return (switchUnswitched(st, $, key), e); // past the bound once: no later request waits, each noted, nothing said
-    const unrestored = st.restored.get('main') === RESTORED ? undefined : switchUnrestored(key, e.model, await bounded(restoreKept(st, $, 'main').catch((error: unknown) => say(st, $, `forward-compaction: restoring what main kept failed: ${message(error)}; its request goes on with what its files restored`, 'error', { event: 'restore-error', where: 'turn.step', party: 'main', error: message(error) })), SWITCH_RESTORE_WAIT_MS, (ms, fn) => afterOrNever(st, $, ms, fn, "main's restore"), signal));
+    const kept = key === 'main' ? ['main' as const] : ['main' as const, key], settled = kept.every((k) => st.restored.get(k) === RESTORED); if (st.unswitched.size > 0 && !settled) return (switchUnswitched(st, $, key), e); // a sub-agent's own switch is restored from its own files, beside main's its follow reads; past the bound once: no later request waits, each noted, nothing said
+    const unrestored = settled ? undefined : switchUnrestored(key, e.model, await bounded(Promise.all(kept.map((k) => restoreKept(st, $, k).catch((error: unknown) => say(st, $, `forward-compaction: restoring what ${k} kept failed: ${message(error)}; its request goes on with what its files restored`, 'error', { event: 'restore-error', where: 'turn.step', party: k, error: message(error) })))), SWITCH_RESTORE_WAIT_MS, (ms, fn) => afterOrNever(st, $, ms, fn, "main's restore"), signal));
     if (unrestored !== undefined) return (unrestored.line !== undefined && (say(st, $, `forward-compaction: ${unrestored.line.text}`, 'warning', { ...unrestored.line.row, where: 'turn.step' }), switchUnswitched(st, $, key)), e);
-    const out = switchStep(st.parties.get('main').held?.modelSwitch, e.model, key === 'main' ? undefined : e.agentId); void guard(st, $, 'model switch', () => switchApply(st, $, out, 'turn.step'));
+    const own = key === 'main' ? undefined : st.parties.get(key).held?.modelSwitch, out = switchStep(st.parties.get('main').held?.modelSwitch, e.model, key === 'main' ? undefined : e.agentId, own); void guard(st, $, 'model switch', () => switchApply(st, $, out, 'turn.step', key)); // a sub-agent's outcome is its own switch's: a follow alone moves nothing
     return out.model === e.model ? e : { ...e, model: out.model };
   } catch (error) {
     say(st, $, `forward-compaction: ${key}'s model switch failed: ${message(error)}; its request goes out on ${e.model}`, 'error', { event: 'model-switch-error', where: 'turn.step', party: key, error: message(error) });
     return e;
   }
 }
-/** A party's request went out unswitched past main's restore's bound: noted; the first note waits for that restore to land (failed too, its error said by the wait's own catch), then model-switch.ts `switchMissed` keeps every noted party on the model it went out on. A restore a new conversation cleared marks nothing: main's is not RESTORED then, or the set is empty. */
-const switchUnswitched = (st: State, $: EngineInterface, key: PartyKey): void => void (st.unswitched.size === 0 && restoreKept(st, $, 'main').catch(() => undefined).then(() => { if (st.restored.get('main') !== RESTORED || st.unswitched.size === 0) return; const parties = [...st.unswitched]; st.unswitched.clear(); return switchDecide(st, $, 'turn.step', (held) => switchMissed(held, parties)); }), st.unswitched.add(key));
+/** A party's request went out unswitched past the restore's bound: noted; the first note waits for main's restore to land (failed too, its error said by the wait's own catch), then model-switch.ts `switchMissed` keeps every noted party on the model it went out on, in main's switch and, once its own restore lands, in each sub-agent's own. A restore a new conversation cleared marks nothing: main's is not RESTORED then, or the set is empty. */
+const switchUnswitched = (st: State, $: EngineInterface, key: PartyKey): void => void (st.unswitched.size === 0 && restoreKept(st, $, 'main').catch(() => undefined).then(() => { if (st.restored.get('main') !== RESTORED || st.unswitched.size === 0) return; const parties = [...st.unswitched]; st.unswitched.clear(); for (const p of parties) if (p !== 'main') void restoreKept(st, $, p).catch(() => undefined).then(() => st.restored.get(p) === RESTORED ? switchDecide(st, $, 'turn.step', (held) => switchMissed(held, [p], p), p) : undefined); return switchDecide(st, $, 'turn.step', (held) => switchMissed(held, parties)); }), st.unswitched.add(key));
 
 async function switchTry($: EngineInterface, model: string): Promise<SwitchTrial> {
   const t0 = await $.clock.now(), r = await Promise.resolve().then(() => $.model.complete({ model, ...SWITCH_TRIAL })).then((result) => ({ result }), (error: unknown) => ({ rejected: message(error) }));
@@ -558,7 +558,7 @@ async function applyForward(st: State, $: EngineInterface, e: Record<string, unk
   try {
     await start(st, $, signal);
     await restoreKept(st, $, key, signal).catch((error: unknown) => hookAborted(error) ? Promise.reject(error) : say(st, $, `forward-compaction: restoring what ${key} kept failed: ${message(error)}; its call is applied without it`, 'error', { event: 'restore-error', where: 'applyForward', party: key, error: message(error) })); // the held frontier, skills and prompts kept across a restart are back before this call changes them; a failed restore never refuses the call
-    const party = st.parties.get(key), input = toolInput(e), fs = fsOf($);
+    const party = st.parties.get(key), input = toolInput(e), fs = fsOf($); if (writer === 'model') { await judge(st, $, key, signal); const matched = st.parties.ignored(key, st.config.ignoreModels), sent = (input as Record<string, unknown>).reply, hadReply = typeof sent === 'string' && sent.trim() !== ''; if (matched !== undefined) return (record(st, $, { event: 'declined', party: key, model: party.model ?? null, matched, ...(party.reading !== undefined ? { tokens: party.reading } : {}), argChars: JSON.stringify(input).length, reply: hadReply }), ignoredCall(hadReply)); } // an ignored model never manages its own context (Claude Code's own summary compacts it at the ignore ceiling): its call stores and changes nothing; a party whose model is not known yet is not ignored
     let call = parseCall(input);
     if ((call.loadFiles ?? []).some((file) => !isAbsolutePath(file.path))) call = parseCall(input, await Promise.resolve().then(() => $.session.cwd()).catch((error: unknown) => (dbg(st, $, 'session.cwd-failed', { error: message(error) }), undefined))); // the session's directory, read only for a relative load file; unknown when the read fails
     const checked: string[] = [], carried: LoadFile[] = [];
@@ -571,15 +571,15 @@ async function applyForward(st: State, $: EngineInterface, e: Record<string, unk
     for (const [i, file] of (call.loadFiles ?? []).entries()) { const note = loadFileNote(call.loadAt[i]!, file.path, await statFile(st, $, file.path)); if (note === undefined) carried.push(file); else checked.push(note); } // after the write, so a storage file this call adds is found
     if (files === undefined) checked.push(NO_FOLDER);
     const loadFiles = call.loadFiles === undefined ? party.stored?.loadFiles ?? [] : carried; // a call that sends no load_files keeps the earlier call's
-    const ask = { party: key === 'main' ? 'main' : 'subagent', asked: call.model, ...(st.mainModel !== undefined ? { given: st.mainModel } : {}) } as const, first = call.model === undefined ? undefined : switchAsk(st.parties.get('main').held?.modelSwitch, ask); // the call's model: main's switch, from the first request after the compaction this call feeds
-    const asked = first !== undefined && 'trial' in first ? switchAsk(st.parties.get('main').held?.modelSwitch, { ...ask, tried: await switchTry($, first.trial) }) : first; // after the held frontier is written, before the call is stored for the door, as a name taken makes the call compact: a name is set only once Claude Code answered a trial request naming it
-    if (asked !== undefined) await switchApply(st, $, asked, 'applyForward'); const cache = call.cache1h === undefined ? undefined : cacheAsk(st.cachePending, { party: key === 'main' ? 'main' : 'subagent', asked: call.cache1h, ...(st.cacheSet !== undefined ? { set: st.cacheSet } : {}), ...(key === 'main' && call.cache1h ? await cacheForced(() => $.env.get('FORCE_PROMPT_CACHING_5M')) : {}) }); if (cache !== undefined) (st.cachePending = cache.pending, dbg(st, $, 'cache-ttl', { ...cache.row, where: 'applyForward' })); // main's prompt-cache length, set once the compaction this call feeds is handed back
+    const given = key === 'main' ? st.mainModel : party.held?.modelSwitch?.active?.from ?? party.model, ask = { party: key, asked: call.model, ...(given !== undefined ? { given, ...(key !== 'main' ? { on: switchForkModel(st.parties.get('main').held?.modelSwitch?.forks?.[key.slice('agent:'.length)], given) } : {}) } : {}) }, first = call.model === undefined ? undefined : switchAsk(party.held?.modelSwitch, ask); // the call's model: the party's own switch, from the first request after the compaction this call feeds; a sub-agent's model is described as its switch has it go out (readStep), so its given is the switch's from
+    const asked = first !== undefined && 'trial' in first ? switchAsk(party.held?.modelSwitch, { ...ask, tried: await switchTry($, first.trial) }) : first; // after the held frontier is written, before the call is stored for the door, as a name taken makes the call compact: a name is set only once Claude Code answered a trial request naming it
+    if (asked !== undefined) await switchApply(st, $, asked, 'applyForward', key); const cache = call.cache1h === undefined ? undefined : cacheAsk(st.cachePending, { party: key === 'main' ? 'main' : 'subagent', asked: call.cache1h, ...(st.cacheSet !== undefined ? { set: st.cacheSet } : {}), ...(key === 'main' && call.cache1h ? await cacheForced(() => $.env.get('FORCE_PROMPT_CACHING_5M')) : {}) }); if (cache !== undefined) (st.cachePending = cache.pending, dbg(st, $, 'cache-ttl', { ...cache.row, where: 'applyForward' })); // main's prompt-cache length, set once the compaction this call feeds is handed back
     const tokens = party.reading, m = marks(st, key); // the reading that stands now, after every wait above: the call's own request is often measured during them, and a reading taken before them judged a woken party's first call as one with no reading, which compacts
-    const waiting = writer === 'model' && key === 'main' ? { model: switchCompacts(st.parties.get('main').held?.modelSwitch), cache: cacheCompacts(st.cachePending) } : {}; // a switch or a length still waiting for its compaction, this call's or one a call held for its missing objective or next asked for
-    const changes = waiting.model !== undefined || waiting.cache !== undefined, compacts = changes || callCompacts(st.parties, key, tokens, m, st.config.ignoreModels, st.config.subagentCallCompacts); // below where its notice goes a call changes the held frontier and compacts nothing; one that changed main's model or prompt-cache length compacts at any size, as either begins only at a compaction of main
+    const waiting = writer !== 'model' ? {} : key === 'main' ? { model: switchCompacts(party.held?.modelSwitch), cache: cacheCompacts(st.cachePending) } : { model: switchCompacts(party.held?.modelSwitch) ?? (asked?.rows.some((r) => r.phase === 'begin') === true ? asked.result : undefined) }; // a sub-agent's switch begins at once, its call still stores as one that compacts, and one still waiting (no request of the agent read yet, or suspended unrestored) compacts as main's does; a switch or a length still waiting for its compaction, this call's or one a call held for its missing objective or next asked for
+    const changes = waiting.model !== undefined || waiting.cache !== undefined, compacts = changes || callCompacts(st.parties, key, tokens, m, st.config.subagentCallCompacts); // below where its notice goes a call changes the held frontier and compacts nothing; one that changed main's model or prompt-cache length compacts at any size, as either begins only at a compaction of main
     const waits = writer === 'model' && compacts && callWaits(applied.missing, call.endedBroken === true), reply = writer === 'model' ? call.reply : undefined; // a call that ended at a broken field, or one without its objective or next, installs one request later, so the rest can still arrive; a fork's reply is no model's message, so it never ends a turn
     const facts = factsFor(st.ledger, key, { keptTexts: [] }), keep = call.keepSkills === undefined ? undefined : keepOutcome(facts.skills, call.keepSkills, st.config.keepSkills), keepSkills = writer === 'fork' || compacts ? keep?.kept ?? [] : []; if (writer === 'model') { const at = callKey(input); st.calls.set(at, { ...st.calls.get(at), skills: skillsNamed(skillSplit(facts.skills, facts.unattributedSkills, st.config.keepSkills, keepSkills)) }); void guard(st, $, 'tables', () => keepTables(st, $)); } // its row names the skills the coming wake drops and carries, as of the call (call-row.ts `callRow`); the call's keep_skills against what the party loaded: the whole keep list of the wake that installs this frontier, a later call's replacing it
-    const replaced = st.parties.store(key, { loadFiles, toolUseId, storedAtTokens: tokens, since: st.ledger.nextSeq, compacts, ...(waits ? { waits } : {}), ...(keepSkills.length > 0 ? { keepSkills } : {}) }); if (reply !== undefined) st.parties.holdReply(key, reply); // the party's next request is answered with it (replyFor)
+    const replaced = st.parties.store(key, { loadFiles, toolUseId, storedAtTokens: tokens, since: st.ledger.nextSeq, at: now, compacts, ...(waits ? { waits } : {}), ...(keepSkills.length > 0 ? { keepSkills } : {}) }); if (reply !== undefined) st.parties.holdReply(key, reply); // the party's next request is answered with it (replyFor)
     const size = frontierSize(party.held), sizes = sizeLines(size, st.config.frontierWarnChars), missing = applied.missing, done = files?.doneWake(party.held, st.config.doneMaxChars); // done split only once done-earlier.md holds its earlier items: else the wake shows the whole list
     record(st, $, { event: 'stored', party: key, ...(writer === 'fork' ? { writer } : {}), compacts, ...(changes ? { forced: true } : {}), ...(waits ? { waits } : {}), ...(reply !== undefined ? { replyChars: reply.length } : {}), argChars: JSON.stringify(input).length, lists: applied.counts, frontier: { chars: size.chars, items: size.items }, done: doneSizes(party.held.lists.done, done), storage: storage.count, warned: sizes.length > 1, files: loadFiles.length, notes: applied.notes.length + storage.notes.length + checked.length, tokens: tokens ?? null, ...(problems.length > 0 ? { writeFailed: problems.map((p) => p.file) } : {}), ...(replaced !== undefined ? { replaced: replaced.storedAtTokens ?? null } : {}), ...(missing.length > 0 ? { incomplete: missing } : {}), ...(keep !== undefined ? { keep: { kept: keep.kept, pinned: keep.pinned, unknown: keep.unknown.map((k) => k.name) } } : {}) });
     const door = key === 'main' ? receipt({ party: 'main', files: loadFiles.length, tokens, askPoint: m?.askPoint, replaced: replaced !== undefined, missing, endedBroken: call.endedBroken === true, compacts, reply: reply !== undefined }) : receipt({ party: 'subagent', files: loadFiles.length, tokens, askPoint: m!.askPoint, replaced: replaced !== undefined, missing, endedBroken: call.endedBroken === true, compacts, reply: reply !== undefined });
@@ -676,7 +676,7 @@ function installed(st: State, $: EngineInterface, key: string, landing: Landing 
 
 /** M2: an installed wake's landed line and `landed` row, at the party's first reading after it (`after`), or at its end with `after` unknown; `usage`, that first request's, puts in the row what it read from the prompt cache and what it wrote (a kept start is read, kept.ts `keptStart`). The wake's folded row draws the sizes once measured (wake-row.ts `wakeRow`). A chosen frontier's line is a routine info row in the logs; a mechanical wake lost the model's frontier, so the user sees it. */
 function land(st: State, $: EngineInterface, key: string, landing: Landing | undefined, after?: number, usage?: { cache_read_input_tokens?: number | null; cache_creation_input_tokens?: number | null } | null): void {
-  const at = landing === undefined ? [...st.cards].reverse().find(([, c]) => c.party === key)?.[0] : landing.row === undefined ? undefined : rowKey(landing.row), card = at === undefined ? undefined : st.cards.get(at); // no landing: a reloaded plugin finds the party's unmeasured card in the session's tables
+  const at = landing === undefined ? [...st.cards].reverse().find(([, c]) => c.party === key)?.[0] : landing.row === undefined ? landing.key : rowKey(landing.row), card = at === undefined ? undefined : st.cards.get(at); // no landing: a reloaded plugin finds the party's unmeasured card in the session's tables
   if (at !== undefined && card !== undefined && (landing !== undefined || after !== undefined)) { const { party: _measured, ...rest } = card; st.cards.set(at, after === undefined ? rest : { ...rest, after }); $.ui.invalidate('ui.render'); void guard(st, $, 'cards', () => keepTables(st, $)); }
   if (landing !== undefined) { const line = landedLine(landing, after), row = { event: 'landed', party: key, kind: landing.kind, before: landing.before ?? null, after: after ?? null, ...(usage == null ? {} : { read: usage.cache_read_input_tokens ?? null, written: usage.cache_creation_input_tokens ?? null }), line: screenLine(line) }; say(st, $, line, 'info', row); }
 }
@@ -717,7 +717,8 @@ async function compactAsk(st: State, $: EngineInterface, e: SessionCompactInput,
   }
   await untilAborted(party.calling ?? Promise.resolve(), signal, `${key}'s forward_compaction call`); await writeDue(st, $, key, 'compactAsk'); // a write that failed at its call is tried again, and done-earlier.md brought to the done items, before the wake lists what it holds
   const missing = TEXTS.filter((t) => party.held?.[t] === undefined), size = frontierSize(party.held ?? emptyHeld()), stored = forked !== undefined ? party.stored : held, install = forked !== undefined || action.action === 'install';
-  const shared = { messages: e.messages, party: kind === 'main' ? ('main' as const) : ('subagent' as const), tokens, askPoint: m?.askPoint ?? 0, charsPerToken: ratioOf(st, $, key, 'compact', await partyChars(st, $, key, e.agentId), m), now: await $.clock.now(), facts: (kept: readonly string[]) => factsFor(st.ledger, key, { keptTexts: kept, ...(install ? { since: stored!.since } : {}) }), agents: await agentRows($), logDir: st.pluginLogDir, ...heldShown(party, st.config.doneMaxChars), ...wakeSwitch(st, kind === 'main'), plan: await readPlan(st, $, key), pins: st.config.keepSkills, ...(install && stored!.keepSkills !== undefined ? { keep: stored!.keepSkills } : {}), ...(e.agentId !== undefined ? { self: e.agentId } : {}) };
+  const replyOf = kind === 'main' ? await replyEntries(st, $, party.reply?.text) : undefined;
+  const shared = { messages: e.messages, party: kind === 'main' ? ('main' as const) : ('subagent' as const), tokens, askPoint: m?.askPoint ?? 0, charsPerToken: ratioOf(st, $, key, 'compact', await partyChars(st, $, key, e.agentId), m), now: await $.clock.now(), facts: (kept: readonly string[]) => factsFor(st.ledger, key, { keptTexts: kept, ...(install ? { since: stored!.since } : {}), ...(replyOf !== undefined ? { replyOf } : {}) }), agents: await agentRows($), logDir: st.pluginLogDir, ...heldShown(party, st.config.doneMaxChars), ...wakeSwitch(st, key), plan: await readPlan(st, $, key), pins: st.config.keepSkills, ...(install && stored!.keepSkills !== undefined ? { keep: stored!.keepSkills } : {}), ...(e.agentId !== undefined ? { self: e.agentId } : {}) };
   const own = factsFor(st.ledger, key, { keptTexts: [] }), named = kind === 'main' ? [] : briefFiles({ brief: own.brief?.text ?? '', ...(st.home !== undefined ? { home: st.home } : {}), files: own.work.files, commands: own.work.commands, asked: install ? stored!.loadFiles.map((file) => file.path) : [] }), briefDocs = await readBriefFiles(fsOf($).read, named); // the documents a sub-agent's brief names and its calls opened, read in at every wake (brief-files.ts)
   const wake = forked !== undefined
     ? forkWake({ ...shared, briefFiles: briefDocs, frontier: shared.frontier, files: await readLoadFiles(fsOf($).read, stored!.loadFiles), missing, trailing: forked.trailing })
@@ -733,6 +734,7 @@ async function compactAsk(st: State, $: EngineInterface, e: SessionCompactInput,
   return passCompaction(st, $, key, 'compactAsk', async () => ({ messages: wake.messages, ...(tokens !== undefined ? { tokensBefore: tokens } : {}) }), signal); // tokensAfter: the next reading measures it (M2); a switch waiting for this compaction is armed as it is handed back
 }
 
+const replyEntries = async (st: State, $: EngineInterface, passed: string | undefined) => restartReplyOf((argv, cwd) => $.process.run(argv, { cwd, timeoutMs: 30_000 }), st.configDir, await (st.sessionId ??= $.session.id()), passed, (error) => say(st, $, `forward-compaction: reading main's reply entries failed: ${message(error)}; its wake names none`, 'warning', { event: 'reply-entries-failed', where: 'replyEntries', party: 'main', error: message(error) })); // main's reply to each prompt its wake carries (restart.ts `restartReplyOf`); a read that fails is logged and the install goes on
 /** A party's live-window characters through `$.session.messages({ as: 'api' })` (main: no agentId), what its reading counts; a denied or failed read is said in its row and is no count. */
 async function partyChars(st: State, $: EngineInterface, key: string, agentId: unknown): Promise<number | undefined> {
   return Promise.resolve().then(() => (typeof agentId !== 'string' ? $.session.messages({ as: 'api' }) : $.session.messages({ as: 'api', agentId }))).then((found) => ('deny' in found ? (dbg(st, $, 'session.messages-denied', { party: key, deny: found.deny }), undefined) : apiChars(found)), (error: unknown) => (dbg(st, $, 'session.messages-failed', { party: key, error: message(error) }), undefined));
@@ -752,8 +754,8 @@ async function compactFailed(st: State, $: EngineInterface, e: SessionCompactInp
   const said = `forward-compaction: error in session.compact for ${party.label}: ${message(error)}`;
   try {
     const tokens = party.reading;
-    const m = marks(st, key);
-    const wake = mechanicalWake({ messages: e.messages, party: key === 'main' ? 'main' : 'subagent', tokens, askPoint: m?.askPoint ?? 0, charsPerToken: ratioOf(st, $, key, 'compact', await partyChars(st, $, key, e.agentId), m), now: Date.now(), facts: (kept) => factsFor(st.ledger, key, { keptTexts: kept }), ...heldShown(party, st.config.doneMaxChars), pins: st.config.keepSkills, tool: st.toolNames.forward_compaction, logDir: st.pluginLogDir, ...wakeSwitch(st, key === 'main'), reason: m === undefined ? { kind: 'reactive' } : { kind: 'ceiling', ceiling: m.ceiling } });
+    const m = marks(st, key), replyOf = key === 'main' ? await replyEntries(st, $, undefined) : undefined;
+    const wake = mechanicalWake({ messages: e.messages, party: key === 'main' ? 'main' : 'subagent', tokens, askPoint: m?.askPoint ?? 0, charsPerToken: ratioOf(st, $, key, 'compact', await partyChars(st, $, key, e.agentId), m), now: Date.now(), facts: (kept) => factsFor(st.ledger, key, { keptTexts: kept, ...(replyOf !== undefined ? { replyOf } : {}) }), ...heldShown(party, st.config.doneMaxChars), pins: st.config.keepSkills, tool: st.toolNames.forward_compaction, logDir: st.pluginLogDir, ...wakeSwitch(st, key), reason: m === undefined ? { kind: 'reactive' } : { kind: 'ceiling', ceiling: m.ceiling } });
     installed(st, $, key, undefined, signal); // the error line below is said now; no landing waits
     say(st, $, `${said}; a mechanical wake was installed.`, outsideCause(message(error)) ? 'info' : 'error', { event: 'compact', where: 'compactFailed', party: key, decision: 'error', error: message(error), kept: wake.kept, dropped: wake.dropped, skills: wake.skills, storage: wake.storage });
     return passCompaction(st, $, key, 'compactFailed', async () => ({ messages: wake.messages, ...(tokens !== undefined ? { tokensBefore: tokens } : {}) }), signal);
@@ -787,7 +789,7 @@ async function readStep(st: State, $: EngineInterface, e: TurnStepInput, r: Turn
   for (const use of r?.toolUses ?? []) if (use.name === st.toolNames.forward_compaction) (st.calls.set(callKey(use.input), { ...st.calls.get(callKey(use.input)), output: u?.output_tokens ?? undefined, context: readingTokens(u) }), $.ui.invalidate('ui.render'), void guard(st, $, 'tables', () => keepTables(st, $))); // the row of a call this request made draws what Claude Code measured of it (call-row.ts `callRow`)
   if (key === 'main' && e.model !== undefined && (st.mainWindow === undefined || (st.mainModel ?? e.model) !== e.model)) await readMainWindow(st, $, e.model); // not read yet, or after /model
   if (key === 'main') st.mainModel = e.model ?? st.mainModel; else await unlessAborted<unknown>(st.windows.settled(e.model) ?? Promise.resolve(), signal); // the lookup begun beside this step, never past the dispatch's abort
-  st.parties.describe(key, { model: e.model }); await judge(st, $, key);
+  st.parties.describe(key, { model: key === 'main' || e.model === undefined ? e.model : switchOn(st.parties.get(key).held?.modelSwitch, e.model) }); await judge(st, $, key); // a sub-agent is judged on the model its own switch sends
   const windowed = key === 'main' ? undefined : st.parties.windowed(key, windowOf(st, st.parties.get(key).model), marks(st, key)!.ceiling); if (windowed) record(st, $, windowed);
   if (key === 'main') st.pendingCommand = undefined;
   const tokens = readingTokens(u);
@@ -796,7 +798,7 @@ async function readStep(st: State, $: EngineInterface, e: TurnStepInput, r: Turn
   if (unseenCompaction(party.reading, tokens, st.installedSince.has(key))) {
     say(st, $, `forward-compaction: ${party.label}'s context fell from ${k(party.reading!)} to ${k(tokens)} with no compaction this plugin handled (another plugin or Claude Code compacted it).`, 'warning', { event: 'unseen-compaction', where: 'readStep', party: key, before: party.reading, after: tokens });
     st.parties.rebase(key, undefined);
-    if (key === 'main') await switchDecide(st, $, 'readStep', (held) => switchCompacted(held, 'late')); // seen one request late: a switch waiting for it starts nothing
+    await switchDecide(st, $, 'readStep', (held) => switchCompacted(held, 'late', key), key); // seen one request late: a switch waiting for it starts nothing
   }
   const m = marks(st, key), from = party.reading ?? null, absorb = party.absorbNext, floorBefore = party.held?.floor, settlingBefore = party.held?.settling;
   await tablesOf(st, $); land(st, $, key, st.parties.read(key, tokens, m?.start === undefined ? 0 : nudgeLevel(tokens, m.start, m.every)), tokens, u); // with no absolute start a wake's first reading is the new floor: it has no level to absorb
@@ -859,15 +861,13 @@ async function noteWork(st: State, $: EngineInterface, party: PartyKey, e: Recor
   const answered = party === 'main' ? answersOf(String(e.tool), toolInput(e), answer as CallAnswer) : undefined;
   if (answered === undefined) return;
   const at = await $.clock.now(); st.ledger = addEntry(st.ledger, { kind: 'user', party: 'main', at, text: answered.text, answer: answered.said });
-  await keepKept(st, $, 'main');
+  await restoreKept(st, $, 'main');
 }
 
-/** A party's newest prompts and its loaded skills, held by the host for the session (contract.d.ts), so a plugin reload does not lose them; its frontier is kept in its files (disk.ts). */
-async function keepKept(st: State, $: EngineInterface, party: PartyKey): Promise<void> {
-  await restoreKept(st, $, party);
-  const id = `${await (st.sessionId ??= $.session.id())}/${party}`;
-  await $.state.set({ plugin: 'forward-compaction', key: 'prompts', id }, promptsKept(st.ledger, party));
-  await $.state.set({ plugin: 'forward-compaction', key: 'skills', id }, skillsKept(st.ledger, party));
+/** What a restart brings back beyond the frontier, written to the party's folder as it changes (restart.ts `restartKeep`): each party's facts and the plugin's values for it, the session's in main's. */
+async function keepRestart(st: State, $: EngineInterface): Promise<void> {
+  const session = { mainModel: st.mainModel, mainWindow: st.mainWindow, cachePending: st.cachePending, cacheSet: st.cacheSet, apiAsk: st.apiAsk, breakdown: st.breakdown };
+  for (const p of await restartKeep(fsOf($), { parties: st.parties, ledger: st.ledger, sent: st.sent, session, installedSince: st.installedSince, rowKey, ready: (key) => st.restored.get(key as PartyKey) === RESTORED })) say(st, $, `forward-compaction: writing ${p.file} failed: ${p.error}; it is held in memory and written again at the next hook`, 'error', { event: 'frontier-write-failed', where: 'keepRestart', file: p.file, error: p.error });
 }
 
 /** The session's row tables in `$.state` (contract.d.ts `calls`, `cards`, `copies`), read once per process before their first use, so a plugin reload draws every row as before; what this process already holds wins. Resolves false when the read failed, logged and not tried again: the rows then draw as a process that saw nothing draws them, and `keepTables` never writes over what the session kept. */
@@ -890,7 +890,7 @@ async function keepTables(st: State, $: EngineInterface): Promise<void> {
   await $.state.set({ plugin: 'forward-compaction', key: 'cards' }, Object.fromEntries([...st.cards].slice(-TABLE_MAX)), { lasts: 'transcript' });
 }
 
-/** What a party kept before a restart, put back once per process (the first caller's promise, which every other awaits): its prompts and skills from `$.state`, its held frontier from its files; before its first write, so a write never drops it, before its next call is applied, and before its wake. */
+/** What a party kept before a restart, put back once per process (the first caller's promise, which every other awaits), all from its folder: its held frontier, its facts and the plugin's values (restart.ts); before its first write, so a write never drops it, before its next call is applied, and before its wake. */
 const RESTORED = Promise.resolve(); // a party's settled restore in `st.restored`: main's request waits for main's until it is (switchStepOf)
 function restoreKept(st: State, $: EngineInterface, party: PartyKey, signal?: AbortSignal): Promise<void> {
   let restoring = st.restored.get(party); const settled = (): void => void (st.restored.get(party) === restoring && st.restored.set(party, RESTORED)); // a restore cleared by a new conversation marks nothing
@@ -898,12 +898,10 @@ function restoreKept(st: State, $: EngineInterface, party: PartyKey, signal?: Ab
   return untilAborted(restoring, signal, `restoring what ${party} kept`); // the first caller's work: a waiting hook's abort ends its wait (bounded.ts `untilAborted`)
 }
 async function restoreParty(st: State, $: EngineInterface, party: PartyKey): Promise<void> {
-  const id = `${await (st.sessionId ??= $.session.id())}/${party}`;
-  try { // what `$.state` kept and what the files keep are restored apart: a failed `$.state` read is thrown once both were tried, and never leaves the frontier on disk unread
-    const prompts = (await $.state.get({ plugin: 'forward-compaction', key: 'prompts', id })).value; st.ledger = restorePrompts(st.ledger, party, prompts);
-    const skills = (await $.state.get({ plugin: 'forward-compaction', key: 'skills', id })).value; st.ledger = restoreSkills(st.ledger, party, skills);
-    st.parties.restoreJudged(party, (await $.state.get({ plugin: 'forward-compaction', key: 'judged', id })).value);
-  } finally { await restoreHeld(st, $, party, id); }
+  const session = await (st.sessionId ??= $.session.id()), id = `${session}/${party}`; await restoreHeld(st, $, party, id); const parties = st.parties, files = parties.get(party).files; if (files === undefined) return; // no folder: nothing kept; `parties` tells a conversation started over meanwhile
+  const out = await restartFacts(fsOf($), files, party, { ledger: { get: () => st.ledger, set: (ledger) => st.parties === parties && ((st.ledger = ledger), true) }, sent: st.sent, now: await $.clock.now(), earlier: async () => ({ prompts: (await $.state.get({ plugin: 'forward-compaction', key: 'prompts', id })).value as import('../contract').ForwardCompactionPrompt[] | undefined, skills: (await $.state.get({ plugin: 'forward-compaction', key: 'skills', id })).value }), transcript: (before) => restartTranscript((argv, cwd) => $.process.run(argv, { cwd, timeoutMs: 30_000 }), st.configDir, session, party, before) }).catch((error: unknown) => (say(st, $, `forward-compaction: reading the facts recorded for ${party} failed: ${message(error)}; its wake carries what this process records`, 'error', { event: 'facts-read-failed', where: 'restoreParty', party, error: message(error) }), st.parties === parties && (st.ledger = { ...st.ledger, unread: [...(st.ledger.unread ?? []), party] }), { problems: [], backfilled: 0 }));
+  for (const p of out.problems) say(st, $, `forward-compaction: ${files.root}/${p.file} could not be read: ${p.error}; the facts it holds are left out`, 'warning', { event: 'facts-read-failed', where: 'restoreParty', party, file: p.file, error: p.error }); if (out.backfilled > 0) record(st, $, { event: 'facts-backfilled', party, facts: out.backfilled });
+  restartParty(st.parties, party, files, st.ledger); if (party === 'main') { const kept = await restartSession(files, st, () => $.env.get('CLAUDE_CODE_PROMPT_CACHE_TTL')); Object.assign(st, kept.values); for (const k of kept.installedSince) st.installedSince.add(k); if (st.parties === parties) st.ledger = restartShells(st.ledger, (await $.state.get({ plugin: 'forward-compaction', key: 'shells' })).value); }
 }
 /** A party's held frontier, loaded from its files (disk.ts `loadParty`). */
 async function restoreHeld(st: State, $: EngineInterface, party: PartyKey, id: string): Promise<void> {
@@ -911,13 +909,14 @@ async function restoreHeld(st: State, $: EngineInterface, party: PartyKey, id: s
   const state = st.parties.get(party); state.held ??= emptyHeld(), await start(st, $);
   if (st.home === undefined) return warnOnce(st, $, 'restoreHeld', 'frontier-no-home', 'forward-compaction: HOME is unknown, so no frontier is kept on disk: it is held in memory only, and a restart begins it again');
   const dir = await Promise.resolve().then(() => $.session.root()).catch((error: unknown) => (dbg(st, $, 'session.root-failed', { error: message(error) }), ''));
-  const { files, held, problems } = await loadParty(fsOf($), partyRoot(st.home, dir, await st.sessionId!, party), async () => keptOrders((await $.state.get({ plugin: 'forward-compaction', key: 'orders', id }).catch((error: unknown) => (say(st, $, `forward-compaction: reading the orders an earlier build kept for ${party} failed: ${message(error)}; none is numbered from them in this run`, 'error', { event: 'kept-orders-read-failed', where: 'restoreHeld', party, error: message(error) }), { value: undefined }))).value) ?? []);
-  for (const p of problems) say(st, $, `forward-compaction: ${files.root}/${p.file} could not be read: ${p.error}; ${unreadMeans(p.file)}`, 'warning', { event: 'frontier-read-failed', where: 'restoreHeld', party, file: p.file, error: p.error });
+  const { files, held, problems, migrated, unsaved } = await loadParty(fsOf($), partyRoot(st.home, dir, await st.sessionId!, party), async () => keptOrders((await $.state.get({ plugin: 'forward-compaction', key: 'orders', id }).catch((error: unknown) => (say(st, $, `forward-compaction: reading the orders an earlier build kept for ${party} failed: ${message(error)}; none is numbered from them in this run`, 'error', { event: 'kept-orders-read-failed', where: 'restoreHeld', party, error: message(error) }), { value: undefined }))).value) ?? []);
+  for (const p of problems) say(st, $, `forward-compaction: ${files.root}/${p.file} could not be read: ${p.error}; ${unreadMeans(p.file)}`, 'warning', { event: 'frontier-read-failed', where: 'restoreHeld', party, file: p.file, error: p.error }); if (migrated.length > 0) say(st, $, `forward-compaction: ${files.root} held files of the earlier layout newer than the new one (${migrated.join(', ')}): their values were taken and moved to the new layout`, 'warning', { event: 'layout-newer-old', where: 'restoreHeld', party, files: migrated.join(',') });
+  for (const p of unsaved) say(st, $, `forward-compaction: moving ${files.root} to the new layout could not write or remove ${p.file}: ${p.error}; the earlier files stay readable and the move is tried again`, 'error', { event: 'layout-move-failed', where: 'restoreHeld', party, file: p.file, error: p.error });
   Object.assign(state, { files, held });
 }
 
-/** The plugin's file seam (disk.ts `Fs`): the API's read, write and exists, nothing else. */
-function fsOf($: EngineInterface): Fs { return { read: (path) => $.fs.read(path), write: (path, text) => $.fs.write(path, text), exists: (path) => $.fs.exists(path) }; }
+/** The plugin's file seam (disk.ts `Fs`): the API's read, write, exists, rename, remove and stat's mtime, nothing else. */
+function fsOf($: EngineInterface): Fs { return { read: (path) => $.fs.read(path), write: (path, text) => $.fs.write(path, text), exists: (path) => $.fs.exists(path), rename: (from, to) => $.fs.rename(from, to), remove: (path) => $.fs.remove(path), mtime: async (path) => (await $.fs.stat(path)).mtimeMs }; }
 
 /** A turn starts. A sub-agent's later run begins with what woke it (a background child's notification, a coordinator's message): recorded as received. */
 async function noteRun(st: State, $: EngineInterface, e: TurnStartInput): Promise<void> {
@@ -925,7 +924,7 @@ async function noteRun(st: State, $: EngineInterface, e: TurnStartInput): Promis
   const first = key !== 'main' && st.parties.get(key).requests === 0; // the first run begins with the brief, recorded at agent.spawn
   st.parties.newTurn(key);
   const at = key === 'main' || first ? undefined : await $.clock.now(), fact = at === undefined ? undefined : runStartOf(st.ledger, key, e.text, at); // the ledger is read after the wait: the resume's agent.spawn can land during it
-  if (fact !== undefined) (st.ledger = addEntry(st.ledger, fact), await keepKept(st, $, key));
+  if (fact !== undefined) (st.ledger = addEntry(st.ledger, fact), await restoreKept(st, $, key));
 }
 
 /** A row entering a conversation: a wake's facts in main's, hidden where drawn as something else (kept.ts `built`); main's, the user's prompt it is (ledger.ts `enteredOf`), unless it is the copy of one an install kept; one delivered into a running sub-agent mid-turn (a child's return, a coordinator's note), what it received; each recorded once, as it entered. */
@@ -933,8 +932,8 @@ async function noteAppend(st: State, $: EngineInterface, e: SessionAppendInput):
   const now = await $.clock.now(), main = keyOf(e.agentId) === 'main'; await tablesOf(st, $); if (e.door === 'note') return void (main && rowText(e.message).startsWith(WAKE_OPENING.facts) && (st.copies.built(e.uuid), $.ui.invalidate('ui.render'), void guard(st, $, 'tables', () => keepTables(st, $)))); // a wake's facts, drawn as nothing even when Claude Code draws them as a notification they quote (kept.ts `built`)
   const { entry, held, copy } = main ? enteredOf(st.submitted, e, now, st.copies.prompts) : { entry: e.door === 'delivery' ? deliveryOf(e, now) : undefined, held: st.submitted, copy: undefined };
   st.submitted = held; if (copy !== undefined) (st.copies.entered(copy, e.uuid), $.ui.invalidate('ui.render'), void guard(st, $, 'tables', () => keepTables(st, $))); else st.parties.joined(keyOf(e.agentId)); // the row an install kept, appended again, drawn as nothing (kept.ts `KeptCopies`); any other joined the conversation
-  dbg(st, $, main ? 'entry' : 'delivery', { door: e.door, agentId: e.agentId ?? null, origin: originKind(e.origin), uuid: e.uuid, recorded: entry !== undefined, ...(copy !== undefined ? { copy: true } : {}) });
-  if (entry !== undefined) (st.ledger = addEntry(st.ledger, entry), await keepKept(st, $, keyOf(e.agentId)));
+  dbg(st, $, main ? 'entry' : 'delivery', { door: e.door, agentId: e.agentId ?? null, origin: originKind(e.origin), uuid: e.uuid, recorded: entry !== undefined, ...(copy !== undefined ? { copy: true } : {}) }); if (main && e.door === 'command' && rowText(e.message).includes('<local-command-stdout>Set model to')) void switchDecide(st, $, 'session.append', (held) => switchPicked(held)); // the user's own /model pick wins; a cancelled one prints "Kept model as" and changes nothing
+  if (entry !== undefined) (st.ledger = addEntry(st.ledger, entry), await restoreKept(st, $, keyOf(e.agentId)));
 }
 
 /** D5: the party a skill belongs to, from the calls in flight around it (the event names none). */
@@ -943,7 +942,7 @@ async function noteSkill(st: State, $: EngineInterface, e: SkillPromptInput): Pr
   const { party, how } = attributeSkill({ inFlightSkills, pendingCommand: st.pendingCommand, pendingSpawns: st.pendingSpawns, skill: e.skill });
   const at = await $.clock.now(); st.ledger = addEntry(st.ledger, { kind: 'skill', party, at, skill: e.skill, text: e.text, how, ...(pinnedBy(e.frontmatter) ? { keep: true as const } : {}), ...(descriptionOf(e.frontmatter) !== undefined ? { description: descriptionOf(e.frontmatter)! } : {}), ...(e.source !== undefined ? { source: e.source } : {}), ...(e.path !== undefined ? { path: e.path } : {}) });
   record(st, $, { event: 'skill', party, skill: e.skill, how });
-  await keepKept(st, $, party);
+  await restoreKept(st, $, party);
 }
 
 /** A spawned agent's brief is its first fact, and the skills it preloaded become its own; a resume's prompt is a message delivered to it, never its brief. */
@@ -955,13 +954,13 @@ async function noteSpawn(st: State, $: EngineInterface, e: AgentSpawnInput, r: A
   const fact = e.resume !== undefined ? (e.prompt === '' ? undefined : { kind: 'received' as const, party: key, at: await $.clock.now(), origin: 'resume', text: e.prompt }) : { kind: 'brief' as const, party: key, at: await $.clock.now(), text: e.prompt, description: e.description, subagentType: e.subagentType, spawnedBy: st.inFlight.get(e.tool_use_id)?.party ?? 'unknown' };
   st.ledger = resolveSpawn(fact === undefined ? st.ledger : addEntry(e.resume !== undefined ? dropRunStart(st.ledger, key, e.prompt) : st.ledger, fact), e.tool_use_id, id);
   st.knownAgents.set(id, e.subagentType);
-  st.parties.describe(key, { label: `${e.subagentType} ${id.slice(0, 6)}`, type: e.subagentType }); await judge(st, $, key);
-  await keepKept(st, $, key); // its brief, and its preloaded skills filed under the spawn until now
+  st.parties.describe(key, { label: `${e.subagentType} ${id.slice(0, 6)}`, type: e.subagentType, model: r.model }); await judge(st, $, key); await restoreKept(st, $, key); // the spawn resolves its model before its loop asks for its tool list, so an ignored one is never offered forward_compaction (the `tool.offer` hook); then its brief, and its preloaded skills filed under the spawn until now
 }
 
 /** The shells and crons running at a stop, the stopping sub-agent left out: the latest snapshot is a fact of every wake. */
 async function noteShells(st: State, $: EngineInterface, e: Record<string, unknown>, stopping?: string): Promise<void> {
-  const at = await $.clock.now(); st.ledger = addEntry(st.ledger, { kind: 'shells', at, ...shellsOf(e, stopping) });
+  const at = await $.clock.now(), shells = { at, ...shellsOf(e, stopping) }; st.ledger = addEntry(st.ledger, { kind: 'shells', ...shells });
+  await $.state.set({ plugin: 'forward-compaction', key: 'shells' }, shells); // no `lasts`: a plugin reload reads it back (restart.ts `restartShells`), a new process, whose shells are gone, does not
 }
 
 // The install ping's engine, built here so no `$` crosses an import (Claude Code before 2.1.309 refuses that); $.env.get takes only a literal name, so the offline switch's name is spelled here.
@@ -1008,7 +1007,7 @@ export const register: Register = (on: On, options: PluginOptions) => {
     toolNames: {}, toolTries: { forward_compaction: 0, look_back: 0 }, toolDue: { forward_compaction: 0, look_back: 0 }, pendingLost: 0,
     warned: new Set(), logFailures: new Set(),
     pending: [], rowsWriting: 0, levelRowsWriting: 0, levelLinks: 0, levelBatched: 0, levelStall: new LevelStall(), skips: new SkipFold(), levelSkips: new SkipFold(), writing: Promise.resolve(),
-    parties: new Parties(), ledger: newLedger(), restored: new Map(),
+    parties: new Parties(), ledger: newLedger(), sent: new Set(), restored: new Map(),
     inFlight: new Map(), submitted: [], pendingSpawns: new Set(), knownAgents: new Map(), unswitched: new Set(), installedSince: new Set(), calls: new Map(), cards: new Map(), copies: new KeptCopies(), windows: new ModelWindows(),
   };
 
@@ -1023,7 +1022,7 @@ export const register: Register = (on: On, options: PluginOptions) => {
   on('tool.call', async ($, e, next) => {
     dbg(st, $, 'hook', hookRow('tool.call', e));
     if (st.toolNames.look_back !== undefined && e.tool === st.toolNames.look_back) return { result: await answerLookBackTool(st, $, e as Record<string, unknown>, next.signal) };
-    if (st.toolNames.forward_compaction !== undefined && e.tool === st.toolNames.forward_compaction) return { result: experimental(await answerForward(st, $, e as Record<string, unknown>, 'model', next.signal), st.pluginLogDir) };
+    if (st.toolNames.forward_compaction !== undefined && e.tool === st.toolNames.forward_compaction) { const text = await answerForward(st, $, e as Record<string, unknown>, 'model', next.signal); return { result: text.startsWith(IGNORED_CALL) ? text : experimental(text, st.pluginLogDir) }; } // a declined call's text is the whole answer: no issues footer
     await unlessAborted(observeManualLookBack(st, $, e as Record<string, unknown>), next.signal);
     const key = keyOf(e.agentId);
     const id = e.tool_use_id;
@@ -1062,7 +1061,7 @@ export const register: Register = (on: On, options: PluginOptions) => {
     const sent = await switchStepOf(st, $, e, next.signal); // main's request given the model its switch names, a following fork's the same; any other sub-agent's never
     const r = yield* next(sent);
     await guard(st, $, 'turn.step', () => readStep(st, $, e, r, next.signal), e, next.signal);
-    if (sent !== e && keyOf(e.agentId) === 'main' && !next.signal.aborted) await guard(st, $, 'model switch', () => switchApply(st, $, switchAnswered(st.parties.get('main').held?.modelSwitch, e.model, r?.usage?.model ?? undefined), 'turn.step'), undefined, next.signal);
+    const key = keyOf(e.agentId); if (sent !== e && !next.signal.aborted) await guard(st, $, 'model switch', () => switchApply(st, $, switchAnswered(st.parties.get(key).held?.modelSwitch, e.model, r?.usage?.model ?? undefined, key), 'turn.step', key), undefined, next.signal); // the party's own switch: a follow alone has none
     return r;
   });
   // Outside the expanded view a message the wake built folds to one dim line (wake-row.ts `wakeRow`), a forward_compaction call draws what it did (call-row.ts `callRow`) and the copy of a prompt or reply an install kept draws nothing (wake-row.ts `copyRow`); every other row is the engine's.
@@ -1092,6 +1091,7 @@ export const register: Register = (on: On, options: PluginOptions) => {
     return next(e);
   });
 
+  on('tool.offer', async ($, e, next) => { const key = keyOf(e.agentId); let matched: string | undefined; if (e.for === 'list' && e.tool === st.toolNames.forward_compaction) await guard(st, $, 'tool.offer', async () => { await judge(st, $, key, next.signal); matched = st.parties.ignored(key, st.config.ignoreModels); if (matched !== undefined) record(st, $, { event: 'withheld', party: key, tool: e.tool, model: st.parties.get(key).model ?? null, matched }); }, e, next.signal); return matched === undefined ? next(e) : { ...(await next(e)), isOffered: false }; }); // an ignored model never manages its own context, so its loop's model is never shown forward_compaction; a party whose model is not known yet is offered it, and a call (`for: 'call'`) passes to the declined answer (applyForward)
   on('skill.prompt', async ($, e, next) => (await guard(st, $, 'skill.prompt', () => noteSkill(st, $, e), e, next.signal), next(e)));
 
   on('agent.spawn', async ($, e, next) => {

@@ -4,6 +4,7 @@ import { buildWake, COMMANDS_KEPT, forkWake, landedLine, mechanicalWake, recentF
 import { assistant, results, user, type Msg } from './fakes/messages.ts';
 import { wakeRow, type RowNode } from '../plugins/forward-compaction/src/wake-row.ts';
 import { PLUGIN_VERSION } from '../plugins/forward-compaction/src/wake.ts';
+import { PROMPT_WORDS_KEPT } from '../plugins/forward-compaction/src/ledger.ts';
 
 /** A built message as the transcript draws it folded (wake-row.ts): the engine stamps a hook's message `unclassified`. */
 const folded = (m: BuiltMessage): RowNode | undefined => wakeRow({ text: m.text, origin: { kind: 'unclassified' }, isExpanded: false });
@@ -261,7 +262,12 @@ describe('F sections', () => {
     expect(f).toContain('### 2026-10-23T10:00:00.000Z\nfix the parser');
   });
 
-  it('carries the newest ten user messages whole, however much of B they take', () => {
+  it('names the look_back entry of the reply under the time of each prompt it was given for, before the text', () => {
+    const { f } = wakeOf({ f: { user: [{ at: T0, text: 'fix the parser', reply: 114 }, { at: T0 + 1000, text: 'also add tests', answer: 'tests', reply: 190 }, { at: T0 + 2000, text: 'last one' }] } });
+    expect(f).toContain('### 2026-10-23T10:00:00.000Z\n(your reply: look_back entry 114)\nfix the parser\n### 2026-10-23T10:00:01.000Z (the user answering your question)\n(your reply: look_back entry 190)\nalso add tests\n### 2026-10-23T10:00:02.000Z\nlast one');
+  });
+
+  it('carries the user messages whole, however much of B they take', () => {
     const user = Array.from({ length: 5 }, (_, i) => ({ at: T0 + i * 1000, text: `p${i} ${'w'.repeat(3000)}` }));
     const { f } = wakeOf({ askPoint: 2000, f: { user } });
     expect(f).toContain("## The user's messages, oldest first (5 of 5 recorded)");
@@ -269,32 +275,34 @@ describe('F sections', () => {
     expect(f.indexOf('p3 ')).toBeLessThan(f.indexOf('p4 '));
   });
 
-  it('carries at most the newest ten user messages, and counts the older ones left out', () => {
-    const user = Array.from({ length: 12 }, (_, i) => ({ at: T0 + i * 1000, text: `ask${i}.` }));
+  it('carries the newest user messages that fit the word budget whole, and counts the older ones left out', () => {
+    const w = (n: number, tag: string) => `${tag} ${'w '.repeat(n - 1)}`.trim();
+    const user = [{ at: T0, text: w(3, 'ask0') }, { at: T0 + 1000, text: w(PROMPT_WORDS_KEPT - 5, 'ask1') }, { at: T0 + 2000, text: w(5, 'ask2') }, { at: T0 + 3000, text: w(6, 'ask3') }];
     const { f } = wakeOf({ f: { user } });
-    expect(f).toContain("## The user's messages, oldest first (10 of 12 recorded; the 2 oldest recorded are not carried: look_back finds them)");
-    expect(f).toContain('ask2.');
-    expect(f).toContain('ask11.');
-    expect(f).not.toContain('ask1.');
+    expect(f).toContain("## The user's messages, oldest first (2 of 4 recorded; the 2 oldest recorded are not carried: look_back finds them)");
+    expect(f).toContain(w(5, 'ask2'));
+    expect(f).toContain(w(6, 'ask3'));
+    expect(f).not.toContain('ask1');
+    expect(f).not.toContain('ask0');
   });
 
-  it('carries every answer to a question beside the ten newest typed messages, each marked as an answer', () => {
+  it('carries every answer to a question beside the typed messages that fit, each marked as an answer', () => {
     const answer = { at: T0, text: 'Which quote?\nAnswer: Segment', answer: 'Segment' };
-    const user = [answer, ...Array.from({ length: 11 }, (_, i) => ({ at: T0 + (i + 1) * 1000, text: `ask${i}.` }))];
+    const user = [answer, { at: T0 + 1000, text: `ask0 ${'w '.repeat(PROMPT_WORDS_KEPT)}` }, { at: T0 + 2000, text: 'ask1.' }];
     const { f } = wakeOf({ f: { user } });
-    expect(f).toContain("## The user's messages, oldest first (11 of 12 recorded, 1 of them answering your questions; the 1 oldest recorded are not carried: look_back finds them)");
+    expect(f).toContain("## The user's messages, oldest first (2 of 3 recorded, 1 of them answering your questions; the 1 oldest recorded are not carried: look_back finds them)");
     expect(f).toContain('### 2026-10-23T10:00:00.000Z (the user answering your question)\nWhich quote?\nAnswer: Segment');
-    expect(f).not.toContain('ask0.');
-    expect(f).toContain('ask10.');
+    expect(f).not.toContain('ask0');
+    expect(f).toContain('ask1.');
   });
 
-  it("carries at most a sub-agent's newest ten coordinator messages, and counts the older ones", () => {
-    const received = Array.from({ length: 12 }, (_, i) => ({ at: T0 + i * 1000, origin: 'coordinator', text: `note${i}.` }));
+  it("carries a sub-agent's newest coordinator messages that fit the word budget, and counts the older ones", () => {
+    const received = Array.from({ length: 4 }, (_, i) => ({ at: T0 + i * 1000, origin: 'coordinator', text: `note${i}. ${'w '.repeat(PROMPT_WORDS_KEPT / 2 - 1)}`.trim() }));
     const w = mechanicalWake({ ...base, messages: [user('a'), assistant('b')], party: 'subagent', facts: facts({ brief: { text: 'brief' }, received }), reason: { kind: 'ceiling', ceiling: 120_000 } });
     const f = (w.messages[2] as BuiltMessage).text; // after the start: its first message and the end line
-    expect(f).toContain('## Messages delivered to you\n(2 older not carried)');
+    expect(f).toContain('## Messages delivered to you\n(2 older not carried)\n### ');
     expect(f).toContain('note2.');
-    expect(f).toContain('note11.');
+    expect(f).toContain('note3.');
     expect(f).not.toContain('note1.');
   });
 
@@ -360,7 +368,8 @@ describe('F sections', () => {
   });
 
   it('adds the resume line only on resume', () => {
-    expect(wakeOf({ f: { startedAt: T0, startReason: 'resume' } }).f).toContain('The ledger started at 2026-10-23T10:00:00.000Z when this process resumed; anything earlier is not recorded.');
+    expect(wakeOf({ f: { startedAt: T0, startReason: 'resume' } }).f).toContain('This process resumed at 2026-10-23T10:00:00.000Z; the facts recorded before it were read back from disk, or once from the transcript for a chat begun on an earlier build.');
+    expect(wakeOf({ f: { startedAt: T0, startReason: 'resume', unread: true } }).f).toContain('This process resumed at 2026-10-23T10:00:00.000Z; the facts recorded before it could not be read back, so this record holds only what came after.');
     expect(wakeOf({ f: { startedAt: T0, startReason: 'startup' } }).f).not.toContain('resumed');
   });
 
@@ -376,10 +385,11 @@ describe('F sections', () => {
     expect(wakeOf({}, 'subagent').f).toContain('(not recorded: this agent was spawned before forward-compaction started in this process)');
   });
 
-  it("gives a sub-agent its coordinator's messages and main its notifications, newest first within 5% of B", () => {
+  it("gives a sub-agent its coordinator's messages by the word budget whatever B, and main its notifications within 5% of B", () => {
     const entries = Array.from({ length: 4 }, (_, i) => ({ at: T0 + i * 1000, origin: 'coordinator', text: `c${i} ${'k'.repeat(100)}` }));
     const sub = wakeOf({ askPoint: 2000, f: { received: entries } }, 'subagent').f;
-    expect(sub).toContain('## Messages delivered to you\n(3 older not carried)\n### 2026-10-23T10:00:03.000Z (coordinator)\nc3 ');
+    expect(sub).toContain('## Messages delivered to you\n### 2026-10-23T10:00:00.000Z (coordinator)\nc0 ');
+    expect(sub).toContain('### 2026-10-23T10:00:03.000Z (coordinator)\nc3 ' + 'k'.repeat(100));
     const main = wakeOf({ f: { notices: [{ at: T0, origin: 'task-notification', text: '<task-notification>done</task-notification>' }] } }).f;
     expect(main).toContain('## Notifications delivered to you\n### 2026-10-23T10:00:00.000Z (task-notification)\n<task-notification>done</task-notification>');
   });
@@ -740,7 +750,7 @@ describe('the plan file and plan mode, when the session has them, ride in every 
   });
 });
 
-describe("main's wake names the model its requests go out on while a switch is armed or active", () => {
+describe("a wake names the model its party's requests go out on while its own switch is armed or active", () => {
   const call = assistant('go', [{ id: 't9', tool: 'fc' }]);
   const messages = [user('switch to sonnet'), call, results(['t9', 'stored'])];
   const LINE = "## Your model\nYour requests go out on claude-sonnet-5-5. Claude Code's environment text, header and /model still name claude-opus-5-5: that is the session's setting, not the model answering you.";
@@ -763,7 +773,8 @@ describe("main's wake names the model its requests go out on while a switch is a
     ['main, pending and not armed', 'main', unarmed, undefined],
     ['main, the switch ended', 'main', ended, undefined],
     ['main, no switch', 'main', undefined, undefined],
-    ["a sub-agent, main's switch active", 'subagent', answered, undefined],
+    ["a sub-agent, its own switch active and answered", 'subagent', answered, LINE],
+    ['a sub-agent, no switch of its own', 'subagent', undefined, undefined],
   ];
   it.each(wakes.flatMap(([name, wake]) => cases.map(([label, party, sw, section]) => [`${name}: ${label}`, wake, party, sw, section] as const)))('%s', (_, wake, party, sw, section) => {
     const f = wake(party, sw);

@@ -45,7 +45,8 @@ const WHERE = 'what only a later step reads goes in storage, and so does every b
 const ARGS = `with objective, next and what the rest of the work needs added to orders, decisions, done, remaining and findings; ${WHERE}`;
 const CHANGED = `with only what changed since your last frontier, by item number: remove what is finished, lifted or wrong, edit what changed, add what is new; ${WHERE}`;
 const FINISH = 'If the whole work finishes first, call it with the final report passed as reply, the finished steps removed from remaining, what the next turn needs added to done and findings, and next naming what follows the report: the call delivers the report as your final message and ends the turn.';
-const END = 'No such tool? Carry on.';
+const END = `Only if ${TOOL} is missing from your tools, carry on without it.`;
+const lastText = (size: string, how: string, limit?: string): string => `context ${size}${limit === undefined ? '' : `, the plugin's limit ${limit}`}. Last notice: call ${TOOL} now, before your next reply or tool call; a reply you have ready goes in it as reply. Without it the plugin compacts this context itself${limit === undefined ? '' : ` at ${limit}`}, with no frontier from you: you wake on its recorded facts alone, and every finding, edit and open question you have not stored is gone. Send it ${how}.`;
 
 describe('nudgeText (R29)', () => {
   it('gives every notice since the last compaction its own text, each firmer than the one before', () => {
@@ -71,22 +72,23 @@ describe('nudgeText (R29)', () => {
 
   it('is the first notice to a main that holds no frontier when only the size is given, with the exact text', () => {
     expect(nudgeText({ tokens: 55_400 })).toBe(
-      'forward-compaction: context 55k and increasing. A compaction drops what you have read, so reading done just before one is done twice: once the step in hand has its result saved and checked, and before you read for the next step, call mcp__forward-compaction__forward_compaction with objective, next and what the rest of the work needs added to orders, decisions, done, remaining and findings; what only a later step reads goes in storage, and so does every brief you sent an agent, whole, and any command recipe or result table you may need again word for word (its value in storage.add); load_files only what the next step reads, a long file by its line range. If the whole work finishes first, call it with the final report passed as reply, the finished steps removed from remaining, what the next turn needs added to done and findings, and next naming what follows the report: the call delivers the report as your final message and ends the turn. No such tool? Carry on.',
+      'forward-compaction: context 55k and increasing. A compaction drops what you have read, so reading done just before one is done twice: once the step in hand has its result saved and checked, and before you read for the next step, call mcp__forward-compaction__forward_compaction with objective, next and what the rest of the work needs added to orders, decisions, done, remaining and findings; what only a later step reads goes in storage, and so does every brief you sent an agent, whole, and any command recipe or result table you may need again word for word (its value in storage.add); load_files only what the next step reads, a long file by its line range. If the whole work finishes first, call it with the final report passed as reply, the finished steps removed from remaining, what the next turn needs added to done and findings, and next naming what follows the report: the call delivers the report as your final message and ends the turn. Only if mcp__forward-compaction__forward_compaction is missing from your tools, carry on without it.',
     );
   });
 
   it('asks a party that holds a frontier for its changes by item number, in every notice and with the exact text', () => {
     expect(nudgeText({ tokens: 55_400, held: true })).toBe(
-      'forward-compaction: context 55k and increasing. A compaction drops what you have read, so reading done just before one is done twice: once the step in hand has its result saved and checked, and before you read for the next step, call mcp__forward-compaction__forward_compaction with only what changed since your last frontier, by item number: remove what is finished, lifted or wrong, edit what changed, add what is new; what only a later step reads goes in storage, and so does every brief you sent an agent, whole, and any command recipe or result table you may need again word for word (its value in storage.add); load_files only what the next step reads, a long file by its line range. If the whole work finishes first, call it with the final report passed as reply, the finished steps removed from remaining, what the next turn needs added to done and findings, and next naming what follows the report: the call delivers the report as your final message and ends the turn. No such tool? Carry on.',
+      'forward-compaction: context 55k and increasing. A compaction drops what you have read, so reading done just before one is done twice: once the step in hand has its result saved and checked, and before you read for the next step, call mcp__forward-compaction__forward_compaction with only what changed since your last frontier, by item number: remove what is finished, lifted or wrong, edit what changed, add what is new; what only a later step reads goes in storage, and so does every brief you sent an agent, whole, and any command recipe or result table you may need again word for word (its value in storage.add); load_files only what the next step reads, a long file by its line range. If the whole work finishes first, call it with the final report passed as reply, the finished steps removed from remaining, what the next turn needs added to done and findings, and next naming what follows the report: the call delivers the report as your final message and ends the turn. Only if mcp__forward-compaction__forward_compaction is missing from your tools, carry on without it.',
     );
     expect(nudgeText({ tokens: 55_400, held: true, notice: 4 })).toBe(`forward-compaction: context 55k. Compact now: your next call is ${TOOL} ${CHANGED}. An unfinished step goes in remaining and next: a frontier needs no finished step. ${END}`);
-    expect(nudgeText({ tokens: 213_000, held: true, last: true })).toBe(`forward-compaction: context 213k. Last notice: the plugin compacts this context itself before another comes, with no frontier from you, and you wake on its recorded facts alone. To wake on your own account of the work, call ${TOOL} ${CHANGED} now. ${END}`);
+    expect(nudgeText({ tokens: 213_000, held: true, last: true })).toBe(`forward-compaction: ${lastText('213k', CHANGED)} ${END}`);
   });
 
   it('names what the plugin does next in the last notice before the ceiling, whatever its count or party', () => {
-    const last = `forward-compaction: context 213k. Last notice: the plugin compacts this context itself before another comes, with no frontier from you, and you wake on its recorded facts alone. To wake on your own account of the work, call ${TOOL} ${ARGS} now. ${END}`;
+    const last = `forward-compaction: ${lastText('213k', ARGS)} ${END}`;
     expect(nudgeText({ tokens: 213_000, notice: 1, last: true })).toBe(last);
     expect(nudgeText({ tokens: 213_000, party: 'subagent', notice: 4, last: true })).toBe(last);
+    expect(nudgeText({ tokens: 213_000, notice: 4, last: true, ceiling: 240_000 })).toBe(`forward-compaction: ${lastText('213k', ARGS, '240k')} ${END}`);
   });
 
   it('names the storage folder when the party has one, so a later step\'s material is written there once and listed by name', () => {
@@ -97,7 +99,7 @@ describe('nudgeText (R29)', () => {
 
   it('names the registered tool, so a -dev copy is called by its own name', () => {
     expect(nudgeText({ tokens: 213_000, tool: DEV_TOOL, notice: 4 })).toBe(
-      `forward-compaction: context 213k. Compact now: your next call is ${DEV_TOOL} ${ARGS}. An unfinished step goes in remaining and next: a frontier needs no finished step. ${END}`,
+      `forward-compaction: context 213k. Compact now: your next call is ${DEV_TOOL} ${ARGS}. An unfinished step goes in remaining and next: a frontier needs no finished step. Only if ${DEV_TOOL} is missing from your tools, carry on without it.`,
     );
   });
 });
@@ -105,13 +107,13 @@ describe('nudgeText (R29)', () => {
 describe('finishText', () => {
   it('tells main, with the exact text, to compact when the whole work is finished, before the final report', () => {
     expect(finishText({ tokens: 126_800 })).toBe(
-      'forward-compaction: context 127k. Nothing to do yet. When the whole work is finished, call mcp__forward-compaction__forward_compaction with your final report passed as reply, so the user\'s reply meets a small context: the finished steps removed from remaining, what the next turn needs added to done and findings, and next naming what follows the report. The call delivers the report as your final message and ends the turn. No such tool? Carry on.',
+      'forward-compaction: context 127k. Nothing to do yet. When the whole work is finished, call mcp__forward-compaction__forward_compaction with your final report passed as reply, so the user\'s reply meets a small context: the finished steps removed from remaining, what the next turn needs added to done and findings, and next naming what follows the report. The call delivers the report as your final message and ends the turn. Only if mcp__forward-compaction__forward_compaction is missing from your tools, carry on without it.',
     );
   });
 
   it('names the registered tool', () => {
     expect(finishText({ tokens: 100_000, tool: DEV_TOOL })).toBe(
-      `forward-compaction: context 100k. Nothing to do yet. When the whole work is finished, call ${DEV_TOOL} with your final report passed as reply, so the user's reply meets a small context: the finished steps removed from remaining, what the next turn needs added to done and findings, and next naming what follows the report. The call delivers the report as your final message and ends the turn. No such tool? Carry on.`,
+      `forward-compaction: context 100k. Nothing to do yet. When the whole work is finished, call ${DEV_TOOL} with your final report passed as reply, so the user's reply meets a small context: the finished steps removed from remaining, what the next turn needs added to done and findings, and next naming what follows the report. The call delivers the report as your final message and ends the turn. Only if ${DEV_TOOL} is missing from your tools, carry on without it.`,
     );
   });
 });
@@ -130,7 +132,7 @@ describe('noticeFor', () => {
 
   it('sends the finish notice once to a party with a finish start, and none to one without', () => {
     const parties = new Parties();
-    const text = 'forward-compaction: context 120k. Nothing to do yet. When the whole work is finished, call mcp__forward-compaction__forward_compaction with your final report passed as reply, so the user\'s reply meets a small context: the finished steps removed from remaining, what the next turn needs added to done and findings, and next naming what follows the report. The call delivers the report as your final message and ends the turn. No such tool? Carry on.';
+    const text = 'forward-compaction: context 120k. Nothing to do yet. When the whole work is finished, call mcp__forward-compaction__forward_compaction with your final report passed as reply, so the user\'s reply meets a small context: the finished steps removed from remaining, what the next turn needs added to done and findings, and next naming what follows the report. The call delivers the report as your final message and ends the turn. Only if mcp__forward-compaction__forward_compaction is missing from your tools, carry on without it.';
     expect(noticeFor(parties, 'main', 120_000, MARKS, ['haiku'])).toEqual({ level: 0, withheld: 'below-start', sent: { row: { event: 'finish-notice', party: 'main', tokens: 120_000, start: 100_000 }, text } });
     expect(noticeFor(parties, 'main', 130_000, MARKS, ['haiku'])).toEqual({ level: 0, withheld: 'below-start' });
     expect(noticeFor(new Parties(), 'agent:a1', 120_000, { start: 150_000, every: 50_000, ceiling: 600_000 }, ['haiku'])).toEqual({ level: 0, withheld: 'below-start' });
@@ -140,12 +142,12 @@ describe('noticeFor', () => {
     const parties = new Parties();
     expect(noticeFor(parties, 'agent:a1', 160_000, MARKS, ['haiku'], DEV_TOOL)).toEqual({
       level: 1,
-      sent: { row: { event: 'nudge', party: 'agent:a1', level: 1, notice: 1, last: false, tokens: 160_000, start: 150_000, every: 50_000 }, text: `forward-compaction: context 160k and increasing. A compaction drops what you have read, so reading done just before one is done twice: once the step in hand has its result saved and checked, and before you read for the next step, call ${DEV_TOOL} ${ARGS}. Skip it if all your work ends within a few calls. ${END}` },
+      sent: { row: { event: 'nudge', party: 'agent:a1', level: 1, notice: 1, last: false, tokens: 160_000, start: 150_000, every: 50_000 }, text: `forward-compaction: context 160k and increasing. A compaction drops what you have read, so reading done just before one is done twice: once the step in hand has its result saved and checked, and before you read for the next step, call ${DEV_TOOL} ${ARGS}. Skip it if all your work ends within a few calls. Only if ${DEV_TOOL} is missing from your tools, carry on without it.` },
     });
     expect(noticeFor(parties, 'agent:a1', 170_000, MARKS, ['haiku'])).toEqual({ level: 1, withheld: 'not-due' });
     expect(noticeFor(parties, 'agent:a1', 550_000, MARKS, ['haiku'])).toEqual({
       level: 9,
-      sent: { row: { event: 'nudge', party: 'agent:a1', level: 9, notice: 2, last: true, tokens: 550_000, start: 150_000, every: 50_000 }, text: `forward-compaction: context 550k. Last notice: the plugin compacts this context itself before another comes, with no frontier from you, and you wake on its recorded facts alone. To wake on your own account of the work, call ${TOOL} ${ARGS} now. ${END}` },
+      sent: { row: { event: 'nudge', party: 'agent:a1', level: 9, notice: 2, last: true, tokens: 550_000, start: 150_000, every: 50_000 }, text: `forward-compaction: ${lastText('550k', ARGS, '600k')} ${END}` },
     });
   });
 
@@ -179,21 +181,20 @@ describe('noticeFor', () => {
 });
 
 describe('k', () => {
-  it('callCompacts judges a call by the marks the party\'s notices go by: its nudge start, its working room above its floor when one is set, main\'s finish start; no marks and an ignored model are not judged; a sub-agent of a type the host names compacts at any size', () => {
+  it('callCompacts judges a call by the marks the party\'s notices go by: its nudge start, its working room above its floor when one is set, main\'s finish start; no marks are not judged; a sub-agent of a type the host names compacts at any size', () => {
     const START = { start: 165_000, every: 65_000, ceiling: 800_000 }, ROOM = { ...START, every: 15_000, room: 60_000 }, MAIN = { start: 200_000, every: 50_000, ceiling: 600_000, finish: 100_000 };
-    const at = (key: string, floor: number, tokens: number, marks: typeof START & { room?: number; finish?: number } | undefined, model?: string, type?: string) => {
+    const at = (key: string, floor: number, tokens: number, marks: typeof START & { room?: number; finish?: number } | undefined, type?: string) => {
       const parties = new Parties();
-      if (model !== undefined) parties.describe(key, { model });
       if (type !== undefined) parties.describe(key, { type });
       parties.read(key, floor);
       parties.read(key, tokens);
-      return callCompacts(parties, key, tokens, marks, ['haiku'], ['Explore', 'flights:lander']);
+      return callCompacts(parties, key, tokens, marks, ['Explore', 'flights:lander']);
     };
     expect([164_999, 165_000].map((tokens) => at('agent:a1', 42_000, tokens, START))).toEqual([false, true]);
     expect([101_999, 102_000].map((tokens) => at('agent:a1', 42_000, tokens, ROOM))).toEqual([false, true]);
     expect([107_999, 108_000].map((tokens) => at('main', 58_000, tokens, MAIN))).toEqual([false, true]);
-    expect([at('agent:a1', 42_000, 43_000, undefined), at('agent:a1', 42_000, 43_000, START, 'claude-haiku-4-5'), at('agent:a1', 42_000, 43_000, START, 'claude-sonnet-4-5')]).toEqual([true, true, false]);
-    expect([at('agent:a1', 42_000, 43_000, START, undefined, 'flights:lander'), at('agent:a1', 42_000, 43_000, START, undefined, 'flights:foreman')]).toEqual([true, false]);
+    expect([at('agent:a1', 42_000, 43_000, undefined), at('agent:a1', 42_000, 43_000, START)]).toEqual([true, false]);
+    expect([at('agent:a1', 42_000, 43_000, START, 'flights:lander'), at('agent:a1', 42_000, 43_000, START, 'flights:foreman')]).toEqual([true, false]);
   });
 
   it('prints thousands as k and a million or more as M with at most one decimal', () => {

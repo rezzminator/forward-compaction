@@ -107,6 +107,16 @@ const topLevelBoundary = String.raw`checked 0 awk '
 export function boundaryArgv(file: string): string[] {
   return ['sh', '-c', `${checked}checked 1 grep -a -n '"subtype":"compact_boundary"' "$1" | ${topLevelBoundary} | checked 0 tail -n 1${finish}`, 'sh', file];
 }
+/**
+ * One page of the transcript's conversation rows from line `from` on (`{"parentUuid"…` rows: messages, attachments and
+ * compaction boundaries, never Claude Code's request copies), numbered, images emptied, while the page fits 3,000,000 bytes;
+ * a row over that alone is printed as an `oversized` record. A page that stops early ends `@next:{line}`, the line the next
+ * page starts at. Every line is read, so no stage upstream is cut off mid-write (ledger-rebuild.ts `transcriptEntries`).
+ */
+export function pageArgv(file: string, from: number): string[] {
+  const page = `checked 0 env LC_ALL=C awk '{ if (more) next; n += length($0) + 1; if (n > 3000000 && printed) { more = $0; sub(/:.*/, "", more); next } if (length($0) > 3000000) { s = $0; sub(/:.*/, "", s); print s ":{\"type\":\"oversized\"}" } else print; printed = 1 } END { if (more) print "@next:" more }'`;
+  return ['sh', '-c', `${checked}checked 0 env LC_ALL=C awk -v from="$2" 'NR >= from && /^\{"parentUuid"/ { print NR ":" $0 }' "$1" | ${STRIP_IMAGES} | ${page}${finish}`, 'sh', file, String(from)];
+}
 export function entryArgv(file: string, entry: number): string[] {
   return ['sh', '-c', `${checked}checked 0 sed -n "\${2}{s/^/\${2}:/;p;q;}" "$1"${finish}`, 'sh', file, String(entry)];
 }
@@ -137,7 +147,8 @@ export function boundaryLine(stdout: string): number | undefined {
 }
 
 type ToolUse = { id: string; name: string };
-export type LookBackEntry = { line: number; time: string; kind: string; text: string; uses: ToolUse[]; results: string[]; warnings: string[] };
+/** `at`: the entry's `timestamp` in ms, when it has one; `record`: the line's whole JSON object, for a reader that needs its fields (ledger-rebuild.ts). */
+export type LookBackEntry = { line: number; time: string; kind: string; text: string; uses: ToolUse[]; results: string[]; warnings: string[]; at?: number; record?: Record<string, unknown> };
 const object = (v: unknown): Record<string, unknown> | undefined => v !== null && typeof v === 'object' && !Array.isArray(v) ? v as Record<string, unknown> : undefined;
 function readable(content: unknown, uses: ToolUse[], results: string[], warnings: string[]): string {
   if (typeof content === 'string') return content;
@@ -179,7 +190,8 @@ export function parseEntries(stdout: string): LookBackEntry[] {
     const r = object(data);
     const msg = object(r?.message);
     const role = r?.type ?? msg?.role;
-    if (typeof r?.timestamp === 'string' && Number.isFinite(Date.parse(r.timestamp))) e.time = new Date(r.timestamp).toISOString().slice(0, 16).replace('T', ' ');
+    if (r !== undefined) e.record = r;
+    if (typeof r?.timestamp === 'string' && Number.isFinite(Date.parse(r.timestamp))) (e.at = Date.parse(r.timestamp)), (e.time = new Date(r.timestamp).toISOString().slice(0, 16).replace('T', ' '));
     if (r?.type === 'attachment') return attachmentEntry(e, object(r.attachment));
     if (r?.type === 'queue-operation' && r.operation === 'enqueue' && typeof r.content === 'string') { e.kind = 'queued prompt'; e.text = r.content; return e; }
     if (typeof r?.type === 'string' && (BOOKKEEPING.has(r.type) || (r.type === 'system' && typeof r.content !== 'string'))) {

@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import {
-  promptsKept, restorePrompts, PROMPTS_KEPT, skillsKept, restoreSkills,
+  restorePrompts, keptSaid, PROMPT_WORDS_KEPT, wordsOf, newestWithinWords, restoreSkills,
   PERSON_ORIGINS, SUBMITTED_HELD, addEntry, attributeSkill, deliveryOf, enteredOf, factsFor, dropRunStart, holdSubmitted, isUserOrigin, markStart, newLedger, resolveSpawn, runStartOf, shellsOf,
-  type EntryInput, type Ledger, type PartyKey, type Submitted,
+  type EntryInput, type Ledger, type PartyKey, type Submitted, type UserEntry,
 } from '../plugins/forward-compaction/src/ledger.ts';
 
 const user = (text: string, at = 1): EntryInput => ({ kind: 'user', party: 'main', text, at });
@@ -257,6 +257,14 @@ describe('factsFor', () => {
     expect(a1.notices).toEqual([]);
   });
 
+  it("names the entry of main's reply on each prompt, unless its words are in the kept tail or the reply is unknown", () => {
+    const ledger = build(user('ask a', 1), user('ask b', 2), user('ask c', 3));
+    const replies: Record<string, { line: number; text: string }> = { 'ask a': { line: 7, text: 'answer one' }, 'ask b': { line: 9, text: 'answer two' } };
+    const replyOf = (e: { text: string }) => replies[e.text];
+    expect(factsFor(ledger, 'main', { keptTexts: ['the tail holds: answer two'], replyOf }).user.map((e) => [e.text, e.reply])).toEqual([['ask a', 7], ['ask b', undefined], ['ask c', undefined]]);
+    expect(factsFor(ledger, 'main', none).user.map((e) => e.reply)).toEqual([undefined, undefined, undefined]);
+  });
+
   it('gives a sub-agent its own brief and no other', () => {
     const brief = (id: string, text: string): EntryInput => ({
       kind: 'brief', party: `agent:${id}`, text, subagentType: 'general-purpose', description: 'd', spawnedBy: 'main', at: 1,
@@ -367,24 +375,34 @@ describe('shellsOf', () => {
   });
 });
 
-describe('the prompts kept across a plugin reload', () => {
+describe('the prompts kept by the word budget, and the ones an earlier build kept put back', () => {
   const said = (n: number) => Array.from({ length: n }, (_, i) => i).reduce((l, i) => addEntry(l, { kind: 'user', party: 'main', at: i, text: `m${i}`, ...(i === 0 ? { command: 'god-speed' } : {}) }), newLedger());
-  const agent = (n: number) => Array.from({ length: n }, (_, i) => i).reduce(
-    (l, i) => addEntry(l, { kind: 'received', party: 'agent:a1', at: 100 + i, origin: 'coordinator', text: `r${i}` }),
-    addEntry(newLedger(), { kind: 'brief', party: 'agent:a1', at: 1, text: 'the brief', subagentType: 'general-purpose', spawnedBy: 'main' }),
-  );
 
-  it("keeps main's newest ten messages, oldest first, with their command", () => {
-    expect(PROMPTS_KEPT).toBe(10);
-    expect(promptsKept(said(12), 'main').map((p) => p.text)).toEqual(['m2', 'm3', 'm4', 'm5', 'm6', 'm7', 'm8', 'm9', 'm10', 'm11']);
-    expect(promptsKept(said(1), 'main')).toEqual([{ kind: 'user', at: 0, text: 'm0', command: 'god-speed' }]);
+  it('counts words as runs of non-space characters', () => {
+    expect([wordsOf(''), wordsOf('  \n '), wordsOf('one'), wordsOf(' a  b\nc\td ')]).toEqual([0, 0, 1, 4]);
   });
 
-  it("keeps a sub-agent's brief and its coordinator's newest ten, and no other party's", () => {
-    const kept = promptsKept(agent(12), 'agent:a1');
-    expect(kept.map((p) => p.text)).toEqual(['the brief', 'r2', 'r3', 'r4', 'r5', 'r6', 'r7', 'r8', 'r9', 'r10', 'r11']);
-    expect(kept[0]).toEqual({ kind: 'brief', at: 1, text: 'the brief', subagentType: 'general-purpose', spawnedBy: 'main' });
-    expect(promptsKept(agent(2), 'main')).toEqual([]);
+  const B = PROMPT_WORDS_KEPT;
+  const words = (n: number, tag: string): string => Array.from({ length: n }, (_, i) => (i === 0 ? tag : 'w')).join(' ');
+  const budget: { name: string; sizes: number[]; kept: number[] }[] = [
+    { name: 'the older ones add up to exactly the budget', sizes: [B - 5, 5], kept: [0, 1] },
+    { name: 'the older ones are one word over the budget', sizes: [B - 4, 5], kept: [1] },
+    { name: 'the older ones are one word under the budget', sizes: [B - 6, 5], kept: [0, 1] },
+    { name: 'the newest alone is over the budget', sizes: [3, B + 50], kept: [1] },
+    { name: 'a short older one lies beyond an overflowing one', sizes: [2, B - 1, 5], kept: [2] },
+    { name: 'the walk keeps every one while the total fits', sizes: [10, 20, 30], kept: [0, 1, 2] },
+  ];
+  it.each(budget)('keeps the newest whole while the words fit: $name', ({ sizes, kept }) => {
+    const l = sizes.reduce((acc, n, i) => addEntry(acc, { kind: 'user', party: 'main', at: i, text: words(n, `p${i}`) }), newLedger());
+    const said = keptSaid(l.entries as UserEntry[]);
+    expect(said.map((p) => p.text.split(' ')[0])).toEqual(kept.map((i) => `p${i}`));
+    expect(said.map((p) => wordsOf(p.text))).toEqual(kept.map((i) => sizes[i]));
+  });
+
+  it('applies the same selection to a list of messages, the newest whole', () => {
+    const items = [{ text: words(2, 'a') }, { text: words(B - 1, 'b') }, { text: words(1, 'c') }];
+    expect(newestWithinWords(items).map((m) => m.text.split(' ')[0])).toEqual(['b', 'c']);
+    expect(newestWithinWords([])).toEqual([]);
   });
 
   it('puts them back ahead of what was recorded since, each once, leaving out anything else', () => {
@@ -395,7 +413,7 @@ describe('the prompts kept across a plugin reload', () => {
   });
 
   it("puts a sub-agent's brief back only when it has none, and its coordinator's messages under it", () => {
-    const back = restorePrompts(newLedger(), 'agent:a1', promptsKept(agent(2), 'agent:a1'));
+    const back = restorePrompts(newLedger(), 'agent:a1', [{ kind: 'brief', at: 1, text: 'the brief', subagentType: 'general-purpose', spawnedBy: 'main' }, { kind: 'received', at: 100, origin: 'coordinator', text: 'r0' }, { kind: 'received', at: 101, origin: 'coordinator', text: 'r1' }]);
     const facts = factsFor(back, 'agent:a1', { keptTexts: [] });
     expect(facts.brief?.text).toBe('the brief');
     expect(facts.received.map((r) => [r.text, r.origin])).toEqual([['r0', 'coordinator'], ['r1', 'coordinator']]);
@@ -408,26 +426,20 @@ describe('the prompts kept across a plugin reload', () => {
     expect(restorePrompts(own, 'main', undefined)).toBe(own);
     expect(restorePrompts(own, 'main', { at: 1 })).toBe(own);
   });
-  it('keeps every answer to a question, however old, besides the ten newest typed messages', () => {
-    const answer: EntryInput = { kind: 'user', party: 'main', at: 0, text: 'Which quote?\nAnswer: Segment', answer: 'Segment' };
-    const l = build(answer, ...Array.from({ length: 11 }, (_, i) => user(`m${i}`, i + 1)));
-    expect(promptsKept(l, 'main').map((p) => p.text)).toEqual(['Which quote?\nAnswer: Segment', 'm1', 'm2', 'm3', 'm4', 'm5', 'm6', 'm7', 'm8', 'm9', 'm10']);
-    const back = restorePrompts(newLedger(), 'main', promptsKept(l, 'main'));
-    expect(back.entries[0]).toMatchObject({ kind: 'user', text: 'Which quote?\nAnswer: Segment', answer: 'Segment' });
+  it('keeps every answer to a question, however old and however long, outside the word budget', () => {
+    const text = `Which quote?\nAnswer: ${words(B + 10, 'Segment')}`;
+    const answer: EntryInput = { kind: 'user', party: 'main', at: 0, text, answer: 'Segment' };
+    const l = build(answer, user(words(B, 'old'), 1), user(words(2, 'new'), 2));
+    expect(keptSaid(l.entries as UserEntry[]).map((p) => p.text.split(/\s/)[0])).toEqual(['Which', 'new']);
+    const back = restorePrompts(newLedger(), 'main', [{ kind: 'user', at: 0, text, answer: 'Segment' }]);
+    expect(back.entries[0]).toMatchObject({ kind: 'user', text, answer: 'Segment' });
   });
 });
 
-describe('the skills kept across a plugin reload', () => {
-  const loaded = [['a', 'A1'], ['b', 'B1'], ['a', 'A2']].reduce((l, [skill, text], i) => addEntry(l, { kind: 'skill', party: 'main', at: i, skill: skill!, text: text!, how: 'skill-tool' }), newLedger());
-
-  it('keeps the latest text of each skill a party loaded, oldest first, and no other party\'s', () => {
-    expect(skillsKept(loaded, 'main').map((s) => [s.skill, s.text])).toEqual([['b', 'B1'], ['a', 'A2']]);
-    expect(skillsKept(loaded, 'agent:a1')).toEqual([]);
-  });
-
+describe('the skills an earlier build kept, put back', () => {
   it('puts back only the skills the party has not loaded since, leaving out anything else', () => {
     const since = addEntry(newLedger(), { kind: 'skill', party: 'main', at: 9, skill: 'a', text: 'A3', how: 'typed-command' });
-    const back = restoreSkills(since, 'main', [...skillsKept(loaded, 'main'), { skill: 'x' }, null]);
+    const back = restoreSkills(since, 'main', [{ at: 1, skill: 'b', text: 'B1', how: 'skill-tool' }, { at: 2, skill: 'a', text: 'A2', how: 'skill-tool' }, { skill: 'x' }, null]);
     expect(factsFor(back, 'main', { keptTexts: [] }).skills.map((s) => [s.skill, s.text])).toEqual([['a', 'A3'], ['b', 'B1']]);
     expect(restoreSkills(since, 'main', undefined)).toBe(since);
   });

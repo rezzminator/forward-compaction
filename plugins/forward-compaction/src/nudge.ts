@@ -54,6 +54,8 @@ export type NudgeInput = {
   storage?: string;
   /** The party holds a frontier already (`holds`): the notice asks for its changes by item number, else for a first frontier; false when absent. */
   held?: boolean;
+  /** The party's ceiling in tokens; the last notice names it, others never. */
+  ceiling?: number;
 };
 
 /** What a frontier call sends and where each kind of material goes, the same words in every notice of a cycle: a party holding a frontier sends its changes, with the upkeep its lists need, one holding none its first; storage names its folder when the party has one, so the model writes a file there once and lists it by name. */
@@ -77,18 +79,21 @@ function nudgeBody(notice: number, size: string, call: string): string {
   }
 }
 
+/** The suffix of every notice: the only case the call may be skipped. */
+const missingTool = (tool: string): string => `Only if ${tool} is missing from your tools, carry on without it.`;
+
 /**
  * What the model reads after a tool result once its context passes a nudge point: its size and a call for a frontier,
  * worded by how many notices the party has had since its last compaction, so no two read alike and each is firmer
- * than the one before. The last one before the ceiling says what the plugin does next. It names no window and no
- * ceiling, and shows no list: a party holding a frontier still has its wake's numbered lists in its context.
+ * than the one before. The last one before the ceiling says what the plugin does next and alone names the
+ * ceiling; none names the window or shows a list: a party holding a frontier still has its wake's numbered lists in its context.
  */
-export function nudgeText({ tokens, tool = DEFAULT_TOOL, party = 'main', notice = 1, last = false, storage, held = false }: NudgeInput): string {
+export function nudgeText({ tokens, tool = DEFAULT_TOOL, party = 'main', notice = 1, last = false, storage, held = false, ceiling }: NudgeInput): string {
   const size = k(tokens), call = `${tool} ${args(held, storage)}`, count = Math.max(1, Math.floor(notice));
   const said = last
-    ? `context ${size}. Last notice: the plugin compacts this context itself before another comes, with no frontier from you, and you wake on its recorded facts alone. To wake on your own account of the work, call ${call} now.`
+    ? `context ${size}${ceiling === undefined ? '' : `, the plugin's limit ${k(ceiling)}`}. Last notice: call ${tool} now, before your next reply or tool call; a reply you have ready goes in it as reply. Without it the plugin compacts this context itself${ceiling === undefined ? '' : ` at ${k(ceiling)}`}, with no frontier from you: you wake on its recorded facts alone, and every finding, edit and open question you have not stored is gone. Send it ${args(held, storage)}.`
     : [nudgeBody(count, size, call), ...(count > SKIP_RULES.length ? [] : [party === 'main' ? FINISH_RULE : SKIP_RULES[count - 1]])].join(' ');
-  return `forward-compaction: ${said} No such tool? Carry on.`;
+  return `forward-compaction: ${said} ${missingTool(tool)}`;
 }
 
 /** Whether a party holds a frontier: any live item, an objective or a next. */
@@ -99,7 +104,7 @@ export const holds = (held: Held | undefined): boolean => held !== undefined && 
  * now, and a frontier at the end of the whole work, set to install after the final report, so the user's reply meets a small context.
  */
 export function finishText({ tokens, tool = DEFAULT_TOOL }: Pick<NudgeInput, 'tokens' | 'tool'>): string {
-  return `forward-compaction: context ${k(tokens)}. Nothing to do yet. When the whole work is finished, call ${tool} with your final report passed as reply, so the user's reply meets a small context: the finished steps removed from remaining, what the next turn needs added to done and findings, and next naming what follows the report. The call delivers the report as your final message and ends the turn. No such tool? Carry on.`;
+  return `forward-compaction: context ${k(tokens)}. Nothing to do yet. When the whole work is finished, call ${tool} with your final report passed as reply, so the user's reply meets a small context: the finished steps removed from remaining, what the next turn needs added to done and findings, and next naming what follows the report. The call delivers the report as your final message and ends the turn. ${missingTool(tool)}`;
 }
 
 /**
@@ -119,12 +124,11 @@ const nudgeMarks = (marks: NoticeMarks): NudgeMarks => ({ room: marks.room ?? ma
 
 /**
  * Whether a forward_compaction call from the party compacts at its reading (`tokens`), by the marks its notices go
- * by (`Parties.compacts`). A party with no marks and one whose model is on the ignore list are sent no notice and
- * are not judged. A sub-agent spawned as one of `always` (`FORWARD_COMPACTION_SUBAGENT_CALL_COMPACTS`: agent types
+ * by (`Parties.compacts`). A party with no marks is sent no notice and is not judged; an ignored model's call never gets here (`ignoredCall`). A sub-agent spawned as one of `always` (`FORWARD_COMPACTION_SUBAGENT_CALL_COMPACTS`: agent types
  * whose definition picks the moment to shed) compacts at any size.
  */
-export function callCompacts(parties: Parties, key: string, tokens: number | undefined, marks: NoticeMarks | undefined, ignore: readonly string[], always: readonly string[]): boolean {
-  if (marks === undefined || parties.ignored(key, ignore) !== undefined) return parties.compacts(key, tokens);
+export function callCompacts(parties: Parties, key: string, tokens: number | undefined, marks: NoticeMarks | undefined, always: readonly string[]): boolean {
+  if (marks === undefined) return parties.compacts(key, tokens);
   const level = tokens === undefined ? 0 : nudgeLevel(tokens, nudgeStart(parties.get(key).held?.floor ?? tokens, marks), marks.every);
   return parties.compacts(key, tokens, level, { ...nudgeMarks(marks), ...(marks.finish === undefined ? {} : { finish: marks.finish }), ...(parties.typed(key, always) ? { always: true as const } : {}) });
 }
@@ -151,7 +155,7 @@ export function noticeFor(parties: Parties, key: string, tokens: number | undefi
   const withheld = level === 0 ? 'below-start' : ignored ? 'ignored-model' : !parties.nudgeDue(key, level, tokens, nudgeMarks(marks)) ? 'not-due' : undefined;
   if (withheld === undefined) {
     const { nudges: notice, files, held } = parties.get(key), last = lastNudge(tokens, marks.every, marks.ceiling);
-    return { level, sent: { row: { event: 'nudge', party: key, level, notice, last, tokens, start, every: marks.every }, text: nudgeText({ tokens, tool, party: key === 'main' ? 'main' : 'subagent', notice, last, held: holds(held), ...(files !== undefined ? { storage: storageDir(files) } : {}) }) } };
+    return { level, sent: { row: { event: 'nudge', party: key, level, notice, last, tokens, start, every: marks.every }, text: nudgeText({ tokens, tool, party: key === 'main' ? 'main' : 'subagent', notice, last, held: holds(held), ceiling: marks.ceiling, ...(files !== undefined ? { storage: storageDir(files) } : {}) }) } };
   }
   if (ignored || marks.finish === undefined || !parties.finishDue(key, tokens, marks.finish, marks.every)) return { level, withheld };
   return { level, withheld, sent: { row: { event: 'finish-notice', party: key, tokens, start: marks.finish }, text: finishText({ tokens, tool }) } };

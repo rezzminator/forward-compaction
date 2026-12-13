@@ -5,9 +5,9 @@
 **Claude Code compaction without the wait. The model writes its own handoff while it still remembers everything, so your exact words carry through.**
 
 [![Claude Code plugin](https://img.shields.io/badge/Claude%20Code-plugin-D97757)](https://docs.claude.com/en/docs/claude-code/plugins)
-[![Version](https://img.shields.io/badge/version-2.13.0-blue)](./CHANGELOG.md)
+[![Version](https://img.shields.io/badge/version-2.14.0-blue)](./CHANGELOG.md)
 [![License: MIT](https://img.shields.io/badge/license-MIT-green)](./LICENSE)
-[![Tests](https://img.shields.io/badge/tests-1476%20passing-brightgreen)](#development)
+[![Tests](https://img.shields.io/badge/tests-1556%20passing-brightgreen)](#development)
 [![Built with Professor](https://img.shields.io/badge/built%20with-Professor-8A2BE2)](https://github.com/rezzminator/professor)
 
 </div>
@@ -34,7 +34,7 @@ forward-compaction turns this around. As the context grows, the model is told ho
 
 - **Faster main-chat compactions.** The median is 24.2 s instead of 54.9 s: the time the model spends writing its handoff, plus 0.085 s to install it.
 - **Less context left behind.** About 8k tokens remain instead of 18.6k, so every later request carries less.
-- **Your words, verbatim.** Your ten newest messages, every answer you gave to the model's questions, and the standing orders it recorded from you ("never push without asking") come through word for word.
+- **Your words, verbatim.** Your newest messages that fit 4,000 words, each whole, every answer you gave to the model's questions, and the standing orders it recorded from you ("never push without asking") come through word for word.
 - **Work in flight survives.** The messages after the handoff call stay exactly as they were. The files touched, the shell commands run and the task list come along too, and the skills in use as a list to load again, so a skill's text costs nothing until it is needed.
 - **Every sub-agent too.** Each sub-agent compacts the same way and keeps its own brief.
 - **A safety net.** A chat that never writes a handoff is compacted automatically at a ceiling, keeping your messages and its newest work.
@@ -82,7 +82,7 @@ How long can a chat grow before what it read early is gone? The same ten-turn ch
 
 ## Install
 
-You need Claude Code with function hooks, an early-access feature. The plugin is tested on Claude Code 2.1.336.
+You need Claude Code with function hooks, an early-access feature. The plugin is tested on Claude Code 2.1.340.
 
 **1. Turn on function hooks and lower the compaction window**, in the shell that starts Claude Code:
 
@@ -154,7 +154,7 @@ The main chat also writes its handoff when its whole work is finished, passing i
 After a compaction the model's context holds, oldest first:
 
 1. **A sub-agent's start, kept in place:** the messages its transcript opens with, its brief and what Claude Code attached to it, handed back untouched, then one fixed line saying its context was compacted. A compaction that follows another within the prompt cache's lifetime reads this start from the cache instead of writing it again. The main chat has none.
-2. **The facts the plugin recorded as they happened:** your standing orders; anything that arrived after the handoff call; the plan file when in plan mode; for a sub-agent, the documents its brief names (below); your ten newest messages, each once it reached the model (one you pull back from the queue never does), and every answer you gave (a sub-agent's brief is the first message above, not repeated here); the skills in use, each listed by name and description, its text carried only when it is pinned; the agents and background shells; the shell commands it ran; the files it touched; the task list; any files the handoff asked to carry; and the model's storage, each file by name and description under the folder it reads them from.
+2. **The facts the plugin recorded as they happened:** your standing orders; anything that arrived after the handoff call; the plan file when in plan mode; for a sub-agent, the documents its brief names (below); your newest messages that fit 4,000 words, each whole and each once it reached the model (one you pull back from the queue never does), and every answer you gave (a sub-agent's brief is the first message above, not repeated here); the skills in use, each listed by name and description, its text carried only when it is pinned; the agents and background shells; the shell commands it ran; the files it touched; the task list; any files the handoff asked to carry; and the model's storage, each file by name and description under the folder it reads them from.
 3. **The handoff as the plugin holds it**, each list item under its number, with an instruction to continue from its next action and to send only changes in the next call.
 4. **The messages after the call, word for word**, as many as fit. Any dropped are named as not carried.
 
@@ -189,8 +189,8 @@ forward_compaction({
 | `storage` | Markdown files the model keeps for a later step, each with a description; every compaction lists them, and the model reads or edits them with Read and Edit. |
 | `load_files` | Files to read back in after the compaction, up to 250 lines each; a binary file is named, never carried. |
 | `keep_skills` | Required on every call: the loaded skills and commands the work ahead still follows, by name, `[]` when none. Each named one is carried whole; one left out is gone from the context, only its name stays, and its rules stop applying unless the model loads it again: a mode the user switched on is kept until they lift it, a manual for a step still ahead is kept, one whose step is finished is dropped. |
-| `model` | The model the main chat continues on, set only when you ask for it in your own words. A name taken makes the call compact at any context size, as does each later call of main's while the switch still waits for that compaction, and it applies from main's first request after that compaction, never earlier: that request writes the cache the compaction rewrites anyway, so the switch adds only the system-and-tools prefix written once on the new model, as a prompt cache belongs to one model. A sub-agent's call ignores it. |
-| `cache_1h` | `true`: the main chat's prompt cache lasts 1 hour from the compaction this call feeds; `false`: 5 minutes; left out, it stays as it is. A call that changes the length compacts at any context size: the compaction rewrites the cache anyway, so the change adds only the system-and-tools prefix written once, as a prompt cache belongs to one length. One asking the length already set changes nothing. A sub-agent's is ignored, and so is `true` while `FORCE_PROMPT_CACHING_5M=1` holds the cache at 5 minutes. |
+| `model` | The model the main chat continues on, set only when you ask for it in your own words. A name taken makes the call compact at any context size, as does each later call of main's while the switch still waits for that compaction, and it applies from main's first request after that compaction, never earlier: that request writes the cache the compaction rewrites anyway, so the switch adds only the system-and-tools prefix written once on the new model, as a prompt cache belongs to one model. A sub-agent's call, sent only when its brief asks, switches that agent alone by main's rules but for when it begins: one trial request, then every later request of that agent goes out on the new model, with no wait for a compaction, so its first one pays one prompt-cache miss, the agent's whole context written once more on the new model, and the switch ends when Claude Code names it another model, on an ask-back of its own model, or when the first answer comes from its `from`; its switch is kept in its own folder, so a resumed sub-agent keeps it. |
+| `cache_1h` | `true`: the main chat's prompt cache lasts 1 hour from the compaction this call feeds; `false`: 5 minutes; left out, it stays as it is. A call that changes the length compacts at any context size: the compaction rewrites the cache anyway, so the change adds only the system-and-tools prefix written once, as a prompt cache belongs to one length. One asking the length already set changes nothing. The prompt-cache length is one per Claude Code process, set by the main chat and shared by every sub-agent; a sub-agent's changes nothing. `true` is also ignored while `FORCE_PROMPT_CACHING_5M=1` holds the cache at 5 minutes. |
 
 `model` changes the model of each of main's requests as it goes out, and nothing else: Claude Code's own header and `/model` keep showing the earlier model, and your saved default model is never touched. The name is tried first with one small request, a one-word reply that counts toward the session's cost; a name Claude Code does not answer changes nothing, and the call's reply and one warning line say why. One screen line names the model that answers, and every later wake of the main chat tells it which model its requests go out on, as Claude Code's own text keeps naming the earlier one; the state file's `answered` key holds the id that answered. A fork of the main chat started while the switch is on runs on the switched model too, as it reads main's cached context. The switch survives `/reload-plugins` and a resumed chat, and ends when Claude Code gives main another model (`/model`, a relaunch, or Claude Code's own fallback); a name the trial passes that Claude Code still does not take for main (an alias of the model main is on) is answered by the earlier model and ends the switch with a warning line.
 
@@ -228,7 +228,7 @@ A **size** is a token count (`100000`), a number with a k or m suffix (`100k`, `
 | `FORWARD_COMPACTION_SUBAGENT_NUDGE_START` | size | `165k` | A sub-agent's context, a token count the same on every max context, at which it is first nudged; after a compaction the next nudge waits for this much growth past its first reading. On a 200k max context it lies past the 160k ceiling, so that sub-agent is never nudged and is compacted mechanically at 160k; on 1M it is nudged at 165k, then 230k. Decides nothing while the room is set. |
 | `FORWARD_COMPACTION_SUBAGENT_NUDGE_EVERY` | size | `65k` | How much a sub-agent's context grows between nudges. |
 | `FORWARD_COMPACTION_CEILING_NATIVE` | flag | `0` | `1`: at the ceiling with no handoff, Claude Code's own summary runs instead of the automatic compaction. |
-| `FORWARD_COMPACTION_IGNORE_MODELS` | model list | `haiku` | Models that get no nudge and are compacted by Claude Code's own summary at `FORWARD_COMPACTION_IGNORE_CEILING`; a handoff they write still installs ([Ignored models](./docs/spec.md#ignored-models)). |
+| `FORWARD_COMPACTION_IGNORE_MODELS` | model list | `haiku` | Models that get no nudge and are compacted by Claude Code's own summary at `FORWARD_COMPACTION_IGNORE_CEILING`; they are not offered `forward_compaction`, and a call of it stores nothing ([Ignored models](./docs/spec.md#ignored-models)). |
 | `FORWARD_COMPACTION_IGNORE_CEILING` | size | `250000` | The ceiling of every party, main chat and sub-agent, on an ignored model: Claude Code's own summary runs there, whatever `FORWARD_COMPACTION_CEILING_NATIVE` says, never the automatic compaction; the party's own ceiling applies when it is lower (160k on a 200k sub-agent). Below it, its compaction asks are held. Claude Code must ask past it: with `CLAUDE_CODE_AUTO_COMPACT_WINDOW` at `100000` it asks before every request from about 63k. |
 | `FORWARD_COMPACTION_KEEP_SKILLS` | name list | `none` | Skills and commands whose text every compaction carries whole, comma-separated, `*` for all of them; a skill file's `forward-compaction-keep: true` frontmatter does the same. Every other one is listed by name and description. |
 | `FORWARD_COMPACTION_SUBAGENT_CALL_COMPACTS` | name list | `none` | Agent types, comma-separated (`flights:lander`), whose forward_compaction call compacts at any context size: for an agent whose definition tells it when to shed its context. A sub-agent of any other type compacts only from its nudge start on; below it, a call only updates its frontier. |
@@ -282,7 +282,7 @@ and not retried until the next session start.
 
 - **Sub-agents are slower to compact.** Writing a handoff takes a sub-agent 28.7 s at the median, against 21.5 s for Claude Code's summary. The gain there is what the handoff keeps, not speed.
 - **Your own `/compact` runs Claude Code's summary.** A pending handoff does not install, and the screen says so; its lists stay for the next one.
-- **A quit before the install keeps the handoff, not the install.** The lists stay on disk and a restarted chat keeps every number, but the pending install is gone: the next compaction is automatic unless the model calls again, and it shows the lists as they stand.
+- **A quit before the install keeps the handoff and the install.** The lists, the recorded facts and the pending install stay on disk: a restarted chat keeps every number, and its next compaction installs the handoff.
 - **A sub-agent's window is asked online.** For a sub-agent on another model than the main chat, the plugin asks Anthropic's Models API for that model's context window, once per model in a session, with the session's own login. Where it gets no answer (no Anthropic login, as with a third-party provider; `CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC`; no network), the sub-agent is measured against 200k and `warnings.jsonl` says why; `FORWARD_COMPACTION_SUBAGENT_MAX_CONTEXT` sets the figure instead, and then nothing is asked. Set it to `200k` with `CLAUDE_CODE_DISABLE_1M_CONTEXT`, since the API states a model's own window.
 - **Function hooks are early access** and may change between Claude Code releases.
 
@@ -309,7 +309,7 @@ The classic `PreCompact` hook fires for a sub-agent's compaction without the age
 <details>
 <summary><b>Does a handoff survive a restart or <code>claude --resume</code>?</b></summary>
 
-The lists do: they live on disk and a resumed chat keeps every number. The pending install does not, and the recorded facts live in the plugin's memory: the main chat installs its handoff at the same turn's end, and a sub-agent's ends with its process. The handoff text stays in the transcript as the tool call's input, where `look_back` finds it. After a resume the facts message says when recording started.
+Yes: the lists, the recorded facts (your messages, notices, skills, files touched, commands run) and the plugin's own state, the pending install included, live on disk in the session's folder under `~/.local/state/forward-compaction/`, so a plugin reload and a resumed chat carry on as if nothing had stopped. A chat begun on an earlier build has its facts read once from its transcript. A sub-agent's process that ended does not come back. The first load moves an earlier build's files to `history/legacy-layout/` in that folder; to go back to that build, move them back to the folder's root; they hold the values of that first load, not later changes.
 </details>
 
 <details>
