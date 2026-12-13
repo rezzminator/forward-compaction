@@ -124,8 +124,9 @@ and no ceiling, and an automatic ask from it with nothing stored is held as
    goes in `storage`, and `load_files` carries only what the next step reads.
    The first three close on the party's exception: a sub-agent's on when it
    may skip, as its work ends within a few calls, the main chat's on the
-   finish rule below. No line names a max context or the ceiling. A held
-   compaction ask adds no nudge of its own. After an install the party's
+   finish rule below. No line names a max context; only the last names the
+   ceiling. A held compaction ask adds no nudge of its own. After an
+   install the party's
    first two readings settle its new floor and its level is absorbed silently (a
    sub-agent's floor of system prompt, tools and skills is already 55-60k), so
    the next nudge goes only when the context has grown by the nudge start (or
