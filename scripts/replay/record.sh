@@ -5,9 +5,9 @@
 set -euo pipefail
 here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 repo=$(cd "$here/../.." && pwd)
-root=${FC_RECORD_ROOT:-${TMPDIR:-/tmp}/forward-compaction/record}
+root=${FC_RECORD_ROOT:-${TMPDIR:-/tmp}/handoff-compaction/record}
 export FC_RECORD_ROOT=$root
-tmux_session=forward-compaction-replay
+tmux_session=handoff-compaction-replay
 
 if [ "${1:-}" = "--dry-run" ]; then
   plugin=$("$here/assemble.sh" "$root")

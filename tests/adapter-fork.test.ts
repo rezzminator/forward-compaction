@@ -1,17 +1,17 @@
-// The adapter under FORWARD_COMPACTION_MAIN_FORK: a /compact the user types in an idle main chat awaits a fork inside its
-// compaction ask, stores the reply through the forward_compaction door and installs it; every failure ends in Claude
+// The adapter under HANDOFF_COMPACTION_MAIN_FORK: a /compact the user types in an idle main chat awaits a fork inside its
+// compaction ask, stores the reply through the handoff_compaction door and installs it; every failure ends in Claude
 // Code's own summary; every other point is the model-written path (fork.ts).
 import { afterEach, describe, expect, it } from 'vitest';
 import { fakeEngine, type Script } from './fakes/engine.ts';
 import { logged, rows } from './fakes/session.ts';
 
-const FORWARD = 'mcp__forward-compaction__forward_compaction';
+const FORWARD = 'mcp__handoff-compaction__handoff_compaction';
 const SECTIONS = { objective: 'Ship U5.', next: 'Wire session.compact.', done: { add: ['The fake.'] }, remaining: { add: ['The adapter.'] } };
 const FORKED = { next: 'Write the docs.', remaining: { add: ['The docs.'] } };
 const FRONTIER = '## Objective\nShip U5.\n\n## Done\n[1] The fake.\n\n## Remaining\n[1] The adapter.\n[2] The docs.\n\n## Next\nWrite the docs.';
 const USAGE = { input_tokens: 3, output_tokens: 400, cache_read_input_tokens: 50_000, cache_creation_input_tokens: 0 };
 const ANSWER = { isAnswered: true, text: JSON.stringify(FORKED), usage: USAGE, effort: 'low' };
-const CHANGES = 'When a notice next asks for a forward_compaction call, send only changes, by item number; whatever you leave out stays.';
+const CHANGES = 'When a notice next asks for a handoff_compaction call, send only changes, by item number; whatever you leave out stays.';
 /** A mid-turn transcript: main's last call is answered by a result the model has not answered yet. */
 const MID = [
   { role: 'user', text: 'go', toolUses: [], handle: 'h0' },
@@ -32,7 +32,7 @@ afterEach(() => {
 
 /** adapter.test.ts's session (main nudged from 30k every 10k, ceiling 120k, Claude Code asking at 63k) with the fork on. */
 async function begin(script: Script = {}): Promise<Fake> {
-  const env = { CLAUDE_CODE_AUTO_COMPACT_WINDOW: '100000', FORWARD_COMPACTION_MAIN_CEILING: '120000', FORWARD_COMPACTION_MAIN_NUDGE_START: '30000', FORWARD_COMPACTION_MAIN_NUDGE_EVERY: '10000', FORWARD_COMPACTION_MAIN_FORK: '1', FORWARD_COMPACTION_MAIN_FORK_EFFORT: 'low' };
+  const env = { CLAUDE_CODE_AUTO_COMPACT_WINDOW: '100000', HANDOFF_COMPACTION_MAIN_CEILING: '120000', HANDOFF_COMPACTION_MAIN_NUDGE_START: '30000', HANDOFF_COMPACTION_MAIN_NUDGE_EVERY: '10000', HANDOFF_COMPACTION_MAIN_FORK: '1', HANDOFF_COMPACTION_MAIN_FORK_EFFORT: 'low' };
   const f = fakeEngine({ window: 1_000_000, ...script, env: { ...env, ...script.env } });
   fakes.push(f);
   await f.dispatch('session.start', { reason: 'startup' }, async () => ({}));
@@ -57,7 +57,7 @@ describe('a /compact typed in an idle main chat', () => {
     expect(prompt).toContain('### remaining\n[1] The adapter.');
     expect(out.messages.at(-1)).toEqual(END[1]);
     const head = out.messages.at(-2).text as string;
-    expect(head.startsWith(`[forward-compaction: frontier] Below is your frontier, brought up to date by forward-compaction from the conversation at this compaction: continue from its ## Next. ${CHANGES}`)).toBe(true);
+    expect(head.startsWith(`[handoff-compaction: frontier] Below is your frontier, brought up to date by handoff-compaction from the conversation at this compaction: continue from its ## Next. ${CHANGES}`)).toBe(true);
     expect(head).toContain(`=== frontier ===\n${FRONTIER}\n=== end of frontier ===`);
     const all = await rows(f);
     expect(picked(all, 'stored', ['writer', 'compacts'])).toEqual([{ writer: undefined, compacts: true }, { writer: 'fork', compacts: true }]);
@@ -134,7 +134,7 @@ describe('a /compact typed in an idle main chat', () => {
   });
 
   it("with the option off: no fork, Claude Code's own summary", async () => {
-    const f = await begin({ env: { FORWARD_COMPACTION_MAIN_FORK: '0' }, fork: () => ANSWER });
+    const f = await begin({ env: { HANDOFF_COMPACTION_MAIN_FORK: '0' }, fork: () => ANSWER });
     await step(f, 51_000);
     expect(await compact(f)).toEqual({ skip: 'native ran' });
     expect(f.forkCalls).toEqual([]);
@@ -147,7 +147,7 @@ describe('with the option on, the model writes its own frontier everywhere else'
     const f = await begin({ fork: () => ANSWER });
     await step(f, 51_000);
     const nudge = await read(f, 'tu-1');
-    expect([nudge.length, nudge[0]!.startsWith('forward-compaction: context 51k and increasing.')]).toEqual([1, true]);
+    expect([nudge.length, nudge[0]!.startsWith('handoff-compaction: context 51k and increasing.')]).toEqual([1, true]);
     expect(await f.dispatch('session.compact', { trigger: 'auto', messages: MID }, async () => ({ skip: 'native ran' }))).toHaveProperty('skip');
     expect(f.forkCalls).toEqual([]);
     const all = await rows(f);
@@ -157,7 +157,7 @@ describe('with the option on, the model writes its own frontier everywhere else'
   });
 
   it('past the finish point main reads the finish notice, and its turn end with nothing stored compacts nothing', async () => {
-    const f = await begin({ env: { FORWARD_COMPACTION_MAIN_FINISH_START: '20000' }, fork: () => ANSWER });
+    const f = await begin({ env: { HANDOFF_COMPACTION_MAIN_FINISH_START: '20000' }, fork: () => ANSWER });
     await step(f, 15_000);
     await step(f, 25_000); // the finish point: past its start and one nudge-every above the floor the first reading set
     expect((await read(f, 'tu-1')).length).toBe(1);

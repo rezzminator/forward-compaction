@@ -9,15 +9,15 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync }
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { gunzipSync } from 'node:zlib';
-import { register } from '../../plugins/forward-compaction/hooks/forward-compaction.ts';
+import { register } from '../../plugins/handoff-compaction/hooks/handoff-compaction.ts';
 import { onInto } from './engine.ts';
 import type { PATHS, Row } from '../../scripts/replay/recorder.ts';
-import { STATE_DIR } from '../../plugins/forward-compaction/src/disk.ts';
-import { pluginLogDir } from '../../plugins/forward-compaction/src/plugin-log.ts';
-import { INSTALL_PING_OFFLINE } from '../../plugins/forward-compaction/src/install-ping.ts';
+import { STATE_DIR } from '../../plugins/handoff-compaction/src/disk.ts';
+import { pluginLogDir } from '../../plugins/handoff-compaction/src/plugin-log.ts';
+import { INSTALL_PING_OFFLINE } from '../../plugins/handoff-compaction/src/install-ping.ts';
 
 /** Options added after the live fixture was recorded: unset in a replay of a recording no row of which reads them. A name leaves the list when `npm run replay:record` records it. */
-export const OPTIONS_SINCE_RECORDING: readonly string[] = [INSTALL_PING_OFFLINE, 'DO_NOT_TRACK', 'CI', 'GITHUB_ACTIONS', 'XDG_STATE_HOME', 'FORWARD_COMPACTION_IGNORE_CEILING']; // the install count's env reads and the options added since the recordings, which no recording holds
+export const OPTIONS_SINCE_RECORDING: readonly string[] = [INSTALL_PING_OFFLINE, 'DO_NOT_TRACK', 'CI', 'GITHUB_ACTIONS', 'XDG_STATE_HOME', 'HANDOFF_COMPACTION_IGNORE_CEILING']; // the install count's env reads and the options added since the recordings, which no recording holds
 /** The session's directory a recording made before the plugin read it answers: the plugin only names its own folder after it. */
 export const REPLAY_ROOT = '/replay/project';
 /** The plugin's install folder: no recording holds it, since the install count alone reads it. */
@@ -81,6 +81,9 @@ export const ANSWERS: Record<(typeof PATHS)[number], { from: 'recorded'; subject
   'clock.now': { from: 'harness' },
   'clock.after': { from: 'harness', sync: true },
   'clock.sleep': { from: 'harness' },
+  // the setting the plugin turns off at its start: no row in the replay world, so it asks nothing more
+  'config.list': { from: 'harness' },
+  'config.set': { from: 'harness' },
   'plugin.root': { from: 'harness', sync: true },
   'process.run': { from: 'harness' },
   'ui.log': { from: 'harness', sync: true },
@@ -160,7 +163,7 @@ async function drive(recorded: Invocation[], root: string): Promise<Replay> {
   const files = new Map<string, string>(), mtimes = new Map<string, number>();
   let written = 0; // each write a step of the files' own clock: `fs.stat`'s mtimeMs
   const home = world.find((c) => c.path === 'env.get' && c.args[0] === 'HOME' && typeof c.result === 'string')?.result as string | undefined;
-  const logDir = pluginLogDir(world.find((c) => c.path === 'env.get' && c.args[0] === 'PLUGIN_LOG_DIR' && typeof c.result === 'string')?.result as string | undefined, home, 'forward-compaction');
+  const logDir = pluginLogDir(world.find((c) => c.path === 'env.get' && c.args[0] === 'PLUGIN_LOG_DIR' && typeof c.result === 'string')?.result as string | undefined, home, 'handoff-compaction');
   /** The seq of the next timeline event: every call recorded before it happened by now. */
   let now = 0;
 
@@ -222,10 +225,11 @@ async function drive(recorded: Invocation[], root: string): Promise<Replay> {
             if (path === 'fs.rename') files.set(args[1] as string, text), mtimes.set(args[1] as string, mtimes.get(from) ?? 0);
             files.delete(from), mtimes.delete(from);
           }
+          else if (path === 'config.list') result = [];
           else if (path === 'fs.exists') result = files.has(args[0] as string);
           else if (path === 'plugin.root') result = REPLAY_PLUGIN_ROOT;
           else if (path === 'clock.after') result = { cancel: () => undefined }; // a timer never fires in replay
-          else if (path === 'prompt.submit') result = { text: (args[0] as { text: string }).text, origin: { kind: 'plugin', name: 'forward-compaction' } };
+          else if (path === 'prompt.submit') result = { text: (args[0] as { text: string }).text, origin: { kind: 'plugin', name: 'handoff-compaction' } };
           else if (path === 'state.get') result = held.get(JSON.stringify(args[0])) ?? { value: undefined, version: 0 };
           else if (path === 'state.set') {
             const version = (held.get(JSON.stringify(args[0]))?.version ?? 0) + 1;
@@ -367,7 +371,7 @@ async function drive(recorded: Invocation[], root: string): Promise<Replay> {
 // ---- The synthetic recording: a scripted engine under the real recorder, for the recorder's own tests. ----
 
 export const A1 = 'a1b2c3d4e5';
-export const FORWARD = 'mcp__forward-compaction__forward_compaction';
+export const FORWARD = 'mcp__handoff-compaction__handoff_compaction';
 export const SECTIONS = { objective: 'Replay the synthetic fixture.', next: 'Check I3 and I5.', done: { add: ['Recorded it.'] }, remaining: { add: ['Replay it.'] } };
 export const SKILL_TEXT = 'Base directory for this skill: /HOME/project/.claude/skills/replay-rules\n\n# Replay rules\nThe marker for this skill is replay-rules-marker-7f3a.';
 export const BRIEF = 'Brief for agent one: read the filler and compact.';
@@ -376,7 +380,7 @@ export const SYNTHETIC_HANDLE = 'handle-held-by-the-host-7c1e';
 /** The Models API's answer for the synthetic sub-agent's model. */
 export const SYNTHETIC_MODEL = { status: 200, ok: true, headers: {}, text: '{"id":"claude-sonnet-4-5","max_input_tokens":200000}' };
 
-/** The sub-agent's transcript at its ask: the forward_compaction call, its result, and two messages after it. */
+/** The sub-agent's transcript at its ask: the handoff_compaction call, its result, and two messages after it. */
 export function askMessages(): unknown[] {
   return [
     { role: 'user', text: BRIEF, toolUses: [], handle: 'h0' },
@@ -394,7 +398,7 @@ export async function recordSynthetic(dir: string): Promise<string> {
   const { register: recorded } = await import('../../scripts/replay/recorder.ts');
   let now = Date.UTC(2026, 9, 23, 12, 0, 0);
   // The sub-agent's notice point is held at 30k, so its call at 45k compacts and its ask installs the frontier.
-  const env: Record<string, string> = { HOME: '/HOME', CLAUDE_CODE_AUTO_COMPACT_WINDOW: '100000', FORWARD_COMPACTION_SUBAGENT_NUDGE_START: '30000', FORWARD_COMPACTION_SUBAGENT_NUDGE_EVERY: '10000' };
+  const env: Record<string, string> = { HOME: '/HOME', CLAUDE_CODE_AUTO_COMPACT_WINDOW: '100000', HANDOFF_COMPACTION_SUBAGENT_NUDGE_START: '30000', HANDOFF_COMPACTION_SUBAGENT_NUDGE_EVERY: '10000' };
   const $ = {
     agent: { list: async () => [{ id: A1, type: 'general-purpose', status: 'running', description: 'one' }] },
     clock: { now: async () => (now += 1000), after: () => ({ cancel: () => undefined }) },
@@ -416,7 +420,7 @@ export async function recordSynthetic(dir: string): Promise<string> {
       compact: async () => ({ skip: 'synthetic' }),
     },
     state: { get: async () => ({ value: undefined, version: 0 }), set: async () => ({ isSet: true, version: 1 }) },
-    tool: { register: async (spec: { name: string }) => ({ tool: `mcp__forward-compaction__${spec.name}` }) },
+    tool: { register: async (spec: { name: string }) => ({ tool: `mcp__handoff-compaction__${spec.name}` }) },
     ui: { log: () => undefined, invalidate: () => undefined },
   };
   const hooks = new Map<string, Fn>();
@@ -436,9 +440,9 @@ export async function recordSynthetic(dir: string): Promise<string> {
     return { result: 'agent launched' };
   });
   await step(41_200);
-  await call('tool.call', { tool: 'Skill', tool_use_id: 'tu-skill', agentId: A1, skill: 'forward-compaction:replay-rules' }, async () => {
+  await call('tool.call', { tool: 'Skill', tool_use_id: 'tu-skill', agentId: A1, skill: 'handoff-compaction:replay-rules' }, async () => {
     await call('skill.prompt', { skill: 'replay-rules', text: SKILL_TEXT, source: 'plugin' }, async (x: any) => x);
-    return { result: 'Launching skill: forward-compaction:replay-rules' };
+    return { result: 'Launching skill: handoff-compaction:replay-rules' };
   });
   await step(45_000);
   await call('tool.call', { tool: FORWARD, tool_use_id: 'tu-h', agentId: A1, ...SECTIONS });

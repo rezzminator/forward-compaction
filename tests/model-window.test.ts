@@ -3,7 +3,7 @@ import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { fakeEngine, usage, type Script } from './fakes/engine.ts';
 import { fromFacts } from './fakes/session.ts';
-import { MODEL_WINDOW_TIMEOUT_MS, ModelWindows, askModelWindow, modelWindowRequest, parseModelWindow, type ModelWindowAnswer, type ModelWindowIo } from '../plugins/forward-compaction/src/model-window.ts';
+import { MODEL_WINDOW_TIMEOUT_MS, ModelWindows, askModelWindow, modelWindowRequest, parseModelWindow, type ModelWindowAnswer, type ModelWindowIo } from '../plugins/handoff-compaction/src/model-window.ts';
 
 /** The Models API's answers as recorded live on 2026-11-12, cut to the fields the plugin reads beside the ones that name the model. */
 const listed = (id: string, window: number): string => JSON.stringify({ type: 'model', id, display_name: 'A model', max_input_tokens: window, max_tokens: 128_000, lifecycle: 'active' });
@@ -117,7 +117,7 @@ describe('ModelWindows', () => {
   });
 });
 
-// The adapter: a sub-agent's steps, asks and rows with FORWARD_COMPACTION_SUBAGENT_MAX_CONTEXT unset, the Models API scripted by the fake.
+// The adapter: a sub-agent's steps, asks and rows with HANDOFF_COMPACTION_SUBAGENT_MAX_CONTEXT unset, the Models API scripted by the fake.
 
 const A1 = 'a1b2c3d4e5';
 const PARTY = `agent:${A1}`;
@@ -146,7 +146,7 @@ const ask = (f: Fake) => f.dispatch('session.compact', { trigger: 'auto', agentI
 /** The decision rows written this session, read once session.end has flushed them. */
 async function rows(f: Fake): Promise<Record<string, unknown>[]> {
   await f.dispatch('session.end', { reason: 'other' }, async () => ({}));
-  const dir = join(f.home, '.local/state/forward-compaction/logs/decisions');
+  const dir = join(f.home, '.local/state/handoff-compaction/logs/decisions');
   return readdirSync(dir).filter((n) => n.endsWith('.jsonl')).flatMap((n) => readFileSync(join(dir, n), 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l)));
 }
 const windowRows = (all: Record<string, unknown>[]) => all.filter((r) => r.event === 'window').map(({ ts: _, version: _v, ...row }) => row);
@@ -169,7 +169,7 @@ describe("a sub-agent measured against its own model's window, no max context se
     expect(asked, 'requests made while the step that names the model is still out: the lookup runs beside it, never after it').toBe(1);
     expect(await ask(f)).toHaveProperty('skip');
     await step(f, 800_000, model, A1);
-    expect(fromFacts(await ask(f))[1]!.text).toMatch(/^\[forward-compaction: no frontier written by the model\] Your context reached 800k tokens, past the 800k ceiling/);
+    expect(fromFacts(await ask(f))[1]!.text).toMatch(/^\[handoff-compaction: no frontier written by the model\] Your context reached 800k tokens, past the 800k ceiling/);
     const all = await rows(f);
     expect(windowRows(all)).toEqual([{ event: 'window', party: PARTY, label: LABEL, model, maxContext: 1_000_000, source: 'models-api', ceiling: 800_000 }]);
     expect(compactRows(all)).toEqual([['skip', 700_000, 800_000], ['mechanical', 800_000, 800_000]]);
@@ -180,7 +180,7 @@ describe("a sub-agent measured against its own model's window, no max context se
     const f = await begin();
     await step(f, 20_000, 'claude-opus-5-5');
     await step(f, 249_999, 'claude-haiku-5-5', A1);
-    expect(await ask(f)).toEqual({ skip: "forward-compaction: holding Claude Code's compaction for general-purpose a1b2c3: its model is on the ignore list, so Claude Code's own summary compacts it at its ceiling" });
+    expect(await ask(f)).toEqual({ skip: "handoff-compaction: holding Claude Code's compaction for general-purpose a1b2c3: its model is on the ignore list, so Claude Code's own summary compacts it at its ceiling" });
     await step(f, 250_000, 'claude-haiku-5-5', A1);
     expect(await ask(f)).toEqual({ skip: 'native ran' });
     const all = await rows(f);
@@ -189,7 +189,7 @@ describe("a sub-agent measured against its own model's window, no max context se
   });
 
   it("measures a 200k model against 200k under a 1M main chat, and a sub-agent on main's own model id against main's reported window with no lookup", async () => {
-    const f = await begin({ window: 1_000_000, env: { FORWARD_COMPACTION_IGNORE_MODELS: '' } }); // a managed party: the Models API lists this Haiku at 200k
+    const f = await begin({ window: 1_000_000, env: { HANDOFF_COMPACTION_IGNORE_MODELS: '' } }); // a managed party: the Models API lists this Haiku at 200k
     await step(f, 20_000, 'claude-fable-5-2');
     await step(f, 160_000, 'claude-haiku-4-5-20251001', A1);
     expect(fromFacts(await ask(f))[1]!.text).toMatch(/Your context reached 160k tokens, past the 160k ceiling/);
@@ -218,10 +218,10 @@ describe("a sub-agent measured against its own model's window, no max context se
       { event: 'window', party: `agent:${A2}`, label: 'general-purpose f9e8d7', model: 'claude-no-such-model-8', maxContext: 200_000, source: 'fallback', unknown: why, ceiling: 160_000 },
     ]);
     expect(f.fetches).toEqual([request('claude-no-such-model-9'), request('claude-no-such-model-8')]);
-    const path = join(f.home, '.local/state/forward-compaction/logs/warnings.jsonl');
+    const path = join(f.home, '.local/state/handoff-compaction/logs/warnings.jsonl');
     for (let i = 0; i < 50 && !existsSync(path); i++) await new Promise((resolve) => setTimeout(resolve, 10));
     const warned = readFileSync(path, 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l)).filter((r) => r.event === 'window-unknown');
-    const msg = `${LABEL}'s context window is unknown: ${why}; it is measured against the 200000-token fallback — fix: give the session an Anthropic credential the Models API takes, or pin the window with FORWARD_COMPACTION_SUBAGENT_MAX_CONTEXT`;
+    const msg = `${LABEL}'s context window is unknown: ${why}; it is measured against the 200000-token fallback — fix: give the session an Anthropic credential the Models API takes, or pin the window with HANDOFF_COMPACTION_SUBAGENT_MAX_CONTEXT`;
     expect(warned.map((r) => [r.level, r.msg, r.detail])).toEqual([['warning', msg, { party: PARTY, label: LABEL, model: 'claude-no-such-model-9', maxContext: 200_000, source: 'fallback', ceiling: 160_000, unknown: why }]]);
   });
 
@@ -266,8 +266,8 @@ describe("a sub-agent measured against its own model's window, no max context se
     expect(f.fetches).toEqual(script.credential === null ? [] : [request('claude-sonnet-5-5')]);
   });
 
-  it('makes no lookup while FORWARD_COMPACTION_SUBAGENT_MAX_CONTEXT is set: that is every sub-agent\'s max context', async () => {
-    const f = await begin({ env: { FORWARD_COMPACTION_SUBAGENT_MAX_CONTEXT: '400k' } });
+  it('makes no lookup while HANDOFF_COMPACTION_SUBAGENT_MAX_CONTEXT is set: that is every sub-agent\'s max context', async () => {
+    const f = await begin({ env: { HANDOFF_COMPACTION_SUBAGENT_MAX_CONTEXT: '400k' } });
     await step(f, 320_000, 'claude-sonnet-5-5', A1);
     expect(fromFacts(await ask(f))[1]!.text).toMatch(/Your context reached 320k tokens, past the 320k ceiling/);
     expect(windowRows(await rows(f))).toEqual([{ event: 'window', party: PARTY, label: LABEL, model: 'claude-sonnet-5-5', maxContext: 400_000, source: 'option', ceiling: 320_000 }]);

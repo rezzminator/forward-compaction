@@ -4,11 +4,11 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
-import { ledgerRestore, replyFinder, seqAfter, transcriptFacts } from '../plugins/forward-compaction/src/ledger-rebuild.ts';
-import { restartReplies, restartReplyOf } from '../plugins/forward-compaction/src/restart.ts';
-import { entryArgv, parseEntries, processOutput } from '../plugins/forward-compaction/src/look-back.ts';
-import { addEntry, newLedger } from '../plugins/forward-compaction/src/ledger.ts';
-import type { LookBackEntry } from '../plugins/forward-compaction/src/look-back.ts';
+import { ledgerRestore, replyFinder, seqAfter, transcriptFacts } from '../plugins/handoff-compaction/src/ledger-rebuild.ts';
+import { restartReplies, restartReplyOf } from '../plugins/handoff-compaction/src/restart.ts';
+import { entryArgv, parseEntries, processOutput } from '../plugins/handoff-compaction/src/look-back.ts';
+import { addEntry, newLedger } from '../plugins/handoff-compaction/src/ledger.ts';
+import type { LookBackEntry } from '../plugins/handoff-compaction/src/look-back.ts';
 
 // The facts a transcript holds, read back for a process that did not see them happen: the rows the ledger records live, and
 // each fact the ledger already holds standing for one read back.
@@ -23,7 +23,7 @@ describe("a transcript's facts", () => {
       said(2, '<command-name>/review</command-name><command-args>src</command-args>', { origin: { kind: 'human' } }),
       said(3, [{ type: 'text', text: '<task-notification>done</task-notification>' }], { origin: { kind: 'task-notification' } }),
       said(4, 'caveat', { isMeta: true, origin: { kind: 'human' } }),
-      said(5, '[forward-compaction: facts] a wake', { rowSource: 'hook', origin: { kind: 'human' } }),
+      said(5, '[handoff-compaction: facts] a wake', { rowSource: 'hook', origin: { kind: 'human' } }),
       row(6, { type: 'assistant', message: { role: 'assistant', content: [{ type: 'tool_use', id: 'tu-e', name: 'Edit', input: { file_path: '/w/a.ts' } }, { type: 'tool_use', id: 'tu-w', name: 'Write', input: { file_path: '/w/denied.ts' } }] } }),
       said(7, [{ type: 'tool_result', tool_use_id: 'tu-e', content: 'ok' }]),
       said(8, [{ type: 'tool_result', tool_use_id: 'tu-w', content: 'no' }], { permissionDecision: { decision: 'reject', reason: 'not allowed' } }),

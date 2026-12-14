@@ -8,13 +8,13 @@ import { join } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
 import { ANSWERS, SYNTHETIC_HANDLE, SYNTHETIC_MODEL, loadFixture, invocations, replay, recordSynthetic, type Invocation } from './fakes/replay-engine.ts';
 import { DRAWN, ENV_NAMES, PATHS, PART_CHARS, RECORDED, STATE_KEYS, register as recorder, rowFiles, type Row } from '../scripts/replay/recorder.ts';
-import { contextTokens } from '../plugins/forward-compaction/src/decide.ts';
-import { applyCall, parseCall, toolInput } from '../plugins/forward-compaction/src/frontier.ts';
-import { emptyHeld, renderFrontier, roundPassed } from '../plugins/forward-compaction/src/lists.ts';
-import { WAKE_OPENING, type WakeCard } from '../plugins/forward-compaction/src/wake-row.ts';
-import { resolveOptions, subagentWindow } from '../plugins/forward-compaction/src/options.ts';
-import { askPointOf, partyMarks } from '../plugins/forward-compaction/src/window.ts';
-import { modelWindowRequest, parseModelWindow } from '../plugins/forward-compaction/src/model-window.ts';
+import { contextTokens } from '../plugins/handoff-compaction/src/decide.ts';
+import { applyCall, parseCall, toolInput } from '../plugins/handoff-compaction/src/frontier.ts';
+import { emptyHeld, renderFrontier, roundPassed } from '../plugins/handoff-compaction/src/lists.ts';
+import { WAKE_OPENING, type WakeCard } from '../plugins/handoff-compaction/src/wake-row.ts';
+import { resolveOptions, subagentWindow } from '../plugins/handoff-compaction/src/options.ts';
+import { askPointOf, partyMarks } from '../plugins/handoff-compaction/src/window.ts';
+import { modelWindowRequest, parseModelWindow } from '../plugins/handoff-compaction/src/model-window.ts';
 
 const ROOT = join(import.meta.dirname, '..');
 const FIXTURES = join(ROOT, 'tests/fixtures/replay');
@@ -27,7 +27,7 @@ type View = readonly Invocation[];
 
 const party = (input: any): string => (typeof input?.agentId === 'string' && input.agentId !== '' ? `agent:${input.agentId}` : 'main');
 const at = (inv: Invocation): string => `${inv.hook} #${inv.id} ${party(inv.input)}`;
-const isForward = (tool: unknown): boolean => typeof tool === 'string' && tool.endsWith('__forward_compaction');
+const isForward = (tool: unknown): boolean => typeof tool === 'string' && tool.endsWith('__handoff_compaction');
 /** A wake this plugin built: the messages a session.compact returned without calling next (a native summary passed through next is Claude Code's, not an install). */
 const wakeOf = (inv: Invocation): any[] | undefined => (inv.hook === 'session.compact' && inv.next === undefined && Array.isArray(inv.end?.result?.messages) ? inv.end!.result.messages : undefined);
 const texts = (messages: readonly any[]): string => messages.map((m) => [m.text ?? '', ...(m.toolResults ?? []).map((r: any) => r.text ?? '')].join('\n')).join('\n');
@@ -105,7 +105,7 @@ export const INVARIANTS: Record<Name, (view: View, recorded: boolean) => Verdict
       subjects++;
       const ask: any[] = c.input?.messages ?? [];
       const call = [...view].reverse().find((t) => t.seq < c.seq && t.hook === 'tool.call' && isForward(t.input?.tool) && party(t.input) === party(c.input) && tailAfterAnchor(ask, t.input.tool_use_id) !== undefined);
-      if (!call) { failures.push(`I3 ${at(c)}: no forward_compaction call of this party is in the ask's messages`); continue; }
+      if (!call) { failures.push(`I3 ${at(c)}: no handoff_compaction call of this party is in the ask's messages`); continue; }
       const h = wake.findLastIndex((m) => m.handle === undefined);
       if (h < 0 || !String(wake[h].text).includes(`=== frontier ===\n${frontierOf(view, call)}\n=== end of frontier ===`)) failures.push(`I3 ${at(c)}: the last hook-built message lacks the frontier of tool.call #${call.id} verbatim`);
       const tail = wake.slice(h + 1).map((m) => m.handle);
@@ -292,7 +292,7 @@ const fixtureOf = (dir: string): string => (existsSync(join(FIXTURES, dir, 'sess
 /** What the live recording on 2.1.336 cannot give a subject, and why; every other invariant must run on one. */
 export const LIVE_NOT_EXERCISED: Partial<Record<Name, string>> = {
   I2: 'Claude Code 2.1.336 sent no precompute ask in the recorded session (O3: its frequency is unproven)',
-  I11: "a chained install's anchor is a new forward_compaction call made after every message the install before it kept, so the two tails share no message",
+  I11: "a chained install's anchor is a new handoff_compaction call made after every message the install before it kept, so the two tails share no message",
 };
 const LIVE_EXERCISES: readonly Name[] = ALL.filter((name) => LIVE_NOT_EXERCISED[name] === undefined);
 const LIVE = (): Row[] => loadFixture(fixtureOf('2.1.336'));
@@ -320,7 +320,7 @@ describe('replay gate (D19)', { timeout: 120_000 }, () => {
     expect(await gate(loadFixture(fixtureOf(dir)), LIVE_EXERCISES)).toEqual([]);
   });
 
-  it('the live fixture holds the R40 scenario: session.start, a Skill call with skill.prompt nested, forward_compaction with a load file carried, an automatic ask (I3, I5)', () => {
+  it('the live fixture holds the R40 scenario: session.start, a Skill call with skill.prompt nested, handoff_compaction with a load file carried, an automatic ask (I3, I5)', () => {
     const view = invocations(LIVE());
     expect(view[0]?.hook).toBe('session.start');
     expect(skillSubject(view).call.input.tool).toBe('Skill');
@@ -379,11 +379,11 @@ describe('replay gate (D19)', { timeout: 120_000 }, () => {
   });
 
   it("carries a skill each call's keep_skills names whole in that call's wake, the reply call's installed at the end of a turn that installed once already, and the call rows name it (S14)", async () => {
-    const rows = LIVE(), S = 'forward-compaction:replay-rules';
+    const rows = LIVE(), S = 'handoff-compaction:replay-rules';
     const skills = (wake: readonly any[]): string[] => texts(wake).split('\n').filter((line) => line.startsWith(`### ${S} (`) || line.startsWith(`- ${S} (`)).map((line) => (line.startsWith('###') ? `carried ${/, ([^,)]+)\)$/.exec(line)?.[1]}` : 'listed'));
     for (const [label, view] of [['recorded', invocations(rows)], ['replayed', (await replay(rows)).replayed]] as const) {
       const main = view.filter((i) => party(i.input) === 'main');
-      const from = main.find((i) => i.hook === 'prompt.submit' && String(i.input.text).startsWith('Call the Skill tool for forward-compaction:replay-rules.'))!.seq;
+      const from = main.find((i) => i.hook === 'prompt.submit' && String(i.input.text).startsWith('Call the Skill tool for handoff-compaction:replay-rules.'))!.seq;
       const to = main.find((i) => i.hook === 'prompt.submit' && i.seq > from)!.seq;
       const calls = main.filter((i) => i.seq > from && i.seq < to && i.hook === 'tool.call' && isForward(i.input?.tool)).map((i) => i.input.keep_skills ?? null);
       // The model named the skill in the reply call too, so its wake carries it again (the recording's choice; a call that drops it is call-row.test.ts's).
@@ -395,7 +395,7 @@ describe('replay gate (D19)', { timeout: 120_000 }, () => {
       expect([label, wakes]).toEqual([label, [['auto', false, ['carried named in your keep_skills']], ['plugin', true, ['carried named in your keep_skills']]]]);
     }
     // The recorded call rows: each call's carries the skill, marked, while it compacts.
-    const S14 = rows.find((r) => r.phase === 'start' && r.hook === 'prompt.submit' && String((r.input as any)?.text).startsWith('Call the Skill tool for forward-compaction:replay-rules.'))!.seq;
+    const S14 = rows.find((r) => r.phase === 'start' && r.hook === 'prompt.submit' && String((r.input as any)?.text).startsWith('Call the Skill tool for handoff-compaction:replay-rules.'))!.seq;
     const lines = rows.filter((r) => r.phase === 'draw' && (r.input as any).component === 'ToolUse' && r.seq > S14 && typeof r.result === 'string' && (r.result as string).includes('compacts')).map((r) => (r.result as string).split('\n').find((line) => line.trimStart().startsWith('skills'))?.trim()).slice(0, 2);
     expect(lines).toEqual([`skills     carries 1: ${S} (keep_skills)`, `skills     carries 1: ${S} (keep_skills)`]);
   });
@@ -441,7 +441,7 @@ describe('replay gate (D19)', { timeout: 120_000 }, () => {
 
   it('an env.get of a variable the recording never read fails as unrecorded, never answered by another variable', async () => {
     const rows = LIVE();
-    const env = rows.find((r) => r.phase === 'call' && r.path === 'env.get' && (r.args as unknown[] | undefined)?.[0] === 'FORWARD_COMPACTION_MAIN_CEILING')!;
+    const env = rows.find((r) => r.phase === 'call' && r.path === 'env.get' && (r.args as unknown[] | undefined)?.[0] === 'HANDOFF_COMPACTION_MAIN_CEILING')!;
     const failures = await gate(rows.map((r) => (r === env ? { ...r, args: ['SOME_OTHER_VARIABLE'] } : r)), LIVE_EXERCISES);
     expect(failures).toContain(`unrecorded $ call env.get in session.start #${env.id}`);
   });
@@ -495,7 +495,7 @@ describe('replay gate (D19)', { timeout: 120_000 }, () => {
 
   it('classifies every $ path the adapter calls, and the utility paths are the harness\'s', () => {
     expect(new Set(Object.keys(ANSWERS))).toEqual(new Set(PATHS));
-    expect(Object.entries(ANSWERS).filter(([, how]) => how.from === 'harness').map(([path]) => path).sort()).toEqual(['clock.after', 'clock.now', 'clock.sleep', 'fs.exists', 'fs.remove', 'fs.rename', 'fs.write', 'plugin.root', 'process.run', 'prompt.submit', 'session.id', 'session.root', 'state.get', 'state.set', 'tool.register', 'ui.invalidate', 'ui.log']);
+    expect(Object.entries(ANSWERS).filter(([, how]) => how.from === 'harness').map(([path]) => path).sort()).toEqual(['clock.after', 'clock.now', 'clock.sleep', 'config.list', 'config.set', 'fs.exists', 'fs.remove', 'fs.rename', 'fs.write', 'plugin.root', 'process.run', 'prompt.submit', 'session.id', 'session.root', 'state.get', 'state.set', 'tool.register', 'ui.invalidate', 'ui.log']);
   });
 
   it('replays concurrent parties on the recorded timeline: a step that starts inside another party\'s open step runs after the steps recorded before it', async () => {
@@ -574,31 +574,31 @@ describe('the recorder', () => {
     expect(JSON.parse(parts.map((p) => p.text).join('')).input.text.length).toBe(PART_CHARS * 2 + 5);
   });
 
-  it('records a matched hook under the plugin\'s own matcher, and hands the draw hooks to the engine, writing a user row\'s draw once per id, text and answer and a forward_compaction call\'s once per id and text', async () => {
+  it('records a matched hook under the plugin\'s own matcher, and hands the draw hooks to the engine, writing a user row\'s draw once per id, text and answer and a handoff_compaction call\'s once per id and text', async () => {
     const registered: { pattern: string; matcher?: unknown; hook: (...args: any[]) => any }[] = [];
     recorder(((pattern: string, ...rest: any[]) => void registered.push({ pattern, ...(rest.length === 2 ? { matcher: rest[0] } : {}), hook: rest.at(-1) })) as any, {} as any);
     expect(registered.map((r) => r.pattern)).toEqual([...RECORDED, 'ui.render', 'ui.render', 'ui.render', 'ui.render']);
     expect(registered.filter((r) => r.matcher !== undefined).map((r) => [r.pattern, r.matcher])).toEqual([['session.append', { door: ['delivery', 'prompt', 'command', 'note'] }], ['ui.render', { component: 'UserMessage' }], ['ui.render', { component: 'ToolUse' }], ['ui.render', { component: 'ToolResult' }], ['ui.render', { component: 'AssistantMessage' }]]);
     const draw = registered.at(-4)!, result = registered.at(-2)!, reply = registered.at(-1)!;
-    expect(await result.hook({}, { surface: 'terminal', component: 'ToolResult', requestId: 't1', props: { tool: 'mcp__forward-compaction__forward_compaction', output: 'Frontier updated. Nothing compacts', isErrored: false } }, async () => 'engine')).toEqual({ type: 'Box', props: { display: 'none' } });
-    const row = (isExpanded: boolean) => ({ surface: 'terminal', component: 'UserMessage', requestId: 'm1', props: { text: '[forward-compaction: facts] Your context was compacted', origin: { kind: 'unclassified' }, isExpanded } });
+    expect(await result.hook({}, { surface: 'terminal', component: 'ToolResult', requestId: 't1', props: { tool: 'mcp__handoff-compaction__handoff_compaction', output: 'Frontier updated. Nothing compacts', isErrored: false } }, async () => 'engine')).toEqual({ type: 'Box', props: { display: 'none' } });
+    const row = (isExpanded: boolean) => ({ surface: 'terminal', component: 'UserMessage', requestId: 'm1', props: { text: '[handoff-compaction: facts] Your context was compacted', origin: { kind: 'unclassified' }, isExpanded } });
     const written: string[] = [], $ = { fs: { write: async (_path: string, text: string) => void written.push(text) } };
     expect([await draw.hook($, row(false), async () => 'engine'), await draw.hook($, row(false), async () => 'engine'), await draw.hook($, row(true), async () => 'engine')]).toEqual([{ type: 'Box', props: { display: 'none' } }, { type: 'Box', props: { display: 'none' } }, 'engine']);
-    const input = (isExpanded: boolean) => ({ component: 'UserMessage', requestId: 'm1', text: '[forward-compaction: facts] Your context was compacted', chars: 54, origin: { kind: 'unclassified' }, isExpanded });
+    const input = (isExpanded: boolean) => ({ component: 'UserMessage', requestId: 'm1', text: '[handoff-compaction: facts] Your context was compacted', chars: 54, origin: { kind: 'unclassified' }, isExpanded });
     expect(written.map((t) => JSON.parse(t)).map(({ seq: _seq, ...r }) => r)).toEqual([{ id: 0, phase: 'draw', hook: 'ui.render', input: input(false), result: { type: 'Box', props: { display: 'none' } } }, { id: 0, phase: 'draw', hook: 'ui.render', input: input(true), result: 'engine' }]);
     expect(await reply.hook({}, { surface: 'terminal', component: 'AssistantMessage', requestId: 'a1', props: { text: 'The report.', isFirstOfReply: true } }, async () => 'engine')).toBe('engine');
     written.length = 0;
     const use = registered.at(-3)!, called = (tool: string) => ({ surface: 'terminal', component: 'ToolUse', requestId: 'tu-1', props: { tool, input: { next: 'go' }, isErrored: false, isExpanded: false } });
-    expect([await use.hook($, called('mcp__forward-compaction__forward_compaction'), async () => 'engine'), await use.hook($, called('mcp__forward-compaction__forward_compaction'), async () => 'engine'), await use.hook($, called('Read'), async () => 'engine')]).toEqual([expect.objectContaining({ type: 'Box' }), expect.objectContaining({ type: 'Box' }), 'engine']);
-    expect(written.map((t) => JSON.parse(t)).map(({ seq: _seq, ...r }) => r)).toEqual([{ id: 0, phase: 'draw', hook: 'ui.render', input: { component: 'ToolUse', requestId: 'tu-1', tool: 'mcp__forward-compaction__forward_compaction', isExpanded: false }, result: '● forward_compaction  writing the frontier' }]);
+    expect([await use.hook($, called('mcp__handoff-compaction__handoff_compaction'), async () => 'engine'), await use.hook($, called('mcp__handoff-compaction__handoff_compaction'), async () => 'engine'), await use.hook($, called('Read'), async () => 'engine')]).toEqual([expect.objectContaining({ type: 'Box' }), expect.objectContaining({ type: 'Box' }), 'engine']);
+    expect(written.map((t) => JSON.parse(t)).map(({ seq: _seq, ...r }) => r)).toEqual([{ id: 0, phase: 'draw', hook: 'ui.render', input: { component: 'ToolUse', requestId: 'tu-1', tool: 'mcp__handoff-compaction__handoff_compaction', isExpanded: false }, result: '● handoff_compaction  writing the frontier' }]);
   });
 
   it('wraps every event and $ path the adapter uses, every variable it reads and every state key it uses, spelled as Claude Code requires', () => {
-    const adapter = readFileSync(join(ROOT, 'plugins/forward-compaction/hooks/forward-compaction.ts'), 'utf8');
+    const adapter = readFileSync(join(ROOT, 'plugins/handoff-compaction/hooks/handoff-compaction.ts'), 'utf8');
     expect(new Set(adapter.match(/(?<=\bon\(')[^']+/g))).toEqual(new Set([...RECORDED, DRAWN.event]));
     expect(new Set(adapter.match(/(?<=\$\.)[a-z]+\.[a-zA-Z]+/g))).toEqual(new Set(PATHS));
     expect(new Set(adapter.match(/(?<=\$\.env\.get\(')[^']+/g))).toEqual(new Set(ENV_NAMES));
-    expect(new Set(adapter.match(/(?<=\$\.state\.(?:get|set)\(\{ plugin: 'forward-compaction', key: ')[^']+/g))).toEqual(new Set(STATE_KEYS));
+    expect(new Set(adapter.match(/(?<=\$\.state\.(?:get|set)\(\{ plugin: 'handoff-compaction', key: ')[^']+/g))).toEqual(new Set(STATE_KEYS));
   });
 });
 

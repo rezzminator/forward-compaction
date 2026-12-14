@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import { Parties, type StoredFrontier } from '../plugins/forward-compaction/src/parties.ts';
-import { nudgeLevel } from '../plugins/forward-compaction/src/nudge.ts';
-import { PartyFiles } from '../plugins/forward-compaction/src/disk.ts';
-import { emptyHeld } from '../plugins/forward-compaction/src/lists.ts';
+import { Parties, type StoredFrontier } from '../plugins/handoff-compaction/src/parties.ts';
+import { nudgeLevel } from '../plugins/handoff-compaction/src/nudge.ts';
+import { PartyFiles } from '../plugins/handoff-compaction/src/disk.ts';
+import { emptyHeld } from '../plugins/handoff-compaction/src/lists.ts';
 
 const LANDING = { kind: 'frontier' as const, label: 'main', before: 70_000, chars: 10, facts: 1, kept: 0, dropped: 0 };
 const frontier = (toolUseId: string, storedAtTokens = 41_200, compacts = true): Omit<StoredFrontier, 'seq'> => ({
@@ -506,7 +506,7 @@ describe('the ratio base (window.ts charsPerToken)', () => {
 
 describe('the floor a party\'s nudges are timed from', () => {
   it('is its first reading ever, kept as it grows, replaced by any reading below it, and after an install the larger of its first two readings, each change due in its file', () => {
-    const parties = new Parties(), files = new PartyFiles('/h/.local/state/forward-compaction/proj/s1');
+    const parties = new Parties(), files = new PartyFiles('/h/.local/state/handoff-compaction/proj/s1');
     parties.get('main').files = files;
     const floorAt = (tokens: number) => (files.dirty.clear(), parties.read('main', tokens), [parties.get('main').held?.floor, [...files.dirty]]);
     expect(floorAt(42_000)).toEqual([42_000, ['floor']]);

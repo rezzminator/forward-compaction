@@ -1,12 +1,12 @@
 import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
-import { descriptionOf, keepLines, keepOutcome, pinned, pinnedBy, skillSplit, skillsNamed, FRONTMATTER_KEEP, SKILL_MAX_CHARS } from '../plugins/forward-compaction/src/carry.ts';
+import { descriptionOf, keepLines, keepOutcome, pinned, pinnedBy, skillSplit, skillsNamed, FRONTMATTER_KEEP, SKILL_MAX_CHARS } from '../plugins/handoff-compaction/src/carry.ts';
 import { fakeEngine, usage, type Script } from './fakes/engine.ts';
 
 // What a wake carries whole and what it lists: a skill's text only when pinned; every other skill by name.
 
-const FORWARD = 'mcp__forward-compaction__forward_compaction';
+const FORWARD = 'mcp__handoff-compaction__handoff_compaction';
 const SECTIONS = { objective: 'Ship U5.', done: { add: ['The fake.'] }, remaining: { add: ['The adapter.'] }, next: 'Wire session.compact.' };
 const A1 = 'a1b2c3d4e5';
 const PIN = { [FRONTMATTER_KEEP]: true };
@@ -24,7 +24,7 @@ describe('pinnedBy and pinned', () => {
     [{ skill: 'notes' }, ['*'], true],
     [{ skill: 'notes' }, ['god-speed'], false],
     [{ skill: 'notes' }, [], false],
-  ])('loaded %j, FORWARD_COMPACTION_KEEP_SKILLS %j -> pinned %s', (skill, keep, want) => {
+  ])('loaded %j, HANDOFF_COMPACTION_KEEP_SKILLS %j -> pinned %s', (skill, keep, want) => {
     expect(pinned(skill, keep)).toBe(want);
   });
 });
@@ -34,7 +34,7 @@ describe('skillSplit: what a wake carries whole and what it lists, and the names
   it.each<[string, ReturnType<typeof loaded>[], { skill: string }[], string[], { carried: string[]; listed: string[]; skipped: string[]; unattributed: string[]; kept?: string[] }, string[]?]>([
     ['none loaded', [], [], [], { carried: [], listed: [], skipped: [], unattributed: [] }],
     ['an unpinned skill is listed, a pinned one carried', [loaded('dataviz', 10), loaded('god-speed', 10, true)], [], [], { carried: ['god-speed'], listed: ['dataviz'], skipped: [], unattributed: [] }],
-    ['FORWARD_COMPACTION_KEEP_SKILLS pins by name', [loaded('dataviz', 10), loaded('ultimate', 10)], [], ['ultimate'], { carried: ['ultimate'], listed: ['dataviz'], skipped: [], unattributed: [] }],
+    ['HANDOFF_COMPACTION_KEEP_SKILLS pins by name', [loaded('dataviz', 10), loaded('ultimate', 10)], [], ['ultimate'], { carried: ['ultimate'], listed: ['dataviz'], skipped: [], unattributed: [] }],
     ['a pinned skill past the room left is skipped, a smaller one after it still carried', [...Array.from({ length: 5 }, (_, i) => loaded(`big-${i}`, SKILL_MAX_CHARS + 1, true)), loaded('small', 10, true)], [], [], { carried: ['big-0', 'big-1', 'big-2', 'big-3', 'big-4'], listed: [], skipped: ['small'], unattributed: [] }],
     ['a skill an unidentified party loaded is listed apart', [], [{ skill: 'replay-rules' }], [], { carried: [], listed: [], skipped: [], unattributed: ['replay-rules'] }],
     ["a name the call's keep_skills holds carries that skill, in load order with the pinned ones, told apart from them", [loaded('dataviz', 10), loaded('ultimate', 10), loaded('god-speed', 10, true)], [], [], { carried: ['ultimate', 'god-speed'], listed: ['dataviz'], skipped: [], unattributed: [], kept: ['ultimate'] }, ['ultimate']],
@@ -52,7 +52,7 @@ describe("keepOutcome and keepLines: what a call's keep_skills does, as its resu
   it.each<[string, { name: string; at?: number }[], boolean, string[], { kept: string[]; pinned: string[]; unknown: { name: string; at?: number }[] }, string[]]>([
     ['none asked', [], true, [], { kept: [], pinned: [], unknown: [] }, []],
     ['one loaded name, sent as one string', [{ name: 'ultimate' }], true, [], { kept: ['ultimate'], pinned: [], unknown: [] }, ['keep_skills: the compaction this call feeds carries ultimate whole.']],
-    ['loaded, pinned by frontmatter and by FORWARD_COMPACTION_KEEP_SKILLS, unknown and repeated names', [{ name: 'ultimate', at: 0 }, { name: 'god-speed', at: 1 }, { name: 'nope', at: 2 }, { name: 'dataviz', at: 3 }, { name: 'ultimate', at: 4 }, { name: 'notes', at: 5 }], true, ['notes'], { kept: ['ultimate', 'dataviz'], pinned: ['god-speed', 'notes'], unknown: [{ name: 'nope', at: 2 }] }, ['keep_skills: the compaction this call feeds carries ultimate and dataviz whole.', 'keep_skills: god-speed and notes are pinned: carried whole in every compaction already.', 'keep_skills[2] "nope" is no skill or command loaded in your context: skipped.']],
+    ['loaded, pinned by frontmatter and by HANDOFF_COMPACTION_KEEP_SKILLS, unknown and repeated names', [{ name: 'ultimate', at: 0 }, { name: 'god-speed', at: 1 }, { name: 'nope', at: 2 }, { name: 'dataviz', at: 3 }, { name: 'ultimate', at: 4 }, { name: 'notes', at: 5 }], true, ['notes'], { kept: ['ultimate', 'dataviz'], pinned: ['god-speed', 'notes'], unknown: [{ name: 'nope', at: 2 }] }, ['keep_skills: the compaction this call feeds carries ultimate and dataviz whole.', 'keep_skills: god-speed and notes are pinned: carried whole in every compaction already.', 'keep_skills[2] "nope" is no skill or command loaded in your context: skipped.']],
     ['one pinned name, sent as one string never loaded', [{ name: 'god-speed', at: 0 }, { name: 'gone' }], true, [], { kept: [], pinned: ['god-speed'], unknown: [{ name: 'gone' }] }, ['keep_skills: god-speed is pinned: carried whole in every compaction already.', 'keep_skills "gone" is no skill or command loaded in your context: skipped.']],
     ['a call that compacts nothing carries none for it', [{ name: 'ultimate', at: 0 }], false, [], { kept: ['ultimate'], pinned: [], unknown: [] }, ['keep_skills: this call compacts nothing, so nothing is carried for it: ultimate.']],
   ])('%s', (_name, asked, compacts, keepSkills, want, lines) => {
@@ -87,7 +87,7 @@ afterEach(() => {
 // CPU-bound seconds that a loaded host stretches past vitest's 5 s default.
 describe('a sub-agent\'s skills through the hooks', { timeout: 30_000 }, () => {
   async function begin(env: Record<string, string> = {}, script: Script = {}): Promise<Fake> {
-    const f = fakeEngine({ window: 1_000_000, ...script, env: { CLAUDE_CODE_AUTO_COMPACT_WINDOW: '100000', FORWARD_COMPACTION_SUBAGENT_NUDGE_START: '30000', FORWARD_COMPACTION_SUBAGENT_NUDGE_EVERY: '10000', ...env } });
+    const f = fakeEngine({ window: 1_000_000, ...script, env: { CLAUDE_CODE_AUTO_COMPACT_WINDOW: '100000', HANDOFF_COMPACTION_SUBAGENT_NUDGE_START: '30000', HANDOFF_COMPACTION_SUBAGENT_NUDGE_EVERY: '10000', ...env } });
     fakes.push(f);
     await f.dispatch('session.start', { reason: 'startup' }, async () => ({}));
     await f.dispatch('agent.spawn', { tool_use_id: 'tu-spawn', prompt: 'Brief for agent one', description: 'one', subagentType: 'general-purpose', provider: { kind: 'local' } }, async () => ({ model: 'sonnet', agentId: A1 }));
@@ -123,7 +123,7 @@ describe('a sub-agent\'s skills through the hooks', { timeout: 30_000 }, () => {
   /** The decision log's rows, once session.end has flushed them. */
   async function decisions(f: Fake): Promise<Record<string, unknown>[]> {
     await f.dispatch('session.end', { reason: 'other' }, async () => ({}));
-    const dir = join(f.home, '.local/state/forward-compaction/logs/decisions');
+    const dir = join(f.home, '.local/state/handoff-compaction/logs/decisions');
     return readdirSync(dir).filter((n) => n.endsWith('.jsonl')).flatMap((n) => readFileSync(join(dir, n), 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l) as Record<string, unknown>));
   }
   /** The decision log's installing `compact` rows, once session.end has flushed them. */
@@ -143,8 +143,8 @@ describe('a sub-agent\'s skills through the hooks', { timeout: 30_000 }, () => {
   it.each([
     ['notes', '### notes (user, /s/notes/SKILL.md, pinned)\nNOTES SKILL BODY'],
     ['*', '### notes (user, /s/notes/SKILL.md, pinned)\nNOTES SKILL BODY'],
-  ])('carries every skill FORWARD_COMPACTION_KEEP_SKILLS=%s pins whole, though its file sets nothing', async (keep, block) => {
-    const f = await begin({ FORWARD_COMPACTION_KEEP_SKILLS: keep });
+  ])('carries every skill HANDOFF_COMPACTION_KEEP_SKILLS=%s pins whole, though its file sets nothing', async (keep, block) => {
+    const f = await begin({ HANDOFF_COMPACTION_KEEP_SKILLS: keep });
     const { wake } = await cycle(f);
     expect(wake).toContain(block);
     expect(wake).toContain('GOD SPEED BODY');
@@ -201,7 +201,7 @@ describe('a sub-agent\'s skills through the hooks', { timeout: 30_000 }, () => {
 
 describe("main's keep_skills through the hooks", { timeout: 30_000 }, () => {
   it("carries a skill main's call names whole in the wake that installs it, and lists it at the next install, whose call does not name it", async () => {
-    const f = fakeEngine({ window: 1_000_000, env: { CLAUDE_CODE_AUTO_COMPACT_WINDOW: '100000', FORWARD_COMPACTION_MAIN_CEILING: '120000', FORWARD_COMPACTION_MAIN_NUDGE_START: '30000', FORWARD_COMPACTION_MAIN_NUDGE_EVERY: '10000' } });
+    const f = fakeEngine({ window: 1_000_000, env: { CLAUDE_CODE_AUTO_COMPACT_WINDOW: '100000', HANDOFF_COMPACTION_MAIN_CEILING: '120000', HANDOFF_COMPACTION_MAIN_NUDGE_START: '30000', HANDOFF_COMPACTION_MAIN_NUDGE_EVERY: '10000' } });
     fakes.push(f);
     await f.dispatch('session.start', { reason: 'startup' }, async () => ({}));
     await f.dispatch('tool.call', { tool: 'Skill', tool_use_id: 'tu-ultimate', skill: 'ultimate' }, async () => {

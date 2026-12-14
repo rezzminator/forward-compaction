@@ -1,5 +1,5 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 392" width="1200" height="392" role="img" aria-label="When a chat fills up. Claude Code's own compaction: a second run re-reads all 214k tokens and paraphrases them into a summary, 18.6k left, 55 s. forward-compaction: Claude writes its own handoff at a clean point and the plugin swaps it in, 0.085 s, no second run, 8.0k left with your words verbatim, 24 s.">
-<title>When a chat fills up: native compaction vs forward-compaction</title>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 392" width="1200" height="392" role="img" aria-label="When a chat fills up. Claude Code's own compaction: a second run re-reads all 214k tokens and paraphrases them into a summary, 18.6k left, 55 s. handoff-compaction: Claude writes its own handoff at a clean point and the plugin swaps it in, 0.085 s, no second run, 8.0k left with your words verbatim, 24 s.">
+<title>When a chat fills up: native compaction vs handoff-compaction</title>
 <defs>
 <marker id="arr-f" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="8" markerHeight="8" orient="auto"><path d="M0 0L10 5L0 10z" fill="#F0705A"/></marker>
 <marker id="arr-o" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="8" markerHeight="8" orient="auto"><path d="M0 0L10 5L0 10z" fill="#5CC8B8"/></marker>
@@ -92,7 +92,7 @@
 <rect x="712" y="120" width="120" height="44" rx="3" fill="url(#hatch)"/>
 <text x="846" y="147" font-size="15" fill="#9DA7B3">a summary, paraphrased</text>
 <text x="712" y="186" font-size="13" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" fill="#9DA7B3">18.6k tokens left</text>
-<text x="28" y="236" font-size="17"><tspan font-weight="700" fill="#5CC8B8">forward-compaction</tspan><tspan fill="#9DA7B3">  no fork</tspan></text>
+<text x="28" y="236" font-size="17"><tspan font-weight="700" fill="#5CC8B8">handoff-compaction</tspan><tspan fill="#9DA7B3">  no fork</tspan></text>
 <text x="1172" y="286" text-anchor="end" font-size="40" font-weight="700" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" fill="#5CC8B8">24 s</text>
 <rect x="28" y="252" width="3" height="44" fill="#3B4452"/>
 <rect x="32" y="252" width="4" height="44" fill="#3B4452"/>

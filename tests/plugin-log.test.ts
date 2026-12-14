@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
 import { afterEach, describe, expect, it } from 'vitest';
-import { APPEND_BATCH_ROWS, appendArgv, LEVEL_STALL_MS, levelFlushDue, levelRow, LevelStall, levelStalled, PLUGIN_LOG_CAP_BYTES, PLUGIN_LOG_HOLD_ROWS, PluginLogQueue, runAborted, type PluginLogIo } from '../plugins/forward-compaction/src/plugin-log';
+import { APPEND_BATCH_ROWS, appendArgv, LEVEL_STALL_MS, levelFlushDue, levelRow, LevelStall, levelStalled, PLUGIN_LOG_CAP_BYTES, PLUGIN_LOG_HOLD_ROWS, PluginLogQueue, runAborted, type PluginLogIo } from '../plugins/handoff-compaction/src/plugin-log';
 
 const exec = promisify(execFile);
 const TIMEOUT = '$.process.run failed: $.process.run(/bin/sh) aborted: still running after 15000ms';
@@ -409,7 +409,7 @@ describe('a level log that has written nothing while rows wait', () => {
   it('says a stall once, from the wait of the rows that entered first, and again after a write finished', () => {
     const stall = new LevelStall();
     const said = (now: number, rows: number) => stall.arrive(now, '/logs', rows);
-    const line = (s: number, rows: number) => ({ line: `forward-compaction: plugin log /logs has written nothing for ${s} s; ${rows} ${rows === 1 ? 'row waits' : 'rows wait'} in memory, lost if the hooks worker ends`, row: { event: 'plugin-log-stalled', dir: '/logs', rows, waitedMs: s * 1000, boundMs: LEVEL_STALL_MS } });
+    const line = (s: number, rows: number) => ({ line: `handoff-compaction: plugin log /logs has written nothing for ${s} s; ${rows} ${rows === 1 ? 'row waits' : 'rows wait'} in memory, lost if the hooks worker ends`, row: { event: 'plugin-log-stalled', dir: '/logs', rows, waitedMs: s * 1000, boundMs: LEVEL_STALL_MS } });
     expect([said(1_000, 0), said(1_000 + LEVEL_STALL_MS, 1), said(2_000 + LEVEL_STALL_MS, 2)]).toEqual([undefined, line(60, 1), undefined]);
     stall.wrote(1, 100_000);
     expect([said(100_000 + LEVEL_STALL_MS - 1, 3), said(100_000 + LEVEL_STALL_MS, 4)]).toEqual([undefined, line(60, 4)]);

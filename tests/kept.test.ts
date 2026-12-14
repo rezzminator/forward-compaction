@@ -1,11 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { fitTail, keptStart, splitAtCall, START_END } from '../plugins/forward-compaction/src/kept.ts';
+import { fitTail, keptStart, splitAtCall, START_END } from '../plugins/handoff-compaction/src/kept.ts';
 import { assistant, results, user, type Msg } from './fakes/messages.ts';
 
 describe("keptStart: a sub-agent's first messages, handed back before every wake", () => {
   const brief = user('Fix the parser. No git stash.', 'engine-brief');
   const built = { role: 'assistant', text: START_END, toolUses: [] };
-  const facts = user('[forward-compaction: facts] earlier', 'engine-f');
+  const facts = user('[handoff-compaction: facts] earlier', 'engine-f');
 
   it('takes every user message the transcript opens with, and builds the line that ends them', () => {
     const more = user('One more thing: keep the old flag.', 'engine-more');
@@ -35,8 +35,8 @@ describe("keptStart: a sub-agent's first messages, handed back before every wake
 
   it.each([
     ['no message', []],
-    ['a wake built without a start', [facts, user('[forward-compaction: frontier] earlier', 'engine-h')]],
-    ["a mechanical wake's note", [user('[forward-compaction: no frontier written by the model] earlier', 'engine-n')]],
+    ['a wake built without a start', [facts, user('[handoff-compaction: frontier] earlier', 'engine-h')]],
+    ["a mechanical wake's note", [user('[handoff-compaction: no frontier written by the model] earlier', 'engine-n')]],
     ['a message with no handle', [{ role: 'user', text: 'built', toolUses: [] } as unknown as Msg, assistant('hi')]],
     ['an assistant message', [assistant('hi'), brief]],
     ['tool results', [results(['t1', 'r']), brief]],
@@ -47,7 +47,7 @@ describe("keptStart: a sub-agent's first messages, handed back before every wake
 
 describe('splitAtCall (R18)', () => {
   const u0 = user('start');
-  const a1 = assistant('calling', [{ id: 't9', tool: 'mcp__forward-compaction__forward_compaction' }, { id: 't10', tool: 'Read', input: { file_path: '/a' } }]);
+  const a1 = assistant('calling', [{ id: 't9', tool: 'mcp__handoff-compaction__handoff_compaction' }, { id: 't10', tool: 'Read', input: { file_path: '/a' } }]);
   const u2 = results(['t9', 'Frontier stored'], ['t10', 'file body']);
   const a3 = assistant('after');
   const u4 = user('next');

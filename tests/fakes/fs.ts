@@ -1,8 +1,8 @@
 // The plugin's file seam (disk.ts `Fs`) in memory, as `$.fs` answers it, each write a step of its own clock (`mtimes`): a missing file rejects as the host does, an Error whose message ends in ENOENT and with no `code`; `fail` makes a path's write or read reject with that error.
-import type { Fs } from '../../plugins/forward-compaction/src/disk.ts';
+import type { Fs } from '../../plugins/handoff-compaction/src/disk.ts';
 
 export function memFs(files: Record<string, string> = {}, fail: { write?: Record<string, string>; read?: Record<string, string>; rename?: Record<string, string>; remove?: Record<string, string> } = {}, mtimes: Record<string, number> = {}): Fs & { files: Record<string, string>; mtimes: Record<string, number> } {
-  const enoent = (path: string) => new Error(`forward-compaction: $.fs.read(${path}) failed: ENOENT`);
+  const enoent = (path: string) => new Error(`handoff-compaction: $.fs.read(${path}) failed: ENOENT`);
   let clock = Math.max(0, ...Object.values(mtimes));
   return {
     files,

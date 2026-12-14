@@ -4,27 +4,27 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterEach, describe, expect, it } from 'vitest';
-import { register } from '../plugins/forward-compaction/hooks/forward-compaction.ts';
-import { FORWARD_INPUT_SCHEMA, FORWARD_TOOL_DESCRIPTION } from '../plugins/forward-compaction/src/frontier-schema.ts';
-import { LOOK_BACK_DESCRIPTION, LOOK_BACK_INPUT_SCHEMA } from '../plugins/forward-compaction/src/look-back.ts';
-import { OPTION_ENV } from '../plugins/forward-compaction/src/options.ts';
-import { holdPending, nextTry, PENDING_BEFORE_CONFIG, REGISTER_BACKOFF_MAX_MS, REGISTER_BACKOFF_MS, REGISTER_TRIES, toolsToRegister } from '../plugins/forward-compaction/src/register.ts';
+import { register } from '../plugins/handoff-compaction/hooks/handoff-compaction.ts';
+import { FORWARD_INPUT_SCHEMA, FORWARD_TOOL_DESCRIPTION } from '../plugins/handoff-compaction/src/frontier-schema.ts';
+import { LOOK_BACK_DESCRIPTION, LOOK_BACK_INPUT_SCHEMA } from '../plugins/handoff-compaction/src/look-back.ts';
+import { OPTION_ENV } from '../plugins/handoff-compaction/src/options.ts';
+import { holdPending, nextTry, PENDING_BEFORE_CONFIG, REGISTER_BACKOFF_MAX_MS, REGISTER_BACKOFF_MS, REGISTER_TRIES, toolsToRegister } from '../plugins/handoff-compaction/src/register.ts';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
-const none = { forward_compaction: false, look_back: false };
-const nothing = { forward_compaction: 0, look_back: 0 };
+const none = { handoff_compaction: false, look_back: false };
+const nothing = { handoff_compaction: 0, look_back: 0 };
 
 describe('toolsToRegister', () => {
-  const both = { forward_compaction: true, look_back: true };
+  const both = { handoff_compaction: true, look_back: true };
   it('names each enabled tool that is not registered yet and whose next try is due, at the boundary and either side', () => {
-    expect(toolsToRegister(both, none, nothing, 0)).toEqual(['forward_compaction', 'look_back']);
+    expect(toolsToRegister(both, none, nothing, 0)).toEqual(['handoff_compaction', 'look_back']);
     expect(toolsToRegister({ ...none, look_back: true }, none, nothing, 0)).toEqual(['look_back']);
-    const due = { forward_compaction: 5_000, look_back: 0 };
-    expect([4_999, 5_000, 5_001].map((now) => toolsToRegister(both, none, due, now))).toEqual([['look_back'], ['forward_compaction', 'look_back'], ['forward_compaction', 'look_back']]);
+    const due = { handoff_compaction: 5_000, look_back: 0 };
+    expect([4_999, 5_000, 5_001].map((now) => toolsToRegister(both, none, due, now))).toEqual([['look_back'], ['handoff_compaction', 'look_back'], ['handoff_compaction', 'look_back']]);
   });
 
   it('leaves out a registered tool and a disabled one', () => {
-    expect(toolsToRegister(both, { forward_compaction: true, look_back: false }, nothing, 0)).toEqual(['look_back']);
+    expect(toolsToRegister(both, { handoff_compaction: true, look_back: false }, nothing, 0)).toEqual(['look_back']);
     expect(toolsToRegister(none, none, nothing, 0)).toEqual([]);
   });
 });
@@ -47,7 +47,7 @@ describe('holdPending: the rows held while the environment layer is read', () =>
 
 describe('the environment reads in the hooks module', () => {
   it('spells each variable of OPTION_ENV as its own string literal, once, the name Claude Code lists', () => {
-    const source = readFileSync(join(root, 'plugins/forward-compaction/hooks/forward-compaction.ts'), 'utf8');
+    const source = readFileSync(join(root, 'plugins/handoff-compaction/hooks/handoff-compaction.ts'), 'utf8');
     const spelled = [...source.matchAll(/readOptionVar\('([A-Z_]+)', \(\) => \$\.env\.get\('([A-Z_]+)'\)\)/g)].map((match) => [match[1], match[2]]);
     expect(spelled).toEqual(Object.values(OPTION_ENV).map((name) => [name, name]));
   });
@@ -78,18 +78,18 @@ describe('the plugin as loaded', () => {
       clock: { now: async () => Date.now(), after: (ms: number, fn: () => void) => { const t = setTimeout(fn, ms); return { cancel: () => clearTimeout(t) }; } },
       ui: { log: (text: string) => void screen.push(text) },
       agent: { list: async () => [] },
-      tool: { register: async (spec: { name: string; description: string; inputSchema: unknown; isDeferred?: boolean }) => (registered.push(spec), { tool: `mcp__forward-compaction__${spec.name}` }) },
+      tool: { register: async (spec: { name: string; description: string; inputSchema: unknown; isDeferred?: boolean }) => (registered.push(spec), { tool: `mcp__handoff-compaction__${spec.name}` }) },
     };
     register(((event: string, hook: (...args: any[]) => any) => void hooks.set(event, hook)) as never, {} as never);
     const dispatch = (event: string, e: unknown, impl: (e: any) => any = async () => ({})) => hooks.get(event)!($, e, Object.assign((input: unknown) => impl(input), { signal: new AbortController().signal }));
     return { home, registered, screen, dispatch };
   }
 
-  it('registers look_back and forward_compaction at session.start, the forward tool in the prompt rather than behind ToolSearch (R5)', async () => {
+  it('registers look_back and handoff_compaction at session.start, the forward tool in the prompt rather than behind ToolSearch (R5)', async () => {
     const { registered, dispatch } = load();
     await dispatch('session.start', { reason: 'startup' });
-    expect(registered.map((spec) => spec.name).sort()).toEqual(['forward_compaction', 'look_back']);
-    expect(registered.find((spec) => spec.name === 'forward_compaction')).toMatchObject({ description: FORWARD_TOOL_DESCRIPTION, inputSchema: FORWARD_INPUT_SCHEMA, isDeferred: false });
+    expect(registered.map((spec) => spec.name).sort()).toEqual(['handoff_compaction', 'look_back']);
+    expect(registered.find((spec) => spec.name === 'handoff_compaction')).toMatchObject({ description: FORWARD_TOOL_DESCRIPTION, inputSchema: FORWARD_INPUT_SCHEMA, isDeferred: false });
     expect(registered.find((spec) => spec.name === 'look_back')).toMatchObject({ isDeferred: false }); // its schema loads with the prompt, so a woken party can call it at once
     expect(registered.find((spec) => spec.name === 'look_back')).toMatchObject({ description: LOOK_BACK_DESCRIPTION, inputSchema: LOOK_BACK_INPUT_SCHEMA });
   });
@@ -101,20 +101,20 @@ describe('the plugin as loaded', () => {
     expect(registered).toHaveLength(2);
   });
 
-  it('answers mcp__forward-compaction__look_back from the transcript before the latest compaction (R5)', async () => {
+  it('answers mcp__handoff-compaction__look_back from the transcript before the latest compaction (R5)', async () => {
     const { home, dispatch } = load();
     const transcripts = join(home, '.claude', 'projects', '-work');
     mkdirSync(transcripts, { recursive: true });
     const line = (type: string, text: string, extra = {}) => JSON.stringify({ type, timestamp: '2026-01-02T03:04:05Z', message: { role: type, content: text }, ...extra });
     writeFileSync(join(transcripts, 'session-1.jsonl'), [line('user', 'earlier: connection refused on port 5432'), line('assistant', 'unrelated'), JSON.stringify({ type: 'system', subtype: 'compact_boundary' }), line('user', 'after')].join('\n') + '\n');
     await dispatch('session.start', { reason: 'startup' });
-    const found = await dispatch('tool.call', { tool: 'mcp__forward-compaction__look_back', tool_use_id: 't1', query: 'connection refused' });
+    const found = await dispatch('tool.call', { tool: 'mcp__handoff-compaction__look_back', tool_use_id: 't1', query: 'connection refused' });
     expect(found.result).toContain('#1');
     expect(found.result).toContain('connection refused on port 5432');
     expect(found.result).not.toContain('after');
-    const nothing = await dispatch('tool.call', { tool: 'mcp__forward-compaction__look_back', tool_use_id: 't2', query: 'absent words' });
+    const nothing = await dispatch('tool.call', { tool: 'mcp__handoff-compaction__look_back', tool_use_id: 't2', query: 'absent words' });
     expect(nothing.result).toContain('No entry before the compaction at line 3 matches: absent, words');
-    const refused = await dispatch('tool.call', { tool: 'mcp__forward-compaction__look_back', tool_use_id: 't3' });
+    const refused = await dispatch('tool.call', { tool: 'mcp__handoff-compaction__look_back', tool_use_id: 't3' });
     expect(refused.result).toBe('Look back failed: query or entry is required');
   });
 
@@ -124,7 +124,7 @@ describe('the plugin as loaded', () => {
     mkdirSync(transcripts, { recursive: true });
     writeFileSync(join(transcripts, 'session-1.jsonl'), JSON.stringify({ type: 'user', message: { content: 'x' } }) + '\n');
     await dispatch('session.start', { reason: 'startup' });
-    expect((await dispatch('tool.call', { tool: 'mcp__forward-compaction__look_back', tool_use_id: 't1', query: 'x' })).result).toBe('Nothing has been compacted yet, so everything is still in context.');
+    expect((await dispatch('tool.call', { tool: 'mcp__handoff-compaction__look_back', tool_use_id: 't1', query: 'x' })).result).toBe('Nothing has been compacted yet, so everything is still in context.');
     expect(await dispatch('tool.call', { tool: 'Read', tool_use_id: 't2', file_path: '/etc/hosts' }, async () => ({ result: 'passed' }))).toEqual({ result: 'passed' });
   });
 
@@ -132,13 +132,13 @@ describe('the plugin as loaded', () => {
     const { home, dispatch } = load();
     await dispatch('session.start', { reason: 'startup' });
     await dispatch('session.end', { reason: 'other' });
-    const rows = readFileSync(join(home, '.local/state/forward-compaction/logs/decisions/session-1.jsonl'), 'utf8').trim().split('\n').map((row) => JSON.parse(row));
+    const rows = readFileSync(join(home, '.local/state/handoff-compaction/logs/decisions/session-1.jsonl'), 'utf8').trim().split('\n').map((row) => JSON.parse(row));
     expect(rows.map((row) => row.event)).toEqual(expect.arrayContaining(['start', 'tool-registered']));
   });
 
   it('names an invalid option on the screen, without the plugin name Claude Code already prints', async () => {
-    const { screen, dispatch } = load({ FORWARD_COMPACTION_MAIN_CEILING: 'abc' });
+    const { screen, dispatch } = load({ HANDOFF_COMPACTION_MAIN_CEILING: 'abc' });
     await dispatch('session.start', { reason: 'startup' });
-    expect(screen).toContain('env FORWARD_COMPACTION_MAIN_CEILING is invalid (not an integer, a k/m value or a percentage: "abc"); using the default 60%');
+    expect(screen).toContain('env HANDOFF_COMPACTION_MAIN_CEILING is invalid (not an integer, a k/m value or a percentage: "abc"); using the default 60%');
   });
 });

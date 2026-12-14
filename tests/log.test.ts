@@ -4,9 +4,9 @@ import { appendFileSync, chmodSync, existsSync, lutimesSync, mkdirSync, mkdtempS
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
-import * as log from '../plugins/forward-compaction/src/log.ts';
-import { levelRow } from '../plugins/forward-compaction/src/plugin-log.ts';
-import { runCwd, sessionLogPath } from '../plugins/forward-compaction/src/log.ts';
+import * as log from '../plugins/handoff-compaction/src/log.ts';
+import { levelRow } from '../plugins/handoff-compaction/src/plugin-log.ts';
+import { runCwd, sessionLogPath } from '../plugins/handoff-compaction/src/log.ts';
 
 // Optional lookup lets the unimplemented writer fail on the required output, not an import error.
 const future: Record<string, any> = log;
@@ -20,7 +20,7 @@ describe('sessionLogPath', () => {
     ['/tmp/sac.d/decisions', 'abc', '/tmp/sac.d/decisions.abc'],
     ['/tmp/sac/.decisions', 'abc', '/tmp/sac/.decisions.abc'],
     ['/tmp/sac/a.b.jsonl', 'abc', '/tmp/sac/a.b.abc.jsonl'],
-    ['/x/logs/forward-compaction/decisions/.jsonl', 's1', '/x/logs/forward-compaction/decisions/s1.jsonl'],
+    ['/x/logs/handoff-compaction/decisions/.jsonl', 's1', '/x/logs/handoff-compaction/decisions/s1.jsonl'],
   ])('%s + %s → %s', (file, session, path) => {
     expect(sessionLogPath(file, session)).toBe(path);
     expect(log.sessionLogId(file, path)).toBe(session); // the id the state retention spares
@@ -49,7 +49,7 @@ describe('decision events in the level files', () => {
     ['compact', 'error', 'compact-error', { decision: 'error', error: 'bad reading' }],
   ])('routes %s as %s without carrying tool bodies', (event, level, output, extra) => {
     const routed = future.pluginLogEvent?.({ event, ...extra as object, line: 'diagnostic', party: 'main', error: 'diagnostic failure', focus: 'private prompt', text: 'private frontier', query: 'private query', input: { body: 'private input' } });
-    expect(routed).toMatchObject({ level, event: output, where: 'hooks/forward-compaction.ts#record' });
+    expect(routed).toMatchObject({ level, event: output, where: 'hooks/handoff-compaction.ts#record' });
     expect(routed.detail).toEqual({ party: 'main', error: 'diagnostic failure', ...('why' in (extra as object) ? { why: (extra as any).why } : {}), ...('decision' in (extra as object) ? { decision: (extra as any).decision } : {}) });
   });
   it('logs unexpected API shapes without serializing transcript bodies', () => {
@@ -69,9 +69,9 @@ describe('decision events in the level files', () => {
   });
   it("files a sub-agent's known window at debug with its figures, and an unknown window as a warning that names why, the fallback it is measured against and the fix", () => {
     const row = { event: 'window', party: 'agent:a1', label: 'collector a1b2c3', model: 'claude-sonnet-5-5', maxContext: 1_000_000, source: 'models-api', ceiling: 800_000 };
-    expect(future.pluginLogEvent?.(row)).toEqual({ level: 'debug', event: 'window', msg: 'window', where: 'hooks/forward-compaction.ts#record', detail: { party: 'agent:a1', label: 'collector a1b2c3', model: 'claude-sonnet-5-5', maxContext: 1_000_000, source: 'models-api', ceiling: 800_000 } });
+    expect(future.pluginLogEvent?.(row)).toEqual({ level: 'debug', event: 'window', msg: 'window', where: 'hooks/handoff-compaction.ts#record', detail: { party: 'agent:a1', label: 'collector a1b2c3', model: 'claude-sonnet-5-5', maxContext: 1_000_000, source: 'models-api', ceiling: 800_000 } });
     const unknown = { ...row, model: 'claude-no-such-model-9', maxContext: 200_000, source: 'fallback', ceiling: 160_000, unknown: 'the Models API does not list this model (404 not_found_error)' };
-    expect(future.pluginLogEvent?.(unknown)).toEqual({ level: 'warning', event: 'window-unknown', msg: "collector a1b2c3's context window is unknown: the Models API does not list this model (404 not_found_error); it is measured against the 200000-token fallback — fix: give the session an Anthropic credential the Models API takes, or pin the window with FORWARD_COMPACTION_SUBAGENT_MAX_CONTEXT", where: 'hooks/forward-compaction.ts#record', detail: { party: 'agent:a1', label: 'collector a1b2c3', model: 'claude-no-such-model-9', maxContext: 200_000, source: 'fallback', ceiling: 160_000, unknown: 'the Models API does not list this model (404 not_found_error)' } });
+    expect(future.pluginLogEvent?.(unknown)).toEqual({ level: 'warning', event: 'window-unknown', msg: "collector a1b2c3's context window is unknown: the Models API does not list this model (404 not_found_error); it is measured against the 200000-token fallback — fix: give the session an Anthropic credential the Models API takes, or pin the window with HANDOFF_COMPACTION_SUBAGENT_MAX_CONTEXT", where: 'hooks/handoff-compaction.ts#record', detail: { party: 'agent:a1', label: 'collector a1b2c3', model: 'claude-no-such-model-9', maxContext: 200_000, source: 'fallback', ceiling: 160_000, unknown: 'the Models API does not list this model (404 not_found_error)' } });
   });
   it.each([
     ['start', 'debug'], ['tool-registered', 'debug'], ['ignore', 'debug'], ['window', 'debug'], ['stored', 'info'], ['nudge', 'info'],
@@ -102,8 +102,8 @@ describe('decision events in the level files', () => {
   });
 
   it('takes `where` from the row, the function that raised it, and falls back to the writer', () => {
-    expect(log.pluginLogEvent({ event: 'turn-end-rejected', where: 'turnEnds', error: 'busy' })).toMatchObject({ level: 'error', where: 'hooks/forward-compaction.ts#turnEnds' });
-    expect(log.pluginLogEvent({ event: 'stored', party: 'main' })).toMatchObject({ level: 'info', where: 'hooks/forward-compaction.ts#record' });
+    expect(log.pluginLogEvent({ event: 'turn-end-rejected', where: 'turnEnds', error: 'busy' })).toMatchObject({ level: 'error', where: 'hooks/handoff-compaction.ts#turnEnds' });
+    expect(log.pluginLogEvent({ event: 'stored', party: 'main' })).toMatchObject({ level: 'info', where: 'hooks/handoff-compaction.ts#record' });
   });
   it('maps no said row (say writes its own) and no plugin-log failure (it would recurse into the failing log)', () => {
     expect(future.pluginLogEvent?.({ event: 'said', line: 'x', shown: false })).toBeUndefined();
@@ -115,9 +115,9 @@ describe('decision log', () => {
   it('reports at session end what the bound cut and every row the hold dropped, the cut branch included', () => {
     const at = { boundMs: 400, levelRows: 0, error: 'EACCES', path: '/logs/d.jsonl' };
     const cut = future.endReport?.({ ...at, timedOut: true, decisionRows: 7, held: 7, dropped: 3 });
-    expect(cut?.cut).toBe('forward-compaction: the session-end bound (400 ms) ran out before the logs were written; 7 decision rows may be lost');
-    expect(cut?.lost).toEqual({ line: 'forward-compaction: 3 decision rows were not written to /logs/d.jsonl (3 of them dropped past the 2000-row hold): EACCES', rows: 3, dropped: 3, error: 'EACCES' });
-    expect(future.endReport?.({ ...at, timedOut: true, decisionRows: 0, held: 0, dropped: 0 })).toEqual({ cut: 'forward-compaction: the session-end bound (400 ms) ran out while the log writes were finishing; no row was in flight' });
+    expect(cut?.cut).toBe('handoff-compaction: the session-end bound (400 ms) ran out before the logs were written; 7 decision rows may be lost');
+    expect(cut?.lost).toEqual({ line: 'handoff-compaction: 3 decision rows were not written to /logs/d.jsonl (3 of them dropped past the 2000-row hold): EACCES', rows: 3, dropped: 3, error: 'EACCES' });
+    expect(future.endReport?.({ ...at, timedOut: true, decisionRows: 0, held: 0, dropped: 0 })).toEqual({ cut: 'handoff-compaction: the session-end bound (400 ms) ran out while the log writes were finishing; no row was in flight' });
     expect(future.endReport?.({ ...at, timedOut: false, decisionRows: 2, held: 2, dropped: 0 })?.lost?.rows).toBe(2);
     expect(future.endReport?.({ ...at, timedOut: false, decisionRows: 0, held: 0, dropped: 0 })).toEqual({});
   });

@@ -2,8 +2,8 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fakeEngine, usage } from './fakes/engine.ts';
-import { PLUGIN_VERSION } from '../plugins/forward-compaction/src/wake.ts';
-import { LEVEL_STALL_MS } from '../plugins/forward-compaction/src/plugin-log.ts';
+import { PLUGIN_VERSION } from '../plugins/handoff-compaction/src/wake.ts';
+import { LEVEL_STALL_MS } from '../plugins/handoff-compaction/src/plugin-log.ts';
 
 // A decision log that cannot be written fails every append the same way. The user is told once per distinct
 // failure, not on every row, while every hook keeps deciding as if the log were fine.
@@ -40,7 +40,7 @@ function engine(writeError: () => string) {
   };
 }
 
-const PATH = '/logs/forward-compaction/decisions/session-1.jsonl';
+const PATH = '/logs/handoff-compaction/decisions/session-1.jsonl';
 const failures = (texts: string[]) => texts.filter((line) => line.includes('writing the decision log'));
 const lost = (texts: string[]) => texts.filter((line) => line.includes('not written to'));
 
@@ -53,7 +53,7 @@ describe('a decision log that cannot be written, through the adapter', () => {
   });
 
   it('keeps an aborted dispatch\'s write off the screen: its row is kept for the next write', async () => {
-    const cc = engine(() => 'forward-compaction: $.process.run(/bin/sh) aborted');
+    const cc = engine(() => 'handoff-compaction: $.process.run(/bin/sh) aborted');
     await cc.start();
     for (let i = 0; i < 2; i++) await cc.ask();
     expect(failures(cc.texts())).toEqual([]);
@@ -74,7 +74,7 @@ describe('a decision log that cannot be written, through the adapter', () => {
         if (runs++ > 0) return ok;
         // The append landed, the release exec stalled: the lock reads the batch's token done when the timeout kills the run.
         files[`${argv[4]}${lock}`] = { content: `4242 ${argv[6]} ${argv[7]} done\n` }; // `.lock.done`: another writer broke that lock and kept it aside
-        return { exitCode: 1, stdout: '', stderr: 'forward-compaction: $.process.run(/bin/sh) aborted: still running after 15000ms\n' };
+        return { exitCode: 1, stdout: '', stderr: 'handoff-compaction: $.process.run(/bin/sh) aborted: still running after 15000ms\n' };
       },
     });
     fakes.push(f);
@@ -120,10 +120,10 @@ describe('a decision log that cannot be written, through the adapter', () => {
     await cc.end();
     const shown = failures(cc.texts());
     expect(shown).toHaveLength(2);
-    expect(shown[1]).toMatch(/^writing the decision log for \/logs\/forward-compaction\/decisions\/session-1\.jsonl failed: EACCES: permission denied; its \d+ rows are kept and written with the next, and the 1 oldest held row was dropped past the 2000-row hold$/);
+    expect(shown[1]).toMatch(/^writing the decision log for \/logs\/handoff-compaction\/decisions\/session-1\.jsonl failed: EACCES: permission denied; its \d+ rows are kept and written with the next, and the 1 oldest held row was dropped past the 2000-row hold$/);
     const gone = lost(cc.texts());
     expect(gone).toHaveLength(1);
-    const [, total, dropped] = /^(\d+) decision rows were not written to \/logs\/forward-compaction\/decisions\/session-1\.jsonl \((\d+) of them dropped past the 2000-row hold\): EACCES: permission denied$/.exec(gone[0]!) ?? [];
+    const [, total, dropped] = /^(\d+) decision rows were not written to \/logs\/handoff-compaction\/decisions\/session-1\.jsonl \((\d+) of them dropped past the 2000-row hold\): EACCES: permission denied$/.exec(gone[0]!) ?? [];
     expect(Number(dropped)).toBeGreaterThanOrEqual(3);
     expect(Number(total)).toBe(2_000 + Number(dropped));
   }, 30_000);
@@ -163,7 +163,7 @@ describe('a plugin log that cannot be written, through the adapter', () => {
     failing.on = false;
     await ask();
     await f.dispatch('session.end', { reason: 'other' }, async () => ({}));
-    const path = join(f.home, '.local/state/forward-compaction/logs/errors.jsonl');
+    const path = join(f.home, '.local/state/handoff-compaction/logs/errors.jsonl');
     const errors = (existsSync(path) ? readFileSync(path, 'utf8') : '').split('\n').filter(Boolean).map((line) => JSON.parse(line));
     expect(errors.filter((row) => row.event === 'plugin-log-rows-dropped').map((row) => row.detail)).toEqual([{ rows: 6 }]);
   }, 60_000);
@@ -181,7 +181,7 @@ describe('a plugin log whose write never returns, through the adapter', () => {
     };
     await f.dispatch('session.start', { reason: 'startup' }, async () => ({}));
     await settle();
-    const dir = join(f.home, '.local/state/forward-compaction/logs');
+    const dir = join(f.home, '.local/state/handoff-compaction/logs');
     const stalled = () => f.texts().filter((text) => text.startsWith(`plugin log ${dir} has written nothing`));
     vi.useFakeTimers({ toFake: ['Date'] });
     try {
@@ -252,7 +252,7 @@ describe('only errors reach the screen', () => {
     await f.dispatch('session.compact', { trigger: 'auto', messages: [{ role: 'user', text: 'go', toolUses: [], handle: 'm0' }] }, async () => ({ messages: [] }));
     await step(40_000);
     await step(40_000); await step(100_000); // the floor after the wake, then main's finish point: the call below compacts
-    await f.dispatch('tool.call', { tool: 'mcp__forward-compaction__forward_compaction', tool_use_id: 'tu-h', objective: 'o', next: 'n', done: { add: ['d'] } }, async () => ({ result: 'not ours' }));
+    await f.dispatch('tool.call', { tool: 'mcp__handoff-compaction__handoff_compaction', tool_use_id: 'tu-h', objective: 'o', next: 'n', done: { add: ['d'] } }, async () => ({ result: 'not ours' }));
     await f.dispatch('session.compact', { trigger: 'manual', messages: [{ role: 'user', text: 'go', toolUses: [], handle: 'm1' }] }, async () => ({ messages: [] }));
     const texts = f.texts();
     expect(texts.filter((line) => /no compaction this plugin handled|mechanical wake installed/.test(line))).toEqual([]);

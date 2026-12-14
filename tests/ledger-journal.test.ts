@@ -1,11 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { FACTS_PER_CHUNK, FactsJournal, factsFile, journalPending } from '../plugins/forward-compaction/src/ledger-journal.ts';
-import { addEntry, newLedger, type EntryInput } from '../plugins/forward-compaction/src/ledger.ts';
+import { FACTS_PER_CHUNK, FactsJournal, factsFile, journalPending } from '../plugins/handoff-compaction/src/ledger-journal.ts';
+import { addEntry, newLedger, type EntryInput } from '../plugins/handoff-compaction/src/ledger.ts';
 import { memFs } from './fakes/fs.ts';
 
 // A party's facts on disk: chunk files of a bounded count, each written whole, read back once at a restart.
 
-const R = '/h/.local/state/forward-compaction/proj/s1';
+const R = '/h/.local/state/handoff-compaction/proj/s1';
 const said = (n: number): EntryInput => ({ kind: 'user', party: 'main', at: n, text: `prompt ${n}` });
 
 describe('the facts journal', () => {

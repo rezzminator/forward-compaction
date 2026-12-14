@@ -6,7 +6,7 @@
 import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
-const SCHEMA = 'src/frontier-schema.ts', NUDGE = 'src/nudge.ts', HOOK = 'hooks/forward-compaction.ts';
+const SCHEMA = 'src/frontier-schema.ts', NUDGE = 'src/nudge.ts', HOOK = 'hooks/handoff-compaction.ts';
 
 const KEEP_TODAY = "description: 'Names of loaded skills or commands whose text the compaction this call feeds carries whole, for this call only. Every other skill is listed by name and description, to load again with the Skill tool.' }";
 const STORAGE_TODAY = "description: 'Markdown files you keep for a later step and read or edit yourself with Read and Edit; the wake lists each by name and description.',";
@@ -30,8 +30,8 @@ const EDITS = {
   noticeForPass: { file: NUDGE, find: 'held: holds(held), ...(files', replace: 'held: holds(held), skills, ...(files' },
   noticeCallSite: {
     file: HOOK,
-    find: 'noticeFor(st.parties, key, tokens, m, st.config.ignoreModels, st.toolNames.forward_compaction);',
-    replace: 'noticeFor(st.parties, key, tokens, m, st.config.ignoreModels, st.toolNames.forward_compaction, [...new Set(factsFor(st.ledger, key, { keptTexts: [] }).skills.map((s) => s.skill))]);',
+    find: 'noticeFor(st.parties, key, tokens, m, st.config.ignoreModels, st.toolNames.handoff_compaction);',
+    replace: 'noticeFor(st.parties, key, tokens, m, st.config.ignoreModels, st.toolNames.handoff_compaction, [...new Set(factsFor(st.ledger, key, { keptTexts: [] }).skills.map((s) => s.skill))]);',
   },
   storageDescription: {
     file: SCHEMA,

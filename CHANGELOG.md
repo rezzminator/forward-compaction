@@ -1,6 +1,16 @@
 # Changelog
 
-Every release of forward-compaction, named sub-agent-compact before 1.0.0. Versions follow [semantic versioning](https://semver.org); each release is the `main` commit tagged `forward-compaction--v<version>` (`sub-agent-compact--v<version>` before 1.0.0), with a GitHub release carrying the section below.
+Every release of handoff-compaction, named sub-agent-compact before 1.0.0. Versions follow [semantic versioning](https://semver.org); each release is the `main` commit tagged `handoff-compaction--v<version>` (`forward-compaction--v<version>` through 2.14.0, `sub-agent-compact--v<version>` before 1.0.0), with a GitHub release carrying the section below.
+
+## [Unreleased]
+
+### Changed
+
+- **The plugin is renamed handoff-compaction.** The tool is `handoff_compaction` (was `forward_compaction`), the environment variables are `HANDOFF_COMPACTION_*`, the state lives in `~/.local/state/handoff-compaction`, and releases are tagged `handoff-compaction--v<version>`. Nothing reads the old names: move old state and rename the variables by hand.
+
+### Added
+
+- **Claude Code's "Precompute compaction" is turned off at load.** Its background summary could replace the frontier this plugin installs at the ask point and spends plan quota; the plugin finds the `/config` row through `$.config.list`, sets it off once, and says so. A refused or failing set and a row locked by managed settings are one warning; a Claude Code without the row or `$.config` is a debug row only.
 
 ## [2.14.0] — 2026-12-13
 

@@ -1,13 +1,13 @@
-// The forward_compaction tool as registered (frontier-schema.ts): its name, description and every field's schema, exact.
+// The handoff_compaction tool as registered (frontier-schema.ts): its name, description and every field's schema, exact.
 import { describe, expect, it } from 'vitest';
-import { FORWARD_INPUT_SCHEMA, FORWARD_TOOL, FORWARD_TOOL_DESCRIPTION } from '../plugins/forward-compaction/src/frontier-schema.ts';
-import { LOAD_FILE_MAX_LINES, WHY_MAX_CHARS } from '../plugins/forward-compaction/src/frontier.ts';
-import { LISTS } from '../plugins/forward-compaction/src/lists.ts';
+import { FORWARD_INPUT_SCHEMA, FORWARD_TOOL, FORWARD_TOOL_DESCRIPTION } from '../plugins/handoff-compaction/src/frontier-schema.ts';
+import { LOAD_FILE_MAX_LINES, WHY_MAX_CHARS } from '../plugins/handoff-compaction/src/frontier.ts';
+import { LISTS } from '../plugins/handoff-compaction/src/lists.ts';
 
-describe('the forward_compaction tool as registered', () => {
-  it('is named forward_compaction, says changes go by number, and holds one example call', () => {
-    expect(FORWARD_TOOL).toBe('forward_compaction');
-    expect(FORWARD_TOOL_DESCRIPTION).toBe('Compacts your context — call it when a forward-compaction notice asks, and when the user asks for another model ("change the model", "jump into opus"): a call with `model` is the switch and always compacts; any other call on a small context only updates your frontier. A compaction drops what you have read; the frontier stays: numbered lists, so send only changes: add texts, remove or edit by number; what you leave out stays. One fact or step per item. MANDATORY: keep it clean: each call removes what is finished, lifted or wrong, edits what changed. Always stores. Example: forward_compaction({"next": "Run the gate", "done": {"add": ["Parser merged, 41 tests pass"]}, "remaining": {"remove": [3]}}). Exact text you stored → Read its storage file; one you did not foresee → look_back.');
+describe('the handoff_compaction tool as registered', () => {
+  it('is named handoff_compaction, says changes go by number, and holds one example call', () => {
+    expect(FORWARD_TOOL).toBe('handoff_compaction');
+    expect(FORWARD_TOOL_DESCRIPTION).toBe('Compacts your context — call it when a handoff-compaction notice asks, and when the user asks for another model ("change the model", "jump into opus"): a call with `model` is the switch and always compacts; any other call on a small context only updates your frontier. A compaction drops what you have read; the frontier stays: numbered lists, so send only changes: add texts, remove or edit by number; what you leave out stays. One fact or step per item. MANDATORY: keep it clean: each call removes what is finished, lifted or wrong, edits what changed. Always stores. Example: handoff_compaction({"next": "Run the gate", "done": {"add": ["Parser merged, 41 tests pass"]}, "remaining": {"remove": [3]}}). Exact text you stored → Read its storage file; one you did not foresee → look_back.');
   });
 
   it('closes the schema: two texts, six lists each with add, remove and edit, storage, load_files, keep_skills, model and cache_1h, reply first, keep_skills alone required', () => {

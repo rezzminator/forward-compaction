@@ -60,9 +60,9 @@ def lane(t, y, name, colour, gist, seconds, chat_k, arrow, after, after_label, c
 def render(t):
     out = [f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {W} {H}" width="{W}" height="{H}" role="img" '
            'aria-label="When a chat fills up. Claude Code\'s own compaction: a second run re-reads all 214k tokens and '
-           'paraphrases them into a summary, 18.6k left, 55 s. forward-compaction: Claude writes its own handoff at a '
+           'paraphrases them into a summary, 18.6k left, 55 s. handoff-compaction: Claude writes its own handoff at a '
            'clean point and the plugin swaps it in, 0.085 s, no second run, 8.0k left with your words verbatim, 24 s.">',
-           '<title>When a chat fills up: native compaction vs forward-compaction</title>',
+           '<title>When a chat fills up: native compaction vs handoff-compaction</title>',
            '<defs>']
     for key, colour in (("f", t["fork"]), ("o", t["ours"])):
         out.append(f'<marker id="arr-{key}" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="8" markerHeight="8" '
@@ -90,7 +90,7 @@ def render(t):
     out += lane(t, 104, "Claude Code's own compaction", t["fork"], "forks the chat",
                 "55 s", 214, "a second run reads it all", native_after,
                 "18.6k tokens left", "the chat, 214k tokens", handoff=False)
-    out += lane(t, 236, "forward-compaction", t["ours"], "no fork",
+    out += lane(t, 236, "handoff-compaction", t["ours"], "no fork",
                 "24 s", 167, "swapped in, 0.085 s", ours_after,
                 "8.0k tokens left", "the chat, 167k tokens", handoff=True)
     ly = H - 30

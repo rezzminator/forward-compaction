@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { formatSize, OPTION_ENV, parseEnvFlag, parseSize, readOptionVarInto, resolveOptions, sizeTokens, subagentWindow } from '../plugins/forward-compaction/src/options.ts';
+import { formatSize, OPTION_ENV, parseEnvFlag, parseSize, readOptionVarInto, resolveOptions, sizeTokens, subagentWindow } from '../plugins/handoff-compaction/src/options.ts';
 import { optionVars } from './option-env.ts';
 
 describe('parseSize and sizeTokens', () => {
@@ -59,67 +59,67 @@ describe('resolveOptions', () => {
     });
   });
 
-  it('keeps the variable name of each option, all under FORWARD_COMPACTION_', () => {
+  it('keeps the variable name of each option, all under HANDOFF_COMPACTION_', () => {
     expect(OPTION_ENV).toEqual({
-      mainMaxContext: 'FORWARD_COMPACTION_MAIN_MAX_CONTEXT',
-      mainCeiling: 'FORWARD_COMPACTION_MAIN_CEILING',
-      mainNudgeRoom: 'FORWARD_COMPACTION_MAIN_NUDGE_ROOM',
-      mainNudgeStart: 'FORWARD_COMPACTION_MAIN_NUDGE_START',
-      mainNudgeEvery: 'FORWARD_COMPACTION_MAIN_NUDGE_EVERY',
-      mainFinishStart: 'FORWARD_COMPACTION_MAIN_FINISH_START',
-      subagentMaxContext: 'FORWARD_COMPACTION_SUBAGENT_MAX_CONTEXT',
-      subagentCeiling: 'FORWARD_COMPACTION_SUBAGENT_CEILING',
-      subagentNudgeRoom: 'FORWARD_COMPACTION_SUBAGENT_NUDGE_ROOM',
-      subagentNudgeStart: 'FORWARD_COMPACTION_SUBAGENT_NUDGE_START',
-      subagentNudgeEvery: 'FORWARD_COMPACTION_SUBAGENT_NUDGE_EVERY',
-      ceilingNative: 'FORWARD_COMPACTION_CEILING_NATIVE',
-      ignoreModels: 'FORWARD_COMPACTION_IGNORE_MODELS',
-      ignoreCeiling: 'FORWARD_COMPACTION_IGNORE_CEILING',
-      keepSkills: 'FORWARD_COMPACTION_KEEP_SKILLS',
-      subagentCallCompacts: 'FORWARD_COMPACTION_SUBAGENT_CALL_COMPACTS',
-      frontierWarnChars: 'FORWARD_COMPACTION_FRONTIER_WARN_CHARS',
-      doneMaxChars: 'FORWARD_COMPACTION_DONE_MAX_CHARS',
-      debug: 'FORWARD_COMPACTION_DEBUG',
-      mainFork: 'FORWARD_COMPACTION_MAIN_FORK',
-      mainForkEffort: 'FORWARD_COMPACTION_MAIN_FORK_EFFORT',
+      mainMaxContext: 'HANDOFF_COMPACTION_MAIN_MAX_CONTEXT',
+      mainCeiling: 'HANDOFF_COMPACTION_MAIN_CEILING',
+      mainNudgeRoom: 'HANDOFF_COMPACTION_MAIN_NUDGE_ROOM',
+      mainNudgeStart: 'HANDOFF_COMPACTION_MAIN_NUDGE_START',
+      mainNudgeEvery: 'HANDOFF_COMPACTION_MAIN_NUDGE_EVERY',
+      mainFinishStart: 'HANDOFF_COMPACTION_MAIN_FINISH_START',
+      subagentMaxContext: 'HANDOFF_COMPACTION_SUBAGENT_MAX_CONTEXT',
+      subagentCeiling: 'HANDOFF_COMPACTION_SUBAGENT_CEILING',
+      subagentNudgeRoom: 'HANDOFF_COMPACTION_SUBAGENT_NUDGE_ROOM',
+      subagentNudgeStart: 'HANDOFF_COMPACTION_SUBAGENT_NUDGE_START',
+      subagentNudgeEvery: 'HANDOFF_COMPACTION_SUBAGENT_NUDGE_EVERY',
+      ceilingNative: 'HANDOFF_COMPACTION_CEILING_NATIVE',
+      ignoreModels: 'HANDOFF_COMPACTION_IGNORE_MODELS',
+      ignoreCeiling: 'HANDOFF_COMPACTION_IGNORE_CEILING',
+      keepSkills: 'HANDOFF_COMPACTION_KEEP_SKILLS',
+      subagentCallCompacts: 'HANDOFF_COMPACTION_SUBAGENT_CALL_COMPACTS',
+      frontierWarnChars: 'HANDOFF_COMPACTION_FRONTIER_WARN_CHARS',
+      doneMaxChars: 'HANDOFF_COMPACTION_DONE_MAX_CHARS',
+      debug: 'HANDOFF_COMPACTION_DEBUG',
+      mainFork: 'HANDOFF_COMPACTION_MAIN_FORK',
+      mainForkEffort: 'HANDOFF_COMPACTION_MAIN_FORK_EFFORT',
     });
   });
 
   it('reads the ignore list as comma-separated entries, lower-cased; unset is haiku, empty ignores no model (Ignored models)', () => {
-    expect(resolveOptions({ vars: { FORWARD_COMPACTION_IGNORE_MODELS: ' Haiku, gpt-6 ,,' } }).ignoreModels).toEqual(['haiku', 'gpt-6']);
+    expect(resolveOptions({ vars: { HANDOFF_COMPACTION_IGNORE_MODELS: ' Haiku, gpt-6 ,,' } }).ignoreModels).toEqual(['haiku', 'gpt-6']);
     expect(resolveOptions({ vars: {} }).ignoreModels).toEqual(['haiku']);
-    expect(resolveOptions({ vars: { FORWARD_COMPACTION_IGNORE_MODELS: '' } }).ignoreModels).toEqual([]);
-    expect(resolveOptions({ vars: { FORWARD_COMPACTION_IGNORE_MODELS: ' , ' } }).ignoreModels).toEqual([]);
-    expect(resolveOptions({ vars: { FORWARD_COMPACTION_KEEP_SKILLS: ' god-speed, deploy:Release ,,' } }).keepSkills).toEqual(['god-speed', 'deploy:Release']);
-    expect(resolveOptions({ vars: { FORWARD_COMPACTION_SUBAGENT_CALL_COMPACTS: ' flights:lander, Explore ,,' } }).subagentCallCompacts).toEqual(['flights:lander', 'Explore']);
+    expect(resolveOptions({ vars: { HANDOFF_COMPACTION_IGNORE_MODELS: '' } }).ignoreModels).toEqual([]);
+    expect(resolveOptions({ vars: { HANDOFF_COMPACTION_IGNORE_MODELS: ' , ' } }).ignoreModels).toEqual([]);
+    expect(resolveOptions({ vars: { HANDOFF_COMPACTION_KEEP_SKILLS: ' god-speed, deploy:Release ,,' } }).keepSkills).toEqual(['god-speed', 'deploy:Release']);
+    expect(resolveOptions({ vars: { HANDOFF_COMPACTION_SUBAGENT_CALL_COMPACTS: ' flights:lander, Explore ,,' } }).subagentCallCompacts).toEqual(['flights:lander', 'Explore']);
   });
 
   it('reads the main fork flag, off by default, and its effort, unset by default; names a bad value by its variable', () => {
     const fork = (vars: Record<string, string>) => { const o = resolveOptions({ vars }); return [o.mainFork, o.mainForkEffort, o.errors]; };
     expect(fork({})).toEqual([false, undefined, []]);
-    expect(fork({ FORWARD_COMPACTION_MAIN_FORK: '1', FORWARD_COMPACTION_MAIN_FORK_EFFORT: ' Low ' })).toEqual([true, 'low', []]);
-    expect(fork({ FORWARD_COMPACTION_MAIN_FORK: 'true', FORWARD_COMPACTION_MAIN_FORK_EFFORT: 'max' })).toEqual([true, 'max', []]);
-    expect(fork({ FORWARD_COMPACTION_MAIN_FORK_EFFORT: '  ' })).toEqual([false, undefined, []]);
-    expect(fork({ FORWARD_COMPACTION_MAIN_FORK: 'yes', FORWARD_COMPACTION_MAIN_FORK_EFFORT: 'turbo' })).toEqual([false, undefined, [
-      'forward-compaction: env FORWARD_COMPACTION_MAIN_FORK is invalid (not 1, 0, true or false: "yes"); using the default false',
-      'forward-compaction: env FORWARD_COMPACTION_MAIN_FORK_EFFORT is invalid (not one of low, medium, high, xhigh, max: "turbo"); using the default none: the session\'s level',
+    expect(fork({ HANDOFF_COMPACTION_MAIN_FORK: '1', HANDOFF_COMPACTION_MAIN_FORK_EFFORT: ' Low ' })).toEqual([true, 'low', []]);
+    expect(fork({ HANDOFF_COMPACTION_MAIN_FORK: 'true', HANDOFF_COMPACTION_MAIN_FORK_EFFORT: 'max' })).toEqual([true, 'max', []]);
+    expect(fork({ HANDOFF_COMPACTION_MAIN_FORK_EFFORT: '  ' })).toEqual([false, undefined, []]);
+    expect(fork({ HANDOFF_COMPACTION_MAIN_FORK: 'yes', HANDOFF_COMPACTION_MAIN_FORK_EFFORT: 'turbo' })).toEqual([false, undefined, [
+      'handoff-compaction: env HANDOFF_COMPACTION_MAIN_FORK is invalid (not 1, 0, true or false: "yes"); using the default false',
+      'handoff-compaction: env HANDOFF_COMPACTION_MAIN_FORK_EFFORT is invalid (not one of low, medium, high, xhigh, max: "turbo"); using the default none: the session\'s level',
     ]]);
   });
 
   it('reads the debug flag, on by default, and names a bad value by its variable', () => {
-    expect(resolveOptions({ vars: { FORWARD_COMPACTION_DEBUG: '0' } }).debug).toBe(false);
-    expect(resolveOptions({ vars: { FORWARD_COMPACTION_DEBUG: '  ' } }).debug).toBe(true);
-    const bad = resolveOptions({ vars: { FORWARD_COMPACTION_DEBUG: 'loud' } });
+    expect(resolveOptions({ vars: { HANDOFF_COMPACTION_DEBUG: '0' } }).debug).toBe(false);
+    expect(resolveOptions({ vars: { HANDOFF_COMPACTION_DEBUG: '  ' } }).debug).toBe(true);
+    const bad = resolveOptions({ vars: { HANDOFF_COMPACTION_DEBUG: 'loud' } });
     expect(bad.debug).toBe(true);
-    expect(bad.errors).toEqual(['forward-compaction: env FORWARD_COMPACTION_DEBUG is invalid (not 1, 0, true or false: "loud"); using the default true']);
+    expect(bad.errors).toEqual(['handoff-compaction: env HANDOFF_COMPACTION_DEBUG is invalid (not 1, 0, true or false: "loud"); using the default true']);
   });
 
   it('names a bad size by its variable and falls back to the default (R3)', () => {
-    const resolved = resolveOptions({ vars: { FORWARD_COMPACTION_MAIN_CEILING: 'abc', FORWARD_COMPACTION_MAIN_FINISH_START: '-5', FORWARD_COMPACTION_SUBAGENT_CEILING: '0' } });
+    const resolved = resolveOptions({ vars: { HANDOFF_COMPACTION_MAIN_CEILING: 'abc', HANDOFF_COMPACTION_MAIN_FINISH_START: '-5', HANDOFF_COMPACTION_SUBAGENT_CEILING: '0' } });
     expect(resolved.errors).toEqual([
-      'forward-compaction: env FORWARD_COMPACTION_MAIN_CEILING is invalid (not an integer, a k/m value or a percentage: "abc"); using the default 60%',
-      'forward-compaction: env FORWARD_COMPACTION_MAIN_FINISH_START is invalid (not an integer, a k/m value or a percentage: "-5"); using the default 100000',
-      'forward-compaction: env FORWARD_COMPACTION_SUBAGENT_CEILING is invalid (not positive: "0"); using the default 80%',
+      'handoff-compaction: env HANDOFF_COMPACTION_MAIN_CEILING is invalid (not an integer, a k/m value or a percentage: "abc"); using the default 60%',
+      'handoff-compaction: env HANDOFF_COMPACTION_MAIN_FINISH_START is invalid (not an integer, a k/m value or a percentage: "-5"); using the default 100000',
+      'handoff-compaction: env HANDOFF_COMPACTION_SUBAGENT_CEILING is invalid (not positive: "0"); using the default 80%',
     ]);
     expect(resolved.main.ceiling).toEqual({ percent: 60 });
     expect(resolved.main.finishStart).toEqual({ tokens: 100_000 });
@@ -127,26 +127,26 @@ describe('resolveOptions', () => {
   });
 
   it('reads each max context as a token count, refusing a percentage, and leaves main\'s unset to the reported window', () => {
-    expect(resolveOptions({ vars: { FORWARD_COMPACTION_MAIN_MAX_CONTEXT: '400k', FORWARD_COMPACTION_SUBAGENT_MAX_CONTEXT: '1m' } })).toMatchObject({ main: { maxContext: 400_000 }, subagent: { maxContext: 1_000_000 }, errors: [] });
+    expect(resolveOptions({ vars: { HANDOFF_COMPACTION_MAIN_MAX_CONTEXT: '400k', HANDOFF_COMPACTION_SUBAGENT_MAX_CONTEXT: '1m' } })).toMatchObject({ main: { maxContext: 400_000 }, subagent: { maxContext: 1_000_000 }, errors: [] });
     expect(resolveOptions().main.maxContext).toBeUndefined();
-    const bad = resolveOptions({ vars: { FORWARD_COMPACTION_MAIN_MAX_CONTEXT: '50%', FORWARD_COMPACTION_SUBAGENT_MAX_CONTEXT: 'big' } });
+    const bad = resolveOptions({ vars: { HANDOFF_COMPACTION_MAIN_MAX_CONTEXT: '50%', HANDOFF_COMPACTION_SUBAGENT_MAX_CONTEXT: 'big' } });
     expect(bad.main.maxContext).toBeUndefined();
     expect(bad.subagent.maxContext).toBeUndefined();
     expect(bad.errors).toEqual([
-      'forward-compaction: env FORWARD_COMPACTION_MAIN_MAX_CONTEXT is invalid (a max context is a token count, not a percentage: "50%"); using the default main\'s window',
-      'forward-compaction: env FORWARD_COMPACTION_SUBAGENT_MAX_CONTEXT is invalid (not an integer, a k/m value or a percentage: "big"); using the default each sub-agent\'s model\'s max context',
+      'handoff-compaction: env HANDOFF_COMPACTION_MAIN_MAX_CONTEXT is invalid (a max context is a token count, not a percentage: "50%"); using the default main\'s window',
+      'handoff-compaction: env HANDOFF_COMPACTION_SUBAGENT_MAX_CONTEXT is invalid (not an integer, a k/m value or a percentage: "big"); using the default each sub-agent\'s model\'s max context',
     ]);
   });
 
   it.each([
-    ['frontierWarnChars', 'FORWARD_COMPACTION_FRONTIER_WARN_CHARS', '20000', 20_000, []],
-    ['frontierWarnChars', 'FORWARD_COMPACTION_FRONTIER_WARN_CHARS', '15k', 15_000, []],
-    ['frontierWarnChars', 'FORWARD_COMPACTION_FRONTIER_WARN_CHARS', '10%', 12_000, ['forward-compaction: env FORWARD_COMPACTION_FRONTIER_WARN_CHARS is invalid (a character count, not a percentage: "10%"); using the default 12000']],
-    ['frontierWarnChars', 'FORWARD_COMPACTION_FRONTIER_WARN_CHARS', 'lots', 12_000, ['forward-compaction: env FORWARD_COMPACTION_FRONTIER_WARN_CHARS is invalid (not an integer, a k/m value or a percentage: "lots"); using the default 12000']],
-    ['doneMaxChars', 'FORWARD_COMPACTION_DONE_MAX_CHARS', '8000', 8_000, []],
-    ['doneMaxChars', 'FORWARD_COMPACTION_DONE_MAX_CHARS', '20k', 20_000, []],
-    ['doneMaxChars', 'FORWARD_COMPACTION_DONE_MAX_CHARS', '10%', 12_000, ['forward-compaction: env FORWARD_COMPACTION_DONE_MAX_CHARS is invalid (a character count, not a percentage: "10%"); using the default 12000']],
-    ['doneMaxChars', 'FORWARD_COMPACTION_DONE_MAX_CHARS', '-5', 12_000, ['forward-compaction: env FORWARD_COMPACTION_DONE_MAX_CHARS is invalid (not an integer, a k/m value or a percentage: "-5"); using the default 12000']],
+    ['frontierWarnChars', 'HANDOFF_COMPACTION_FRONTIER_WARN_CHARS', '20000', 20_000, []],
+    ['frontierWarnChars', 'HANDOFF_COMPACTION_FRONTIER_WARN_CHARS', '15k', 15_000, []],
+    ['frontierWarnChars', 'HANDOFF_COMPACTION_FRONTIER_WARN_CHARS', '10%', 12_000, ['handoff-compaction: env HANDOFF_COMPACTION_FRONTIER_WARN_CHARS is invalid (a character count, not a percentage: "10%"); using the default 12000']],
+    ['frontierWarnChars', 'HANDOFF_COMPACTION_FRONTIER_WARN_CHARS', 'lots', 12_000, ['handoff-compaction: env HANDOFF_COMPACTION_FRONTIER_WARN_CHARS is invalid (not an integer, a k/m value or a percentage: "lots"); using the default 12000']],
+    ['doneMaxChars', 'HANDOFF_COMPACTION_DONE_MAX_CHARS', '8000', 8_000, []],
+    ['doneMaxChars', 'HANDOFF_COMPACTION_DONE_MAX_CHARS', '20k', 20_000, []],
+    ['doneMaxChars', 'HANDOFF_COMPACTION_DONE_MAX_CHARS', '10%', 12_000, ['handoff-compaction: env HANDOFF_COMPACTION_DONE_MAX_CHARS is invalid (a character count, not a percentage: "10%"); using the default 12000']],
+    ['doneMaxChars', 'HANDOFF_COMPACTION_DONE_MAX_CHARS', '-5', 12_000, ['handoff-compaction: env HANDOFF_COMPACTION_DONE_MAX_CHARS is invalid (not an integer, a k/m value or a percentage: "-5"); using the default 12000']],
   ] as const)('reads %s from %s %j as %j characters', (option, name, raw, want, errors) => {
     const options = resolveOptions({ vars: { [name]: raw } });
     expect([options[option], options.errors]).toEqual([want, errors]);
@@ -158,21 +158,21 @@ describe('resolveOptions', () => {
       ['300k', { tokens: 300_000 }, []],
       ['180000', { tokens: 180_000 }, []],
       ['30%', { percent: 30 }, []],
-      ['abc', { tokens: 250_000 }, ['forward-compaction: env FORWARD_COMPACTION_IGNORE_CEILING is invalid (not an integer, a k/m value or a percentage: "abc"); using the default 250000']],
-      ['0', { tokens: 250_000 }, ['forward-compaction: env FORWARD_COMPACTION_IGNORE_CEILING is invalid (not positive: "0"); using the default 250000']],
+      ['abc', { tokens: 250_000 }, ['handoff-compaction: env HANDOFF_COMPACTION_IGNORE_CEILING is invalid (not an integer, a k/m value or a percentage: "abc"); using the default 250000']],
+      ['0', { tokens: 250_000 }, ['handoff-compaction: env HANDOFF_COMPACTION_IGNORE_CEILING is invalid (not positive: "0"); using the default 250000']],
     ];
     for (const [raw, want, errors] of cases) {
-      const options = resolveOptions({ vars: raw === undefined ? {} : { FORWARD_COMPACTION_IGNORE_CEILING: raw } });
+      const options = resolveOptions({ vars: raw === undefined ? {} : { HANDOFF_COMPACTION_IGNORE_CEILING: raw } });
       expect([raw, options.ignoreCeiling, options.errors]).toEqual([raw, want, errors]);
     }
   });
 
   it('reads the native flag, and treats a blank value as unset with no error (R4)', () => {
-    expect(resolveOptions({ vars: { FORWARD_COMPACTION_CEILING_NATIVE: '1' } }).ceilingNative).toBe(true);
-    const blank = resolveOptions({ vars: { FORWARD_COMPACTION_CEILING_NATIVE: '  ' } });
+    expect(resolveOptions({ vars: { HANDOFF_COMPACTION_CEILING_NATIVE: '1' } }).ceilingNative).toBe(true);
+    const blank = resolveOptions({ vars: { HANDOFF_COMPACTION_CEILING_NATIVE: '  ' } });
     expect(blank.ceilingNative).toBe(false);
     expect(blank.errors).toEqual([]);
-    expect(resolveOptions({ vars: { FORWARD_COMPACTION_CEILING_NATIVE: 'maybe' } }).errors).toEqual(['forward-compaction: env FORWARD_COMPACTION_CEILING_NATIVE is invalid (not 1, 0, true or false: "maybe"); using the default false']);
+    expect(resolveOptions({ vars: { HANDOFF_COMPACTION_CEILING_NATIVE: 'maybe' } }).errors).toEqual(['handoff-compaction: env HANDOFF_COMPACTION_CEILING_NATIVE is invalid (not 1, 0, true or false: "maybe"); using the default false']);
   });
 
   it('reads every size option through the test helper', () => {
@@ -185,30 +185,30 @@ describe('resolveOptions', () => {
   });
 
   it('puts the decision log in the plugin log directory, and reads no variable that moves it', () => {
-    expect(resolveOptions({ pluginLogDir: '/state' }).logFile).toBe('/state/forward-compaction/decisions/.jsonl');
+    expect(resolveOptions({ pluginLogDir: '/state' }).logFile).toBe('/state/handoff-compaction/decisions/.jsonl');
     // State on disk: with no PLUGIN_LOG_DIR the decision log sits beside the level logs under HOME.
-    expect(resolveOptions({ home: '/h' }).logFile).toBe('/h/.local/state/forward-compaction/logs/decisions/.jsonl');
+    expect(resolveOptions({ home: '/h' }).logFile).toBe('/h/.local/state/handoff-compaction/logs/decisions/.jsonl');
     expect(resolveOptions().logFile).toBeUndefined();
-    const moved = resolveOptions({ pluginLogDir: '/state', vars: { FORWARD_COMPACTION_LOG_FILE: '/logs/d.jsonl' } });
-    expect([moved.logFile, moved.errors]).toEqual(['/state/forward-compaction/decisions/.jsonl', []]);
+    const moved = resolveOptions({ pluginLogDir: '/state', vars: { HANDOFF_COMPACTION_LOG_FILE: '/logs/d.jsonl' } });
+    expect([moved.logFile, moved.errors]).toEqual(['/state/handoff-compaction/decisions/.jsonl', []]);
   });
 
   it('names a nudge start, set or the default, that is not below the ceiling in the same unit, and passes across units and with a working room set', () => {
-    expect(resolveOptions({ vars: { FORWARD_COMPACTION_MAIN_CEILING: '40k', FORWARD_COMPACTION_MAIN_NUDGE_START: '50k' } }).errors).toEqual(['forward-compaction: env FORWARD_COMPACTION_MAIN_NUDGE_START 50000 is not below FORWARD_COMPACTION_MAIN_CEILING 40000; no nudge goes out before the ceiling']);
-    expect(resolveOptions({ vars: { FORWARD_COMPACTION_SUBAGENT_CEILING: '80k', FORWARD_COMPACTION_SUBAGENT_NUDGE_START: '80k' } }).errors).toEqual(['forward-compaction: env FORWARD_COMPACTION_SUBAGENT_NUDGE_START 80000 is not below FORWARD_COMPACTION_SUBAGENT_CEILING 80000; no nudge goes out before the ceiling']);
-    expect(resolveOptions({ vars: { FORWARD_COMPACTION_SUBAGENT_CEILING: '80k' } }).errors).toEqual(['forward-compaction: env FORWARD_COMPACTION_SUBAGENT_NUDGE_START 165000 is not below FORWARD_COMPACTION_SUBAGENT_CEILING 80000; no nudge goes out before the ceiling']);
-    expect(resolveOptions({ vars: { FORWARD_COMPACTION_SUBAGENT_CEILING: '80k', FORWARD_COMPACTION_SUBAGENT_NUDGE_ROOM: '20k' } }).errors).toEqual([]);
-    expect(resolveOptions({ vars: { FORWARD_COMPACTION_MAIN_CEILING: '40k', FORWARD_COMPACTION_MAIN_NUDGE_START: '20k' } }).errors).toEqual([]);
-    expect(resolveOptions({ vars: { FORWARD_COMPACTION_MAIN_CEILING: '30%' } }).errors).toEqual([]);
+    expect(resolveOptions({ vars: { HANDOFF_COMPACTION_MAIN_CEILING: '40k', HANDOFF_COMPACTION_MAIN_NUDGE_START: '50k' } }).errors).toEqual(['handoff-compaction: env HANDOFF_COMPACTION_MAIN_NUDGE_START 50000 is not below HANDOFF_COMPACTION_MAIN_CEILING 40000; no nudge goes out before the ceiling']);
+    expect(resolveOptions({ vars: { HANDOFF_COMPACTION_SUBAGENT_CEILING: '80k', HANDOFF_COMPACTION_SUBAGENT_NUDGE_START: '80k' } }).errors).toEqual(['handoff-compaction: env HANDOFF_COMPACTION_SUBAGENT_NUDGE_START 80000 is not below HANDOFF_COMPACTION_SUBAGENT_CEILING 80000; no nudge goes out before the ceiling']);
+    expect(resolveOptions({ vars: { HANDOFF_COMPACTION_SUBAGENT_CEILING: '80k' } }).errors).toEqual(['handoff-compaction: env HANDOFF_COMPACTION_SUBAGENT_NUDGE_START 165000 is not below HANDOFF_COMPACTION_SUBAGENT_CEILING 80000; no nudge goes out before the ceiling']);
+    expect(resolveOptions({ vars: { HANDOFF_COMPACTION_SUBAGENT_CEILING: '80k', HANDOFF_COMPACTION_SUBAGENT_NUDGE_ROOM: '20k' } }).errors).toEqual([]);
+    expect(resolveOptions({ vars: { HANDOFF_COMPACTION_MAIN_CEILING: '40k', HANDOFF_COMPACTION_MAIN_NUDGE_START: '20k' } }).errors).toEqual([]);
+    expect(resolveOptions({ vars: { HANDOFF_COMPACTION_MAIN_CEILING: '30%' } }).errors).toEqual([]);
   });
 
   it('names an invalid nudge start and holds the default one, and names an invalid working room and leaves the party none', () => {
     const shipped = { ceiling: { percent: 80 }, nudgeStart: { tokens: 165_000 }, nudgeEvery: { tokens: 65_000 } };
-    const bad = resolveOptions({ vars: { FORWARD_COMPACTION_SUBAGENT_NUDGE_START: 'soon' } });
-    expect([bad.subagent, bad.errors]).toEqual([shipped, ['forward-compaction: env FORWARD_COMPACTION_SUBAGENT_NUDGE_START is invalid (not an integer, a k/m value or a percentage: "soon"); using the default 165000']]);
-    const wide = resolveOptions({ vars: { FORWARD_COMPACTION_SUBAGENT_NUDGE_ROOM: 'wide' } });
-    expect([wide.subagent, wide.errors]).toEqual([shipped, ['forward-compaction: env FORWARD_COMPACTION_SUBAGENT_NUDGE_ROOM is invalid (not an integer, a k/m value or a percentage: "wide"); using the default none: the nudge start decides']]);
-    expect(resolveOptions({ vars: { FORWARD_COMPACTION_SUBAGENT_NUDGE_ROOM: '60k' } }).subagent).toEqual({ ...shipped, nudgeRoom: { tokens: 60_000 } });
+    const bad = resolveOptions({ vars: { HANDOFF_COMPACTION_SUBAGENT_NUDGE_START: 'soon' } });
+    expect([bad.subagent, bad.errors]).toEqual([shipped, ['handoff-compaction: env HANDOFF_COMPACTION_SUBAGENT_NUDGE_START is invalid (not an integer, a k/m value or a percentage: "soon"); using the default 165000']]);
+    const wide = resolveOptions({ vars: { HANDOFF_COMPACTION_SUBAGENT_NUDGE_ROOM: 'wide' } });
+    expect([wide.subagent, wide.errors]).toEqual([shipped, ['handoff-compaction: env HANDOFF_COMPACTION_SUBAGENT_NUDGE_ROOM is invalid (not an integer, a k/m value or a percentage: "wide"); using the default none: the nudge start decides']]);
+    expect(resolveOptions({ vars: { HANDOFF_COMPACTION_SUBAGENT_NUDGE_ROOM: '60k' } }).subagent).toEqual({ ...shipped, nudgeRoom: { tokens: 60_000 } });
   });
 
   it('reads one variable through its getter: a set one is kept, an unset one left out, and one whose read failed is named', async () => {
@@ -217,10 +217,10 @@ describe('resolveOptions', () => {
     await readOptionVarInto(env, 'B', async () => undefined);
     await readOptionVarInto(env, 'C', async () => { throw new Error('boom'); });
     await readOptionVarInto(env, 'D', () => { throw new Error('not a literal name'); });
-    expect(env).toEqual({ vars: { A: '60%' }, readErrors: ['forward-compaction: reading C failed: boom; using the default', 'forward-compaction: reading D failed: not a literal name; using the default'] });
+    expect(env).toEqual({ vars: { A: '60%' }, readErrors: ['handoff-compaction: reading C failed: boom; using the default', 'handoff-compaction: reading D failed: not a literal name; using the default'] });
   });
 
   it('carries the lines for variables the adapter could not read', () => {
-    expect(resolveOptions({ readErrors: ['forward-compaction: reading X failed: boom; using the default'] }).errors).toEqual(['forward-compaction: reading X failed: boom; using the default']);
+    expect(resolveOptions({ readErrors: ['handoff-compaction: reading X failed: boom; using the default'] }).errors).toEqual(['handoff-compaction: reading X failed: boom; using the default']);
   });
 });

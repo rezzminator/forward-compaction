@@ -11,8 +11,8 @@ import {
   sliceFile,
   toolInput,
   type ParsedCall,
-} from '../plugins/forward-compaction/src/frontier.ts';
-import { emptyHeld, LISTS } from '../plugins/forward-compaction/src/lists.ts';
+} from '../plugins/handoff-compaction/src/frontier.ts';
+import { emptyHeld, LISTS } from '../plugins/handoff-compaction/src/lists.ts';
 
 // The call contract: the model sends changes, never a whole frontier; nothing is refused, whatever cannot be read is one note.
 
@@ -32,8 +32,8 @@ describe('parseCall passes each change on as sent and names every argument it re
   });
 
   it.each([
-    [{ notes: 'keep the cache warm' }, { findings: ['[notes, an argument forward_compaction does not take]\nkeep the cache warm'] }, [`unknown field "notes" added to findings. ${FIELDS_NOTE}`]],
-    [{ extra: { a: 1 } }, { findings: ['[extra, an argument forward_compaction does not take]\n{"a":1}'] }, [`unknown field "extra" added to findings. ${FIELDS_NOTE}`]],
+    [{ notes: 'keep the cache warm' }, { findings: ['[notes, an argument handoff_compaction does not take]\nkeep the cache warm'] }, [`unknown field "notes" added to findings. ${FIELDS_NOTE}`]],
+    [{ extra: { a: 1 } }, { findings: ['[extra, an argument handoff_compaction does not take]\n{"a":1}'] }, [`unknown field "extra" added to findings. ${FIELDS_NOTE}`]],
     [{ standing_orders: [{ order: 'never push' }, 'Write no files.', { order: ' ' }] }, { orders: ['never push', 'Write no files.'] }, ['standing_orders is now orders: its 2 entries are taken as orders.add.']],
     [{ standing_orders: { order: 'never push' } }, { orders: ['never push'] }, ['standing_orders is now orders: its 1 entry is taken as orders.add.']],
     [{ lifted: [{ order: 'never push', by: 'push it' }] }, {}, ['lifted is no field: to lift an order, send its number in orders.remove. Nothing lifted.']],
@@ -43,7 +43,7 @@ describe('parseCall passes each change on as sent and names every argument it re
     [{ done_remove_placeholder: [] }, {}, [`unknown field "done_remove_placeholder" held nothing: ignored. ${FIELDS_NOTE}`]],
     [{ note: ' ' }, {}, [`unknown field "note" held nothing: ignored. ${FIELDS_NOTE}`]],
     [unparsed('{"done": {"add": ["parser", oops'), { findings: ['[this call\'s arguments, as they arrived]\n{"done": {"add": ["parser", oops'] }, ["This call's arguments arrived as JSON no repair could read: kept whole as one finding. Send them again."]],
-    [{ __unparsedToolInput: { len: 3 } }, { findings: ['[__unparsedToolInput, an argument forward_compaction does not take]\n{"len":3}'] }, [`unknown field "__unparsedToolInput" added to findings. ${FIELDS_NOTE}`]],
+    [{ __unparsedToolInput: { len: 3 } }, { findings: ['[__unparsedToolInput, an argument handoff_compaction does not take]\n{"len":3}'] }, [`unknown field "__unparsedToolInput" added to findings. ${FIELDS_NOTE}`]],
   ])('%j joins %j', (input, extra, want) => {
     const call = parseCall(input);
     expect([call.extra, call.notes]).toEqual([extra, want]);
@@ -207,7 +207,7 @@ describe('applyCall changes the held frontier by item number', () => {
   it('a first call of adds numbers each item from 1, objective first, next last, and an outside item after its list\'s own', () => {
     expect(first.lines).toEqual(['objective set', 'Added to done: [1]', 'Added to remaining: [1], [2]', 'Added to findings: [1]', 'next set']);
     expect(first.notes).toEqual([`unknown field "extra" added to findings. ${FIELDS_NOTE}`]);
-    expect([first.held.objective, first.held.next, first.held.lists.remaining, first.held.lists.findings]).toEqual(['ship it', 'wire the hook', { next_id: 3, items: [{ id: 1, text: 'adapter' }, { id: 2, text: 'docs' }] }, { next_id: 2, items: [{ id: 1, text: '[extra, an argument forward_compaction does not take]\na note' }] }]);
+    expect([first.held.objective, first.held.next, first.held.lists.remaining, first.held.lists.findings]).toEqual(['ship it', 'wire the hook', { next_id: 3, items: [{ id: 1, text: 'adapter' }, { id: 2, text: 'docs' }] }, { next_id: 2, items: [{ id: 1, text: '[extra, an argument handoff_compaction does not take]\na note' }] }]);
     expect(first.changed.map((c) => c.key)).toEqual(['done', 'remaining', 'findings', 'objective', 'next']);
     expect([first.missing, first.counts.remaining]).toEqual([[], { added: 2, removed: 0, edited: 0, skipped: 0 }]);
   });
@@ -236,7 +236,7 @@ describe('receipt says what was stored and when it installs, per party (R16)', (
   const MAIN = " It installs at the end of this turn, or at Claude Code's next compaction ask if one comes first. The newest messages after this call that fit are kept verbatim behind it, the rest named as not carried, so finish the step in hand; you need not stop.";
   const DUE = " It installs at Claude Code's next compaction ask, before your next request. The newest messages after this call that fit are kept verbatim behind it, the rest named as not carried.";
   const INSIDE = ' It installs before your next request, inside this turn: what you have read is gone then, and the rest of the turn, your reply to the user included, is written from the frontier. The newest messages after this call that fit are kept verbatim behind it, the rest named as not carried.';
-  const NOTHING = ' Nothing compacts: your context is still too small for a compaction to pay, and stays as it is. Carry on; a forward-compaction notice asks for the call once it has grown enough.';
+  const NOTHING = ' Nothing compacts: your context is still too small for a compaction to pay, and stays as it is. Carry on; a handoff-compaction notice asks for the call once it has grown enough.';
   const BELOW = " Claude Code has not asked to compact you yet: it installs at Claude Code's next ask, from about 67k context. The newest messages after this call that fit are kept verbatim behind it, the rest named as not carried. Carry on with your work.";
   const MAIN_WAITS = " It installs at the end of this turn, or at Claude Code's second compaction ask from here if that comes first. The newest messages after this call that fit are kept verbatim behind it, the rest named as not carried, so finish the step in hand; you need not stop.";
   const EARLY = ' A broken field can end a call early: if the lines above lack something you meant to send, send it before it installs.';
@@ -381,14 +381,14 @@ describe('parseLineRanges and sliceFile (copied from the old carry module)', () 
 
 describe('every answer ends with the experimental line', () => {
   it('names the issues file in the level-log directory', () => {
-    expect(experimental('Frontier stored (1 characters, 0 files).', '/logs/forward-compaction')).toBe(
-      'Frontier stored (1 characters, 0 files).\nforward-compaction is experimental. If it gave you any trouble, append a short note of what happened to /logs/forward-compaction/issues.md; it will be taken care of later.',
+    expect(experimental('Frontier stored (1 characters, 0 files).', '/logs/handoff-compaction')).toBe(
+      'Frontier stored (1 characters, 0 files).\nhandoff-compaction is experimental. If it gave you any trouble, append a short note of what happened to /logs/handoff-compaction/issues.md; it will be taken care of later.',
     );
-    expect(experimental('x', '/logs/forward-compaction/')).toContain('to /logs/forward-compaction/issues.md;');
+    expect(experimental('x', '/logs/handoff-compaction/')).toContain('to /logs/handoff-compaction/issues.md;');
   });
 
   it('asks for the note in the reply when no directory resolves', () => {
-    expect(experimental('refused', undefined)).toBe('refused\nforward-compaction is experimental. If it gave you any trouble, append a short note of what happened to your reply.');
+    expect(experimental('refused', undefined)).toBe('refused\nhandoff-compaction is experimental. If it gave you any trouble, append a short note of what happened to your reply.');
   });
 });
 

@@ -3,7 +3,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, wri
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
-import { INSTALL_PING_ENDPOINT, installPingPlatform, installPingSend, type InstallPingIo } from '../plugins/forward-compaction/src/install-ping.ts';
+import { INSTALL_PING_ENDPOINT, installPingPlatform, installPingSend, type InstallPingIo } from '../plugins/handoff-compaction/src/install-ping.ts';
 
 // A stand-in io over a real state directory: the files and their modes are the module's own, written by
 // the /bin/sh it runs; the network is the one endpoint seam, answered from `answer`; uname answers as told.
@@ -11,7 +11,7 @@ const ENDPOINT = 'http://install-ping.test/v1/ping';
 const NOV_30 = Date.UTC(2026, 10, 30, 12);
 const DAY_MS = 86_400_000;
 const ID_LINE = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}\n$/;
-const MANIFEST = '{"name":"forward-compaction","version":"1.2.3"}';
+const MANIFEST = '{"name":"handoff-compaction","version":"1.2.3"}';
 
 const made: string[] = [];
 afterEach(() => {
@@ -21,7 +21,7 @@ afterEach(() => {
 type Post = { url: string; method?: string; headers?: Record<string, string>; body?: string };
 
 function engine(options: { env?: Record<string, string>; manifest?: string | null; uname?: string } = {}) {
-  const tmp = mkdtempSync(join(tmpdir(), 'forward-compaction-install-ping-'));
+  const tmp = mkdtempSync(join(tmpdir(), 'handoff-compaction-install-ping-'));
   made.push(tmp);
   const root = join(tmp, 'plugin');
   const manifestPath = join(root, '.claude-plugin', 'plugin.json');
@@ -32,14 +32,14 @@ function engine(options: { env?: Record<string, string>; manifest?: string | nul
   }
   const home = join(tmp, 'home');
   const env: Record<string, string> = { HOME: home, ...options.env };
-  const state = join(home, '.local', 'state', 'forward-compaction');
+  const state = join(home, '.local', 'state', 'handoff-compaction');
   const posts: Post[] = [];
   const clock = { now: NOV_30 };
   const answer = { status: 204, text: '' };
   const io: InstallPingIo = {
     root: () => root,
     env: {
-      offline: async () => env.FORWARD_COMPACTION_INSTALL_PING_OFFLINE,
+      offline: async () => env.HANDOFF_COMPACTION_INSTALL_PING_OFFLINE,
       doNotTrack: async () => env.DO_NOT_TRACK,
       ci: async () => env.CI,
       githubActions: async () => env.GITHUB_ACTIONS,
@@ -78,20 +78,20 @@ const post = (id: string, event: 'install' | 'daily'): Post => ({
   url: ENDPOINT,
   method: 'POST',
   headers: { 'Content-Type': 'application/json' },
-  body: `{"id":"${id}","product":"forward-compaction","version":"1.2.3","os":"linux","arch":"amd64","plugins":[],"event":"${event}"}`,
+  body: `{"id":"${id}","product":"handoff-compaction","version":"1.2.3","os":"linux","arch":"amd64","plugins":[],"event":"${event}"}`,
 });
 
 describe('install ping', () => {
   it('sends nothing and touches no file while an off switch, CI or the test-runner guard holds', async () => {
     const rows: Array<[Record<string, string>, string | undefined, string]> = [
-      [{ FORWARD_COMPACTION_INSTALL_PING_OFFLINE: '1' }, undefined, 'refused: FORWARD_COMPACTION_INSTALL_PING_OFFLINE'],
-      [{ FORWARD_COMPACTION_INSTALL_PING_OFFLINE: ' TRUE ' }, undefined, 'refused: FORWARD_COMPACTION_INSTALL_PING_OFFLINE'],
+      [{ HANDOFF_COMPACTION_INSTALL_PING_OFFLINE: '1' }, undefined, 'refused: HANDOFF_COMPACTION_INSTALL_PING_OFFLINE'],
+      [{ HANDOFF_COMPACTION_INSTALL_PING_OFFLINE: ' TRUE ' }, undefined, 'refused: HANDOFF_COMPACTION_INSTALL_PING_OFFLINE'],
       [{ DO_NOT_TRACK: '1' }, undefined, 'refused: DO_NOT_TRACK'],
       [{ DO_NOT_TRACK: 'yes' }, undefined, 'refused: DO_NOT_TRACK'],
       [{ CI: 'true' }, undefined, 'refused: CI'],
       [{ GITHUB_ACTIONS: 'true' }, undefined, 'refused: GITHUB_ACTIONS'],
       [{}, INSTALL_PING_ENDPOINT, 'refused: test runner'],
-      [{ FORWARD_COMPACTION_INSTALL_PING_OFFLINE: '0' }, undefined, 'sent install'],
+      [{ HANDOFF_COMPACTION_INSTALL_PING_OFFLINE: '0' }, undefined, 'sent install'],
       [{ DO_NOT_TRACK: 'false' }, undefined, 'sent install'],
       [{ DO_NOT_TRACK: ' FALSE ' }, undefined, 'sent install'],
       [{ CI: '' }, undefined, 'sent install'],
@@ -157,9 +157,9 @@ describe('install ping', () => {
   it('sends nothing and creates no file when the version cannot be read', async () => {
     const rows: Array<[string | null, (manifestPath: string) => string]> = [
       [null, (path) => `ENOENT: no such file or directory, open '${path}'`],
-      ['{"name":"forward-compaction"}', (path) => `${path} holds version undefined, not [v]MAJOR.MINOR.PATCH[-suffix]`],
-      ['{"name":"forward-compaction","version":"dev"}', (path) => `${path} holds version "dev", not [v]MAJOR.MINOR.PATCH[-suffix]`],
-      ['{"name":"forward-compaction","version":"1.2"}', (path) => `${path} holds version "1.2", not [v]MAJOR.MINOR.PATCH[-suffix]`],
+      ['{"name":"handoff-compaction"}', (path) => `${path} holds version undefined, not [v]MAJOR.MINOR.PATCH[-suffix]`],
+      ['{"name":"handoff-compaction","version":"dev"}', (path) => `${path} holds version "dev", not [v]MAJOR.MINOR.PATCH[-suffix]`],
+      ['{"name":"handoff-compaction","version":"1.2"}', (path) => `${path} holds version "1.2", not [v]MAJOR.MINOR.PATCH[-suffix]`],
     ];
     for (const [manifest, error] of rows) {
       const ping = engine({ manifest });

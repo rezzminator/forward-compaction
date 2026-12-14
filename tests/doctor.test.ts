@@ -5,7 +5,7 @@ import { join, resolve } from 'node:path';
 import { afterEach, describe as suite, expect, it } from 'vitest';
 
 // libexec/doctor run by the real /bin/sh against fixture log folders; every line is held to the contract grammar.
-const PLUGIN_ROOT = resolve(__dirname, '../plugins/forward-compaction');
+const PLUGIN_ROOT = resolve(__dirname, '../plugins/handoff-compaction');
 const DOCTOR = join(PLUGIN_ROOT, 'libexec/doctor');
 const SINCE = '2026-11-30T12:00:00Z';
 const GRAMMAR = /^(ok|WARN|FAIL) [a-z0-9][a-z0-9.-]*: .+$/;
@@ -14,11 +14,11 @@ const roots: string[] = [];
 afterEach(() => { for (const root of roots.splice(0)) { spawnSync('chmod', ['-R', 'u+rwx', root]); rmSync(root, { recursive: true, force: true }); } });
 
 function fixture() {
-  const root = mkdtempSync(join(tmpdir(), 'forward-compaction-doctor-'));
+  const root = mkdtempSync(join(tmpdir(), 'handoff-compaction-doctor-'));
   roots.push(root);
   const home = join(root, 'home');
   mkdirSync(home);
-  return { root, home, dir: join(root, 'forward-compaction') };
+  return { root, home, dir: join(root, 'handoff-compaction') };
 }
 
 function doctor(env: Record<string, string>, args: string[] = ['--since', SINCE]) {
@@ -29,7 +29,7 @@ function doctor(env: Record<string, string>, args: string[] = ['--since', SINCE]
   return { code: out.status, lines, stderr: out.stderr };
 }
 
-const row = (ts: string, event: string, msg: string) => `${JSON.stringify({ ts, plugin: 'forward-compaction', level: 'x', event, msg, where: 'w' })}\n`;
+const row = (ts: string, event: string, msg: string) => `${JSON.stringify({ ts, plugin: 'handoff-compaction', level: 'x', event, msg, where: 'w' })}\n`;
 // A pid that just exited: node itself, since /bin/true is missing on macOS.
 const deadPid = () => {
   const { pid, error } = spawnSync(process.execPath, ['-e', '']);
@@ -39,7 +39,7 @@ const deadPid = () => {
 const iso = (epoch: number) => new Date(epoch * 1000).toISOString().replace(/\.\d{3}Z$/, 'Z');
 const tail = (home: string) => [
   'ok runtime: /bin/sh runs the log writers and the retentions',
-  `ok state-dir: no state folder yet (${home}/.local/state/forward-compaction is made at the first frontier)`,
+  `ok state-dir: no state folder yet (${home}/.local/state/handoff-compaction is made at the first frontier)`,
 ];
 
 suite('libexec/doctor', () => {
@@ -65,15 +65,15 @@ suite('libexec/doctor', () => {
       row('2026-11-30T12:00:00.500Z', 'decision-log-write-error', 'first') +
       row('2026-12-01T08:00:00.000Z', 'unlisted-error', 'odd') +
       'not json at all\n');
-    writeFileSync(join(dir, 'errors.jsonl.1'), row('2026-12-01T09:30:00.000Z', 'decision-log-write-error', 'forward-compaction: writing the decision log for decisions/s1.jsonl failed: EROFS\nline two'));
+    writeFileSync(join(dir, 'errors.jsonl.1'), row('2026-12-01T09:30:00.000Z', 'decision-log-write-error', 'handoff-compaction: writing the decision log for decisions/s1.jsonl failed: EROFS\nline two'));
     writeFileSync(join(dir, 'warnings.jsonl'),
       row('2026-12-01T10:56:11.123Z', 'window-unknown', "general-purpose a1b2c3's context window is unknown: no Anthropic credential the Models API takes — fix: pin the window") +
       row('2026-12-01T10:00:00.000Z', 'unlisted-warning', 'x') + row('2026-12-01T10:00:01.000Z', 'unlisted-warning', 'y'));
     expect(doctor({ PLUGIN_LOG_DIR: `${root}/`, HOME: home }).lines.slice(1, 6)).toEqual([
-      `FAIL errors: 2 decision-log-write-error rows since ${SINCE}, last 2026-12-01T09:30:00Z: forward-compaction: writing the decision log for decisions/s1.jsonl failed: EROFS line two — fix: make the plugin log folder writable and clear a stale lock`,
+      `FAIL errors: 2 decision-log-write-error rows since ${SINCE}, last 2026-12-01T09:30:00Z: handoff-compaction: writing the decision log for decisions/s1.jsonl failed: EROFS line two — fix: make the plugin log folder writable and clear a stale lock`,
       `WARN errors: 1 unlisted-error rows since ${SINCE}, last 2026-12-01T08:00:00Z: odd`,
       `WARN errors: 1 rows without a readable ts in ${dir}/errors.jsonl ${dir}/errors.jsonl.1`,
-      `WARN warnings: 1 window-unknown rows since ${SINCE}, last 2026-12-01T10:56:11Z: general-purpose a1b2c3's context window is unknown: no Anthropic credential the Models API takes — fix: give the session an Anthropic credential the Models API takes, or set FORWARD_COMPACTION_SUBAGENT_MAX_CONTEXT`,
+      `WARN warnings: 1 window-unknown rows since ${SINCE}, last 2026-12-01T10:56:11Z: general-purpose a1b2c3's context window is unknown: no Anthropic credential the Models API takes — fix: give the session an Anthropic credential the Models API takes, or set HANDOFF_COMPACTION_SUBAGENT_MAX_CONTEXT`,
       `ok warnings: 2 other warning rows since ${SINCE}`,
     ]);
   });
@@ -154,7 +154,7 @@ suite('libexec/doctor', () => {
   it.each([
     ['an absent log folder', (f: ReturnType<typeof fixture>) => ({ PLUGIN_LOG_DIR: f.root, HOME: f.home }), (f: ReturnType<typeof fixture>) => `ok log-dir: ${f.dir} absent: no rows yet`],
     ['no PLUGIN_LOG_DIR and no HOME', () => ({}), () => 'FAIL log-dir: no PLUGIN_LOG_DIR and no HOME: the plugin has no log folder — fix: set PLUGIN_LOG_DIR or HOME for Claude Code'],
-    ['the HOME fallback', (f: ReturnType<typeof fixture>) => ({ HOME: f.home }), (f: ReturnType<typeof fixture>) => `ok log-dir: ${f.home}/.local/state/forward-compaction/logs absent: no rows yet`],
+    ['the HOME fallback', (f: ReturnType<typeof fixture>) => ({ HOME: f.home }), (f: ReturnType<typeof fixture>) => `ok log-dir: ${f.home}/.local/state/handoff-compaction/logs absent: no rows yet`],
     ['a log folder it cannot write', (f: ReturnType<typeof fixture>) => { mkdirSync(f.dir, 0o500); return { PLUGIN_LOG_DIR: f.root, HOME: f.home }; }, (f: ReturnType<typeof fixture>) => `FAIL log-dir: ${f.dir} is not writable: no row is written — fix: chmod u+w ${f.dir}`],
   ])('reports %s', (_, env, first) => {
     const f = fixture();
@@ -164,7 +164,7 @@ suite('libexec/doctor', () => {
 
   it.each([
     ['old and young session folders', (f: ReturnType<typeof fixture>) => {
-      const state = join(f.home, '.local/state/forward-compaction');
+      const state = join(f.home, '.local/state/handoff-compaction');
       const now = Date.now() / 1000;
       // app/rewritten: the folder's own mtime is old, a file in it was rewritten today, so retention keeps it.
       mkdirSync(join(state, 'app/rewritten'), { recursive: true }); writeFileSync(join(state, 'app/rewritten/frontier.json'), '{}');
@@ -172,21 +172,21 @@ suite('libexec/doctor', () => {
         mkdirSync(join(state, name), { recursive: true }); utimesSync(join(state, name), now - age, now - age);
       }
       return { HOME: f.home, PLUGIN_LOG_DIR: f.root };
-    }, (f: ReturnType<typeof fixture>) => `WARN state-dir: 2 of 5 session folders in ${f.home}/.local/state/forward-compaction hold nothing changed within 30 days: retention runs once a session, after its first decision row — fix: start a session: its retention removes them`],
+    }, (f: ReturnType<typeof fixture>) => `WARN state-dir: 2 of 5 session folders in ${f.home}/.local/state/handoff-compaction hold nothing changed within 30 days: retention runs once a session, after its first decision row — fix: start a session: its retention removes them`],
     ['only young session folders', (f: ReturnType<typeof fixture>) => {
-      mkdirSync(join(f.home, '.local/state/forward-compaction/app/s1'), { recursive: true });
+      mkdirSync(join(f.home, '.local/state/handoff-compaction/app/s1'), { recursive: true });
       return { HOME: f.home, PLUGIN_LOG_DIR: f.root };
-    }, (f: ReturnType<typeof fixture>) => `ok state-dir: ${f.home}/.local/state/forward-compaction writable, 1 session folders, none older than 30 days`],
+    }, (f: ReturnType<typeof fixture>) => `ok state-dir: ${f.home}/.local/state/handoff-compaction writable, 1 session folders, none older than 30 days`],
     ['a state folder it cannot read', (f: ReturnType<typeof fixture>) => {
-      mkdirSync(join(f.home, '.local/state/forward-compaction'), { recursive: true, mode: 0o300 });
+      mkdirSync(join(f.home, '.local/state/handoff-compaction'), { recursive: true, mode: 0o300 });
       return { HOME: f.home, PLUGIN_LOG_DIR: f.root };
     }, // The find of this host words the refusal; the doctor passes its first line on.
-    (f: ReturnType<typeof fixture>) => `WARN state-dir: could not read ${f.home}/.local/state/forward-compaction: ${spawnSync('find', [`${f.home}/.local/state/forward-compaction`, '-mindepth', '2', '-maxdepth', '2'], { encoding: 'utf8', env: { PATH: process.env.PATH ?? '/usr/bin:/bin' } }).stderr.split('\n')[0]}`],
+    (f: ReturnType<typeof fixture>) => `WARN state-dir: could not read ${f.home}/.local/state/handoff-compaction: ${spawnSync('find', [`${f.home}/.local/state/handoff-compaction`, '-mindepth', '2', '-maxdepth', '2'], { encoding: 'utf8', env: { PATH: process.env.PATH ?? '/usr/bin:/bin' } }).stderr.split('\n')[0]}`],
     ['a state folder that is a file', (f: ReturnType<typeof fixture>) => {
-      mkdirSync(join(f.home, '.local/state'), { recursive: true }); writeFileSync(join(f.home, '.local/state/forward-compaction'), '');
+      mkdirSync(join(f.home, '.local/state'), { recursive: true }); writeFileSync(join(f.home, '.local/state/handoff-compaction'), '');
       return { HOME: f.home, PLUGIN_LOG_DIR: f.root };
-    }, (f: ReturnType<typeof fixture>) => `FAIL state-dir: ${f.home}/.local/state/forward-compaction is not a writable directory: no frontier survives a restart — fix: chmod u+w ${f.home}/.local/state/forward-compaction`],
-    ['no HOME', () => ({ PLUGIN_LOG_DIR: '/nonexistent-forward-compaction-logs' }), () => 'FAIL state-dir: could not read the state folder: HOME is not set, so frontiers are held in memory only — fix: set HOME for Claude Code'],
+    }, (f: ReturnType<typeof fixture>) => `FAIL state-dir: ${f.home}/.local/state/handoff-compaction is not a writable directory: no frontier survives a restart — fix: chmod u+w ${f.home}/.local/state/handoff-compaction`],
+    ['no HOME', () => ({ PLUGIN_LOG_DIR: '/nonexistent-handoff-compaction-logs' }), () => 'FAIL state-dir: could not read the state folder: HOME is not set, so frontiers are held in memory only — fix: set HOME for Claude Code'],
   ])('reports %s', (_, env, line) => {
     const f = fixture();
     const out = doctor(env(f));

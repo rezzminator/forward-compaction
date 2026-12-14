@@ -1,5 +1,5 @@
 {
-  "name": "forward-compaction",
+  "name": "handoff-compaction",
   "version": "2.14.0",
   "private": true,
   "description": "The model writes its own frontier through one tool and the plugin installs it at Claude Code's compaction, with facts recorded from typed events and every later message kept verbatim.",
@@ -11,7 +11,7 @@
   "scripts": {
     "test": "vitest run --dir tests",
     "typecheck": "tsc --noEmit && tsc -p tsconfig.hooks.json",
-    "validate:plugin": "claude plugin validate --strict plugins/forward-compaction",
+    "validate:plugin": "claude plugin validate --strict plugins/handoff-compaction",
     "release:check": "scripts/release-check.sh",
     "replay:record": "scripts/replay/record.sh"
   },
