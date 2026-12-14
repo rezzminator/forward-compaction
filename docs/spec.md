@@ -1091,7 +1091,12 @@ the option off, and sub-agents and ignored models never fork.
   once: `main continues on {answered} (asked {model}); Claude Code's header
   and /model still show {from}.` Its id is kept as `answered` in
   `state.json`'s `modelSwitch`, replaced whenever a later answer is another model.
-  `from` itself (an alias of `from`, which its
+  A switch that begins in place of an earlier one that took keeps `was` (that
+  one's `answered`, else its `model`) in its `active` until this first answer
+  settles it; if `from` itself then answers, the switch ended by asking
+  back, said at info: `main is back on {answered}: the switch to {was}
+  ended.` (`ended` row reason `asked-back`, the `begin` row carrying `was`).
+  Without `was`, `from` itself (an alias of `from`, which its
   trial passes) ends the switch with one warning line: `main
   stays on {answered}: its request named {model} and was answered by
   {answered}; the switch ended.` No name is checked against a list of models;

@@ -9,8 +9,8 @@
 
 import type { Bounded } from './bounded';
 
-/** Main's switch as the plugin holds it and keeps it in `state.json`'s `modelSwitch` (disk.ts). `pending`: asked, not begun, waiting for main's next compaction; `armed` once one was known before main's next request, which begins it. `active`: begun, each main request given `model` while Claude Code names `from`; `took` once one was answered by a model other than `from`; `answered`, the id that answered main's newest request since it took. `forks`: each fork that follows a switch, by agent id, kept while the conversation lives (a finished fork can be resumed), past the switch's end too. */
-export type ModelSwitch = { pending?: { model: string; from?: string; armed?: true }; active?: { model: string; from: string; took?: true; answered?: string }; forks?: Record<string, SwitchFollow> };
+/** Main's switch as the plugin holds it and keeps it in `state.json`'s `modelSwitch` (disk.ts). `pending`: asked, not begun, waiting for main's next compaction; `armed` once one was known before main's next request, which begins it. `active`: begun, each main request given `model` while Claude Code names `from`; `took` once one was answered by a model other than `from`; `answered`, the id that answered main's newest request since it took; `was`, the model answering the party when this switch began in place of an earlier one that took (that one's `answered`, else its `model`), kept until the first answer settles the switch. `forks`: each fork that follows a switch, by agent id, kept while the conversation lives (a finished fork can be resumed), past the switch's end too. */
+export type ModelSwitch = { pending?: { model: string; from?: string; armed?: true }; active?: { model: string; from: string; took?: true; answered?: string; was?: string }; forks?: Record<string, SwitchFollow> };
 
 type Row = Record<string, unknown>;
 
@@ -28,6 +28,9 @@ const keeping = (held: ModelSwitch | undefined, parts: Omit<ModelSwitch, 'forks'
 /** A party: `main` or `agent:{id}`. */
 type Party = string;
 const row = (phase: string, detail: Row, party: Party = 'main'): Row => ({ event: 'model-switch', party, phase, ...detail });
+/** A begun active switch to `model` over `from`, replacing `replaced` if any: when that one took, `was` is the model that was answering the party. */
+const begun = (replaced: ModelSwitch['active'], model: string, from: string): NonNullable<ModelSwitch['active']> => ({ model, from, ...(replaced?.took === true ? { was: replaced.answered ?? replaced.model } : {}) });
+
 const ended = (asked: string, from: string | undefined, given: string, reason: string, party: Party = 'main'): Row => row('ended', { reason, asked, from: from ?? null, given }, party);
 /** The party as its screen lines name it: `main`, or `agent {id}`. */
 const who = (party: Party): string => (party === 'main' ? 'main' : `agent ${party.replace(/^agent:/, '')}`);
@@ -95,7 +98,8 @@ export function switchAsk(held: ModelSwitch | undefined, call: SwitchCall): (Swi
   const tried = call.tried !== undefined ? [row('tried', { asked, outcome: 'answered', ms: call.tried.ms })] : [];
   if (p !== 'main' && call.given !== undefined) { // a plugin cannot force a sub-agent's compaction, so its switch begins at once: its next turn.step request is renamed
     const { pending: _dropped, ...rest } = held ?? {};
-    return { modelSwitch: { ...rest, active: { model: asked, from: call.given } }, changed: true, rows: [...tried, row('begin', { asked, from: call.given })], result: `model ${asked}: you continue on it from your next request.` };
+    const active = begun(held?.active, asked, call.given);
+    return { modelSwitch: { ...rest, active }, changed: true, rows: [...tried, row('begin', { asked, from: call.given, was: active.was ?? null })], result: `model ${asked}: you continue on it from your next request.` };
   }
   const pending = { model: asked, ...(call.given !== undefined ? { from: call.given } : {}) };
   const result = continues(asked);
@@ -224,7 +228,7 @@ function partyStep(held: ModelSwitch | undefined, given: string, party: Party, o
   if (!moved(active) && active !== undefined) out.active = active;
   if (pending !== undefined && !moved(pending)) {
     if (!pending.armed) out.pending = pending;
-    else if (pending.model !== otherwise) (out.active = { model: pending.model, from: given }), rows.push(row('begin', { asked: pending.model, from: given })); // a fork asking Claude Code's own model over its follow begins a switch to it
+    else if (pending.model !== otherwise) (out.active = begun(out.active, pending.model, given)), rows.push(row('begin', { asked: pending.model, from: given, was: out.active.was ?? null })); // a fork asking Claude Code's own model over its follow begins a switch to it
     else if (out.active === undefined) rows.push(row('already-on', { asked: pending.model, given }));
     else (line = { text: `${who(party)} is back on ${otherwise}: the switch to ${out.active.model} ended.`, level: 'info', row: ended(out.active.model, out.active.from, 'asked-back') }), delete out.active;
   }
@@ -255,10 +259,12 @@ export function switchAnswered(held: ModelSwitch | undefined, given: string, ans
   const step = row('step', { given, sent: active.model, answered: answered ?? null });
   if (answered === undefined || sameModel(active.model, active.from) || (active.took && active.answered !== undefined && sameModel(answered, active.answered))) return { modelSwitch: held, changed: false, rows: [step] }; // one naming `from` itself (a fork's ask-back over its follow) has no name to confirm
   if (active.took) return { modelSwitch: { ...held, active: { ...active, answered } }, changed: true, rows: [step, row('answered', { asked: active.model, answered, was: active.answered ?? null })] };
+  const { was, ...settled } = active;
   if (sameModel(answered, active.from)) {
+    if (was !== undefined) return { modelSwitch: keeping(held, held?.pending === undefined ? {} : { pending: held.pending }), changed: true, rows: [step], line: { text: `${who(party)} is back on ${answered}: the switch to ${was} ended.`, level: 'info', row: ended(active.model, active.from, given, 'asked-back', party) } };
     return { modelSwitch: keeping(held, held?.pending === undefined ? {} : { pending: held.pending }), changed: true, rows: [step], line: { text: `${who(party)} stays on ${answered}: its request named ${active.model} and was answered by ${answered}; the switch ended.`, level: 'warning', row: ended(active.model, active.from, given, 'not-taken', party) } };
   }
-  return { modelSwitch: { ...held, active: { ...active, took: true, answered } }, changed: true, rows: [step], line: { text: `${who(party)} continues on ${answered} (asked ${active.model}); Claude Code's header and /model still show ${active.from}.`, level: 'info', row: row('took', { asked: active.model, from: active.from, answered }) } };
+  return { modelSwitch: { ...held, active: { ...settled, took: true, answered } }, changed: true, rows: [step], line: { text: `${who(party)} continues on ${answered} (asked ${active.model}); Claude Code's header and /model still show ${active.from}.`, level: 'info', row: row('took', { asked: active.model, from: active.from, answered }) } };
 }
 
 /** `state.json`'s `modelSwitch` (or the old layout's `model-switch.json`) as read: the switch it holds (none for `{}`), or undefined when it holds no switch (a bad `pending`, `active` or `forks` entry). An arm is kept: main's next request, in this process or after a restart, is still the first after that compaction, as any request since would have begun the switch. An earlier file's `at` (`request`, `compaction`) says no such thing and reads as waiting for a compaction. */
@@ -272,8 +278,8 @@ export function switchRead(value: unknown): { modelSwitch?: ModelSwitch } | unde
     out.pending = { model: pending.model, ...(pending.from !== undefined ? { from: pending.from as string } : {}), ...(pending.armed === true ? { armed: true as const } : {}) };
   }
   if (active !== undefined) {
-    if (!isObject(active) || !name(active.model) || !name(active.from) || (active.took !== undefined && active.took !== true) || (active.answered !== undefined && !name(active.answered))) return undefined;
-    out.active = { model: active.model, from: active.from, ...(active.took === true ? { took: true as const } : {}), ...(active.answered !== undefined ? { answered: active.answered as string } : {}) };
+    if (!isObject(active) || !name(active.model) || !name(active.from) || (active.took !== undefined && active.took !== true) || (active.answered !== undefined && !name(active.answered)) || (active.was !== undefined && !name(active.was))) return undefined;
+    out.active = { model: active.model, from: active.from, ...(active.took === true ? { took: true as const } : {}), ...(active.answered !== undefined ? { answered: active.answered as string } : {}), ...(active.was !== undefined ? { was: active.was as string } : {}) };
   }
   if (forks !== undefined) {
     if (!isObject(forks) || !Object.values(forks).every((f) => isObject(f) && name(f.model) && name(f.from))) return undefined;
