@@ -8,7 +8,7 @@
 set -uo pipefail
 cd "$(dirname "$0")/.."
 read_json() { node -e 'const [f, e] = process.argv.slice(1); const j = JSON.parse(require("fs").readFileSync(f, "utf8")); process.stdout.write(String(e.split(".").reduce((o, k) => o?.[k], j) ?? ""))' "$1" "$2" || { echo "ERROR cannot read $1"; exit 2; }; }
-v=$(read_json plugins/forward-compaction/.claude-plugin/plugin.json version)
+v=$(read_json plugins/handoff-compaction/.claude-plugin/plugin.json version)
 [ -n "$v" ] || { echo "ERROR plugin.json has no version"; exit 2; }
 fail=0
 p=$(read_json package.json version)

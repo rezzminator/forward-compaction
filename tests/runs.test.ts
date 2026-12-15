@@ -5,9 +5,9 @@ import { fakeEngine, usage } from './fakes/engine.ts';
 import { fromFacts } from './fakes/session.ts';
 
 // A sub-agent's runs: one waiting on its background children ends a turn and is resumed by each child's notification,
-// so its party outlives a turn end. And what reaches a party between its forward_compaction call and the install opens the wake.
+// so its party outlives a turn end. And what reaches a party between its handoff_compaction call and the install opens the wake.
 
-const FORWARD = 'mcp__forward-compaction__forward_compaction';
+const FORWARD = 'mcp__handoff-compaction__handoff_compaction';
 const SECTIONS = { objective: 'Ship U5.', next: 'Wire session.compact.', done: { add: ['The fake.'] }, remaining: { add: ['The adapter.'] } };
 const A1 = 'a1b2c3d4e5';
 
@@ -22,7 +22,7 @@ afterEach(() => {
 
 /** Main held where 60%, 15% and 5% of 200k fall on a 1M window; sub-agents on a 200k max context with its 160k ceiling, nudged from 80k every 20k. */
 async function begin(): Promise<Fake> {
-  const env = { CLAUDE_CODE_AUTO_COMPACT_WINDOW: '100000', FORWARD_COMPACTION_MAIN_CEILING: '120000', FORWARD_COMPACTION_MAIN_NUDGE_START: '30000', FORWARD_COMPACTION_MAIN_NUDGE_EVERY: '10000', FORWARD_COMPACTION_SUBAGENT_NUDGE_START: '80k', FORWARD_COMPACTION_SUBAGENT_NUDGE_EVERY: '20k' };
+  const env = { CLAUDE_CODE_AUTO_COMPACT_WINDOW: '100000', HANDOFF_COMPACTION_MAIN_CEILING: '120000', HANDOFF_COMPACTION_MAIN_NUDGE_START: '30000', HANDOFF_COMPACTION_MAIN_NUDGE_EVERY: '10000', HANDOFF_COMPACTION_SUBAGENT_NUDGE_START: '80k', HANDOFF_COMPACTION_SUBAGENT_NUDGE_EVERY: '20k' };
   const f = fakeEngine({ window: 1_000_000, env });
   fakes.push(f);
   await f.dispatch('session.start', { reason: 'startup' }, async () => ({}));
@@ -37,7 +37,7 @@ const store = (f: Fake, agentId?: string) =>
   f.dispatch('tool.call', { tool: FORWARD, tool_use_id: 'tu-h', ...(agentId ? { agentId } : {}), ...SECTIONS }, async () => ({ result: 'not ours' }));
 const read = (f: Fake, id: string, agentId?: string) => f.dispatch('tool.call', { tool: 'Read', tool_use_id: id, file_path: '/x', ...(agentId ? { agentId } : {}) }, async () => ({ result: 'file' }));
 
-/** A transcript holding the forward_compaction call, its result, and two messages after it. */
+/** A transcript holding the handoff_compaction call, its result, and two messages after it. */
 function transcript() {
   return [
     { role: 'user', text: 'Brief for agent one', toolUses: [], handle: 'h0' },
@@ -51,7 +51,7 @@ function transcript() {
 /** The decision rows written this session, read once session.end has flushed them. */
 async function rows(f: Fake): Promise<Record<string, unknown>[]> {
   await f.dispatch('session.end', { reason: 'other' }, async () => ({}));
-  const dir = join(f.home, '.local/state/forward-compaction/logs/decisions');
+  const dir = join(f.home, '.local/state/handoff-compaction/logs/decisions');
   return readdirSync(dir).filter((n) => n.endsWith('.jsonl')).flatMap((n) => readFileSync(join(dir, n), 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l)));
 }
 

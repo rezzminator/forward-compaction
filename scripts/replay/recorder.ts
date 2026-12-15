@@ -1,9 +1,9 @@
 // The replay recorder (spec § Tests, replay gate 1): the real plugin's register, with every hook invocation,
 // every `$` call the plugin makes, every `next` and every return written as one row file under `rows/`.
-// assemble.sh copies it beside hooks/forward-compaction.ts and names it the assembled plugin's only module.
+// assemble.sh copies it beside hooks/handoff-compaction.ts and names it the assembled plugin's only module.
 import type { EngineInterface, On, Register } from 'claude-code';
-// assemble.sh rewrites this import to './forward-compaction', the copy beside it; extensionless, as Claude Code's validator requires.
-import { register as plugin } from '../../plugins/forward-compaction/hooks/forward-compaction';
+// assemble.sh rewrites this import to './handoff-compaction', the copy beside it; extensionless, as Claude Code's validator requires.
+import { register as plugin } from '../../plugins/handoff-compaction/hooks/handoff-compaction';
 
 /** Relative, so under the session's cwd that launch.sh sets: whether `$.fs.write` reaches outside it is unverified (O2). */
 const ROWS = 'rows';
@@ -39,7 +39,7 @@ function writeRow($: EngineInterface, fields: Omit<Row, 'seq'>): void {
   for (const file of rowFiles(row)) {
     $.fs.write(`${ROWS}/${file.name}`, file.text).catch((error: unknown) => {
       failed++;
-      $.ui.log(`forward-compaction recorder: writing row ${row.seq} failed (${failed} so far): ${errorOf(error).message}`);
+      $.ui.log(`handoff-compaction recorder: writing row ${row.seq} failed (${failed} so far): ${errorOf(error).message}`);
     });
   }
 }
@@ -56,13 +56,41 @@ async function writeVersion($: EngineInterface): Promise<void> {
 }
 
 /** The plugin's environment reads, each spelled as the literal Claude Code requires; `tests/replay.test.ts` holds this list to the adapter's. */
-export const ENV_NAMES = ['HOME', 'PLUGIN_LOG_DIR', 'CLAUDE_CONFIG_DIR', 'CLAUDE_CODE_PROMPT_CACHE_TTL', 'FORWARD_COMPACTION_MAIN_MAX_CONTEXT', 'FORWARD_COMPACTION_MAIN_CEILING', 'FORWARD_COMPACTION_MAIN_NUDGE_ROOM', 'FORWARD_COMPACTION_MAIN_NUDGE_START', 'FORWARD_COMPACTION_MAIN_NUDGE_EVERY', 'FORWARD_COMPACTION_MAIN_FINISH_START', 'FORWARD_COMPACTION_SUBAGENT_MAX_CONTEXT', 'FORWARD_COMPACTION_SUBAGENT_CEILING', 'FORWARD_COMPACTION_SUBAGENT_NUDGE_ROOM', 'FORWARD_COMPACTION_SUBAGENT_NUDGE_START', 'FORWARD_COMPACTION_SUBAGENT_NUDGE_EVERY', 'FORWARD_COMPACTION_CEILING_NATIVE', 'FORWARD_COMPACTION_IGNORE_MODELS', 'FORWARD_COMPACTION_IGNORE_CEILING', 'FORWARD_COMPACTION_KEEP_SKILLS', 'FORWARD_COMPACTION_SUBAGENT_CALL_COMPACTS', 'FORWARD_COMPACTION_FRONTIER_WARN_CHARS', 'FORWARD_COMPACTION_DONE_MAX_CHARS', 'FORWARD_COMPACTION_DEBUG', 'FORWARD_COMPACTION_MAIN_FORK', 'FORWARD_COMPACTION_MAIN_FORK_EFFORT', 'FORWARD_COMPACTION_INSTALL_PING_OFFLINE', 'DO_NOT_TRACK', 'CI', 'GITHUB_ACTIONS', 'XDG_STATE_HOME', 'DISABLE_AUTOUPDATER', 'FORCE_PROMPT_CACHING_5M'] as const;
+export const ENV_NAMES = ['HOME', 'PLUGIN_LOG_DIR', 'CLAUDE_CONFIG_DIR', 'CLAUDE_CODE_PROMPT_CACHE_TTL', 'HANDOFF_COMPACTION_MAIN_MAX_CONTEXT', 'HANDOFF_COMPACTION_MAIN_CEILING', 'HANDOFF_COMPACTION_MAIN_NUDGE_ROOM', 'HANDOFF_COMPACTION_MAIN_NUDGE_START', 'HANDOFF_COMPACTION_MAIN_NUDGE_EVERY', 'HANDOFF_COMPACTION_MAIN_FINISH_START', 'HANDOFF_COMPACTION_SUBAGENT_MAX_CONTEXT', 'HANDOFF_COMPACTION_SUBAGENT_CEILING', 'HANDOFF_COMPACTION_SUBAGENT_NUDGE_ROOM', 'HANDOFF_COMPACTION_SUBAGENT_NUDGE_START', 'HANDOFF_COMPACTION_SUBAGENT_NUDGE_EVERY', 'HANDOFF_COMPACTION_CEILING_NATIVE', 'HANDOFF_COMPACTION_IGNORE_MODELS', 'HANDOFF_COMPACTION_IGNORE_CEILING', 'HANDOFF_COMPACTION_KEEP_SKILLS', 'HANDOFF_COMPACTION_SUBAGENT_CALL_COMPACTS', 'HANDOFF_COMPACTION_FRONTIER_WARN_CHARS', 'HANDOFF_COMPACTION_DONE_MAX_CHARS', 'HANDOFF_COMPACTION_DEBUG', 'HANDOFF_COMPACTION_MAIN_FORK', 'HANDOFF_COMPACTION_MAIN_FORK_EFFORT', 'HANDOFF_COMPACTION_INSTALL_PING_OFFLINE', 'DO_NOT_TRACK', 'CI', 'GITHUB_ACTIONS', 'XDG_STATE_HOME', 'DISABLE_AUTOUPDATER', 'FORCE_PROMPT_CACHING_5M', 'FORWARD_COMPACTION_MAIN_MAX_CONTEXT', 'FORWARD_COMPACTION_MAIN_CEILING', 'FORWARD_COMPACTION_MAIN_NUDGE_ROOM', 'FORWARD_COMPACTION_MAIN_NUDGE_START', 'FORWARD_COMPACTION_MAIN_NUDGE_EVERY', 'FORWARD_COMPACTION_MAIN_FINISH_START', 'FORWARD_COMPACTION_SUBAGENT_MAX_CONTEXT', 'FORWARD_COMPACTION_SUBAGENT_CEILING', 'FORWARD_COMPACTION_SUBAGENT_NUDGE_ROOM', 'FORWARD_COMPACTION_SUBAGENT_NUDGE_START', 'FORWARD_COMPACTION_SUBAGENT_NUDGE_EVERY', 'FORWARD_COMPACTION_CEILING_NATIVE', 'FORWARD_COMPACTION_IGNORE_MODELS', 'FORWARD_COMPACTION_IGNORE_CEILING', 'FORWARD_COMPACTION_KEEP_SKILLS', 'FORWARD_COMPACTION_SUBAGENT_CALL_COMPACTS', 'FORWARD_COMPACTION_FRONTIER_WARN_CHARS', 'FORWARD_COMPACTION_DONE_MAX_CHARS', 'FORWARD_COMPACTION_DEBUG', 'FORWARD_COMPACTION_MAIN_FORK', 'FORWARD_COMPACTION_MAIN_FORK_EFFORT', 'FORWARD_COMPACTION_INSTALL_PING_OFFLINE'] as const;
 
 function envGet($: EngineInterface, name: string): Promise<string | undefined> {
   switch (name) {
     case 'HOME': return $.env.get('HOME');
     case 'PLUGIN_LOG_DIR': return $.env.get('PLUGIN_LOG_DIR');
     case 'CLAUDE_CONFIG_DIR': return $.env.get('CLAUDE_CONFIG_DIR');
+    case 'HANDOFF_COMPACTION_MAIN_MAX_CONTEXT': return $.env.get('HANDOFF_COMPACTION_MAIN_MAX_CONTEXT');
+    case 'HANDOFF_COMPACTION_MAIN_CEILING': return $.env.get('HANDOFF_COMPACTION_MAIN_CEILING');
+    case 'HANDOFF_COMPACTION_MAIN_NUDGE_ROOM': return $.env.get('HANDOFF_COMPACTION_MAIN_NUDGE_ROOM');
+    case 'HANDOFF_COMPACTION_MAIN_NUDGE_START': return $.env.get('HANDOFF_COMPACTION_MAIN_NUDGE_START');
+    case 'HANDOFF_COMPACTION_MAIN_NUDGE_EVERY': return $.env.get('HANDOFF_COMPACTION_MAIN_NUDGE_EVERY');
+    case 'HANDOFF_COMPACTION_MAIN_FINISH_START': return $.env.get('HANDOFF_COMPACTION_MAIN_FINISH_START');
+    case 'HANDOFF_COMPACTION_SUBAGENT_MAX_CONTEXT': return $.env.get('HANDOFF_COMPACTION_SUBAGENT_MAX_CONTEXT');
+    case 'HANDOFF_COMPACTION_SUBAGENT_CEILING': return $.env.get('HANDOFF_COMPACTION_SUBAGENT_CEILING');
+    case 'HANDOFF_COMPACTION_SUBAGENT_NUDGE_ROOM': return $.env.get('HANDOFF_COMPACTION_SUBAGENT_NUDGE_ROOM');
+    case 'HANDOFF_COMPACTION_SUBAGENT_NUDGE_START': return $.env.get('HANDOFF_COMPACTION_SUBAGENT_NUDGE_START');
+    case 'HANDOFF_COMPACTION_SUBAGENT_NUDGE_EVERY': return $.env.get('HANDOFF_COMPACTION_SUBAGENT_NUDGE_EVERY');
+    case 'HANDOFF_COMPACTION_CEILING_NATIVE': return $.env.get('HANDOFF_COMPACTION_CEILING_NATIVE');
+    case 'HANDOFF_COMPACTION_IGNORE_MODELS': return $.env.get('HANDOFF_COMPACTION_IGNORE_MODELS');
+    case 'HANDOFF_COMPACTION_IGNORE_CEILING': return $.env.get('HANDOFF_COMPACTION_IGNORE_CEILING');
+    case 'HANDOFF_COMPACTION_KEEP_SKILLS': return $.env.get('HANDOFF_COMPACTION_KEEP_SKILLS');
+    case 'HANDOFF_COMPACTION_SUBAGENT_CALL_COMPACTS': return $.env.get('HANDOFF_COMPACTION_SUBAGENT_CALL_COMPACTS');
+    case 'HANDOFF_COMPACTION_FRONTIER_WARN_CHARS': return $.env.get('HANDOFF_COMPACTION_FRONTIER_WARN_CHARS');
+    case 'HANDOFF_COMPACTION_DONE_MAX_CHARS': return $.env.get('HANDOFF_COMPACTION_DONE_MAX_CHARS');
+    case 'HANDOFF_COMPACTION_DEBUG': return $.env.get('HANDOFF_COMPACTION_DEBUG');
+    case 'HANDOFF_COMPACTION_MAIN_FORK': return $.env.get('HANDOFF_COMPACTION_MAIN_FORK');
+    case 'HANDOFF_COMPACTION_MAIN_FORK_EFFORT': return $.env.get('HANDOFF_COMPACTION_MAIN_FORK_EFFORT');
+    case 'HANDOFF_COMPACTION_INSTALL_PING_OFFLINE': return $.env.get('HANDOFF_COMPACTION_INSTALL_PING_OFFLINE');
+    case 'DO_NOT_TRACK': return $.env.get('DO_NOT_TRACK');
+    case 'CI': return $.env.get('CI');
+    case 'GITHUB_ACTIONS': return $.env.get('GITHUB_ACTIONS');
+    case 'XDG_STATE_HOME': return $.env.get('XDG_STATE_HOME');
+    case 'DISABLE_AUTOUPDATER': return $.env.get('DISABLE_AUTOUPDATER');
+    case 'FORCE_PROMPT_CACHING_5M': return $.env.get('FORCE_PROMPT_CACHING_5M');
     case 'FORWARD_COMPACTION_MAIN_MAX_CONTEXT': return $.env.get('FORWARD_COMPACTION_MAIN_MAX_CONTEXT');
     case 'FORWARD_COMPACTION_MAIN_CEILING': return $.env.get('FORWARD_COMPACTION_MAIN_CEILING');
     case 'FORWARD_COMPACTION_MAIN_NUDGE_ROOM': return $.env.get('FORWARD_COMPACTION_MAIN_NUDGE_ROOM');
@@ -85,12 +113,6 @@ function envGet($: EngineInterface, name: string): Promise<string | undefined> {
     case 'FORWARD_COMPACTION_MAIN_FORK': return $.env.get('FORWARD_COMPACTION_MAIN_FORK');
     case 'FORWARD_COMPACTION_MAIN_FORK_EFFORT': return $.env.get('FORWARD_COMPACTION_MAIN_FORK_EFFORT');
     case 'FORWARD_COMPACTION_INSTALL_PING_OFFLINE': return $.env.get('FORWARD_COMPACTION_INSTALL_PING_OFFLINE');
-    case 'DO_NOT_TRACK': return $.env.get('DO_NOT_TRACK');
-    case 'CI': return $.env.get('CI');
-    case 'GITHUB_ACTIONS': return $.env.get('GITHUB_ACTIONS');
-    case 'XDG_STATE_HOME': return $.env.get('XDG_STATE_HOME');
-    case 'DISABLE_AUTOUPDATER': return $.env.get('DISABLE_AUTOUPDATER');
-    case 'FORCE_PROMPT_CACHING_5M': return $.env.get('FORCE_PROMPT_CACHING_5M');
     default: throw new Error(`recorder: env ${name} is not in ENV_NAMES (scripts/replay/recorder.ts)`);
   }
 }
@@ -108,26 +130,26 @@ export const STATE_KEYS = ['calls', 'cards', 'copies', 'orders', 'prompts', 'she
 
 function stateGet($: EngineInterface, ref: { key: string; id?: string }): unknown {
   switch (ref.key) {
-    case 'calls': return $.state.get({ plugin: 'forward-compaction', key: 'calls' } as never);
-    case 'cards': return $.state.get({ plugin: 'forward-compaction', key: 'cards' } as never);
-    case 'copies': return $.state.get({ plugin: 'forward-compaction', key: 'copies' } as never);
-    case 'orders': return $.state.get({ plugin: 'forward-compaction', key: 'orders', id: ref.id } as never);
-    case 'prompts': return $.state.get({ plugin: 'forward-compaction', key: 'prompts', id: ref.id } as never);
-    case 'shells': return $.state.get({ plugin: 'forward-compaction', key: 'shells' } as never);
-    case 'skills': return $.state.get({ plugin: 'forward-compaction', key: 'skills', id: ref.id } as never);
+    case 'calls': return $.state.get({ plugin: 'handoff-compaction', key: 'calls' } as never);
+    case 'cards': return $.state.get({ plugin: 'handoff-compaction', key: 'cards' } as never);
+    case 'copies': return $.state.get({ plugin: 'handoff-compaction', key: 'copies' } as never);
+    case 'orders': return $.state.get({ plugin: 'handoff-compaction', key: 'orders', id: ref.id } as never);
+    case 'prompts': return $.state.get({ plugin: 'handoff-compaction', key: 'prompts', id: ref.id } as never);
+    case 'shells': return $.state.get({ plugin: 'handoff-compaction', key: 'shells' } as never);
+    case 'skills': return $.state.get({ plugin: 'handoff-compaction', key: 'skills', id: ref.id } as never);
     default: throw new Error(`recorder: state key ${ref.key} is not in STATE_KEYS (scripts/replay/recorder.ts)`);
   }
 }
 
 function stateSet($: EngineInterface, ref: { key: string; id?: string }, value: unknown): unknown {
   switch (ref.key) {
-    case 'calls': return $.state.set({ plugin: 'forward-compaction', key: 'calls' } as never, value as never);
-    case 'cards': return $.state.set({ plugin: 'forward-compaction', key: 'cards' } as never, value as never);
-    case 'copies': return $.state.set({ plugin: 'forward-compaction', key: 'copies' } as never, value as never);
-    case 'orders': return $.state.set({ plugin: 'forward-compaction', key: 'orders', id: ref.id } as never, value as never);
-    case 'prompts': return $.state.set({ plugin: 'forward-compaction', key: 'prompts', id: ref.id } as never, value as never);
-    case 'shells': return $.state.set({ plugin: 'forward-compaction', key: 'shells' } as never, value as never);
-    case 'skills': return $.state.set({ plugin: 'forward-compaction', key: 'skills', id: ref.id } as never, value as never);
+    case 'calls': return $.state.set({ plugin: 'handoff-compaction', key: 'calls' } as never, value as never);
+    case 'cards': return $.state.set({ plugin: 'handoff-compaction', key: 'cards' } as never, value as never);
+    case 'copies': return $.state.set({ plugin: 'handoff-compaction', key: 'copies' } as never, value as never);
+    case 'orders': return $.state.set({ plugin: 'handoff-compaction', key: 'orders', id: ref.id } as never, value as never);
+    case 'prompts': return $.state.set({ plugin: 'handoff-compaction', key: 'prompts', id: ref.id } as never, value as never);
+    case 'shells': return $.state.set({ plugin: 'handoff-compaction', key: 'shells' } as never, value as never);
+    case 'skills': return $.state.set({ plugin: 'handoff-compaction', key: 'skills', id: ref.id } as never, value as never);
     default: throw new Error(`recorder: state key ${ref.key} is not in STATE_KEYS (scripts/replay/recorder.ts)`);
   }
 }
@@ -144,7 +166,7 @@ const given = (...args: unknown[]): unknown[] => {
  * this list to the adapter's. Each call is answered by the engine and written with its path, arguments and outcome;
  * a path missing here is written as an error row and throws, so the recording shows it.
  */
-export const PATHS = ['agent.list', 'clock.after', 'clock.now', 'clock.sleep', 'env.get', 'env.set', 'fs.exists', 'fs.read', 'fs.remove', 'fs.rename', 'fs.stat', 'fs.write', 'http.fetch', 'model.complete', 'model.fork', 'plugin.root', 'process.run', 'prompt.submit', 'session.authorize', 'session.compact', 'session.cwd', 'session.id', 'session.messages', 'session.root', 'session.usage', 'state.get', 'state.set', 'tool.register', 'ui.invalidate', 'ui.log'] as const;
+export const PATHS = ['agent.list', 'clock.after', 'clock.now', 'clock.sleep', 'config.list', 'config.set', 'env.get', 'env.set', 'fs.exists', 'fs.read', 'fs.remove', 'fs.rename', 'fs.stat', 'fs.write', 'http.fetch', 'model.complete', 'model.fork', 'plugin.root', 'process.run', 'prompt.submit', 'session.authorize', 'session.compact', 'session.cwd', 'session.id', 'session.messages', 'session.root', 'session.usage', 'state.get', 'state.set', 'tool.register', 'ui.invalidate', 'ui.log'] as const;
 /** Written to a row in place of the handle `$.session.authorize()` answers, in that answer and in the request that spends it: the handle stands for the session's credential, so no row carries it, and a replayed lookup passes this word back as recorded. */
 export const CREDENTIAL_HANDLE = 'credential-handle';
 
@@ -177,6 +199,7 @@ function engineFor($: EngineInterface, id: number): any {
       after: (ms: number, fn: () => void) => call('clock.after', [ms, fn], () => $.clock.after(ms, fn)),
       sleep: (ms: number) => call('clock.sleep', [ms], () => $.clock.sleep(ms)),
     },
+    config: { list: () => call('config.list', [], () => $.config.list()), set: (args: any) => call('config.set', [args], () => $.config.set(args)) },
     env: { get: (name: string) => call('env.get', [name], () => envGet($, name)), set: (name: string, value: string | undefined) => call('env.set', [name, value], () => envSet($, name, value)) },
     fs: {
       read: (path: string, options?: any) => call('fs.read', given(path, options), () => (options === undefined ? $.fs.read(path) : $.fs.read(path, options))),
@@ -289,7 +312,7 @@ export const RECORDED = ['session.start', 'tool.call', 'session.compact', 'turn.
 let unrecorded: string[] = [];
 /** The recorded events the plugin registers under a matcher, each recorded under that same matcher: what the engine narrows to is what the recording holds. */
 export const MATCHED: Partial<Record<(typeof RECORDED)[number], Record<string, string | readonly string[]>>> = { 'session.append': { door: ['delivery', 'prompt', 'command', 'note'] } };
-/** The plugin's draw hooks reach the engine as registered and are never replayed: a draw decides nothing a replay holds, and tests/wake-row.test.ts and tests/call-row.test.ts hold what they draw. A `UserMessage` draw is written as a `draw` row (`userDraw`), so the recording holds the id Claude Code draws each user row under, and so is a forward_compaction call's `ToolUse` draw (`callDraw`), so it holds what the call's row drew. */
+/** The plugin's draw hooks reach the engine as registered and are never replayed: a draw decides nothing a replay holds, and tests/wake-row.test.ts and tests/call-row.test.ts hold what they draw. A `UserMessage` draw is written as a `draw` row (`userDraw`), so the recording holds the id Claude Code draws each user row under, and so is a handoff_compaction call's `ToolUse` draw (`callDraw`), so it holds what the call's row drew. */
 export const DRAWN = { event: 'ui.render', matchers: [{ component: 'UserMessage' }, { component: 'ToolUse' }, { component: 'ToolResult' }, { component: 'AssistantMessage' }] } as const;
 const draws = new Map<string, (...args: any[]) => any>();
 const drawn = new Set<string>();
@@ -306,11 +329,11 @@ function userDraw($: EngineInterface, e: any, next: (e: any) => unknown): unknow
 }
 /** A drawn tree's text: a column's children one line each, a row's run together. */
 const flat = (node: unknown): string => (typeof node === 'string' ? node : typeof node === 'object' && node !== null ? ((node as any).children ?? []).map(flat).join((node as any).props?.flexDirection === 'column' ? '\n' : '') : '');
-/** A forward_compaction call's `ToolUse` draw: the plugin's answer as its text (`engine` when it passed the row on), written once per id, expansion and text; every other tool's row passes unrecorded. */
+/** A handoff_compaction call's `ToolUse` draw: the plugin's answer as its text (`engine` when it passed the row on), written once per id, expansion and text; every other tool's row passes unrecorded. */
 function callDraw($: EngineInterface, e: any, next: (e: any) => unknown): unknown {
   let passed: unknown, called = false;
   const answer = (draws.get('ToolUse') ?? passOn)(undefined, e, (x: unknown) => ((called = true), (passed = next(x))));
-  if (typeof e?.props?.tool !== 'string' || !e.props.tool.endsWith('__forward_compaction')) return answer;
+  if (typeof e?.props?.tool !== 'string' || !e.props.tool.endsWith('__handoff_compaction')) return answer;
   const write = (result: unknown): unknown => {
     const drew = called && result === passed ? 'engine' : flat(result), key = json(['ToolUse', e?.requestId, e?.props?.isExpanded, drew]);
     if (!drawn.has(key)) (drawn.add(key), writeRow($, { id: 0, phase: 'draw', hook: 'ui.render', input: { component: 'ToolUse', requestId: e?.requestId, tool: e.props.tool, isExpanded: e?.props?.isExpanded }, result: drew }));

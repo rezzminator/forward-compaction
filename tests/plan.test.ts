@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from 'vitest';
-import { planFrom, planRead } from '../plugins/forward-compaction/src/plan.ts';
+import { planFrom, planRead } from '../plugins/handoff-compaction/src/plan.ts';
 import { begin, cleanup, spawn, step, transcript, A1, type Fake } from './fakes/session.ts';
 
 afterEach(cleanup);

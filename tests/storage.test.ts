@@ -1,9 +1,9 @@
 import { describe, expect, it } from 'vitest';
-import { PartyFiles } from '../plugins/forward-compaction/src/disk.ts';
-import { storageApply, storageHeld, storageName, storageSection } from '../plugins/forward-compaction/src/storage.ts';
+import { PartyFiles } from '../plugins/handoff-compaction/src/disk.ts';
+import { storageApply, storageHeld, storageName, storageSection } from '../plugins/handoff-compaction/src/storage.ts';
 import { memFs } from './fakes/fs.ts';
 
-const R = '/h/.local/state/forward-compaction/proj/s1';
+const R = '/h/.local/state/handoff-compaction/proj/s1';
 const S = `${R}/storage`;
 
 describe("storageHeld: the storage line of a call's result", () => {

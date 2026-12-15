@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { bounded, chainsSettled, HookAborted, hookAborted, unlessAborted, untilAborted } from '../plugins/forward-compaction/src/bounded.ts';
+import { bounded, chainsSettled, HookAborted, hookAborted, unlessAborted, untilAborted } from '../plugins/handoff-compaction/src/bounded.ts';
 
 // The hooks' environment has no setTimeout: the wait is `$.clock.after`, passed in.
 function clock() {

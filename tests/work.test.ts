@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { answersOf, workOf, workSummary, type WorkFact } from '../plugins/forward-compaction/src/work.ts';
+import { answersOf, workOf, workSummary, type WorkFact } from '../plugins/handoff-compaction/src/work.ts';
 
 const ok = { text: 'done' };
 

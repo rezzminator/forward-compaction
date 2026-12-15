@@ -4,8 +4,8 @@
 // Claude Code names another.
 import { basename, join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
-import { switchAnswered, switchAsk, switchCompacted, switchCompacts, switchFollow, switchFollowed, switchForkModel, switchMissed, switchOn, switchPassed, switchPicked, switchRead, switchStep, switchUnrestored, switchWakeLine, type ModelSwitch, type SwitchCall, type SwitchFollow } from '../plugins/forward-compaction/src/model-switch.ts';
-import { IGNORED_CALL } from '../plugins/forward-compaction/src/decide.ts';
+import { switchAnswered, switchAsk, switchCompacted, switchCompacts, switchFollow, switchFollowed, switchForkModel, switchMissed, switchOn, switchPassed, switchPicked, switchRead, switchStep, switchUnrestored, switchWakeLine, type ModelSwitch, type SwitchCall, type SwitchFollow } from '../plugins/handoff-compaction/src/model-switch.ts';
+import { IGNORED_CALL } from '../plugins/handoff-compaction/src/decide.ts';
 import { fakeEngine, type Script } from './fakes/engine.ts';
 import { level, rows, transcript } from './fakes/session.ts';
 
@@ -20,18 +20,21 @@ const ANSWERED = { isAnswered: true, text: 'OK', usage: { ...NONE, input_tokens:
 const NOT_FOUND = { isAnswered: false, reason: 'api-error', status: 404, error: 'model_not_found', usage: NONE } as const;
 const EMPTY = { isAnswered: false, reason: 'empty-reply', usage: NONE } as const;
 const TIMED_OUT = { isAnswered: false, reason: 'aborted', usage: NONE } as const;
-const REFUSED = (model: string) => `forward-compaction: $.model.complete: model "${model}" is not in this organization's allowlist`;
+const REFUSED = (model: string) => `handoff-compaction: $.model.complete: model "${model}" is not in this organization's allowlist`;
 
 describe('switchAsk: what a call carrying model does', () => {
   const answered = { ms: 640, result: ANSWERED };
   it.each<[string, ModelSwitch | undefined, SwitchCall, ModelSwitch | undefined, boolean, string, unknown[], unknown]>([
-    ['a sub-agent\'s name its trial answered is active at once, its rows naming it', undefined, { party: 'agent:a1', asked: 'opus', given: SONNET, tried: answered }, { active: { model: 'opus', from: SONNET } }, true, 'model opus: you continue on it from your next request.', [agentRow('tried', { asked: 'opus', outcome: 'answered', ms: 640 }), agentRow('begin', { asked: 'opus', from: SONNET })], undefined],
-    ['a sub-agent\'s name replaces its own pending switch and keeps its forks', { pending: { model: 'haiku', from: SONNET }, forks: { f1: { model: 'opus', from: SONNET } } }, { party: 'agent:a1', asked: 'opus', given: SONNET, tried: answered }, { active: { model: 'opus', from: SONNET }, forks: { f1: { model: 'opus', from: SONNET } } }, true, 'model opus: you continue on it from your next request.', [agentRow('tried', { asked: 'opus', outcome: 'answered', ms: 640 }), agentRow('begin', { asked: 'opus', from: SONNET })], undefined],
+    ['a sub-agent\'s name its trial answered is active at once, its rows naming it', undefined, { party: 'agent:a1', asked: 'opus', given: SONNET, tried: answered }, { active: { model: 'opus', from: SONNET } }, true, 'model opus: you continue on it from your next request.', [agentRow('tried', { asked: 'opus', outcome: 'answered', ms: 640 }), agentRow('begin', { asked: 'opus', from: SONNET, was: null })], undefined],
+    ['a sub-agent\'s name begun over its own switch that took records the model answering it as was', { active: { model: 'opus', from: SONNET, took: true, answered: OPUS } }, { party: 'agent:a1', asked: 'fable', given: SONNET, tried: answered }, { active: { model: 'fable', from: SONNET, was: OPUS } }, true, 'model fable: you continue on it from your next request.', [agentRow('tried', { asked: 'fable', outcome: 'answered', ms: 640 }), agentRow('begin', { asked: 'fable', from: SONNET, was: OPUS })], undefined],
+    ['a sub-agent\'s name begun over a switch that took with no answered records its asked model as was', { active: { model: 'opus', from: SONNET, took: true } }, { party: 'agent:a1', asked: 'fable', given: SONNET, tried: answered }, { active: { model: 'fable', from: SONNET, was: 'opus' } }, true, 'model fable: you continue on it from your next request.', [agentRow('tried', { asked: 'fable', outcome: 'answered', ms: 640 }), agentRow('begin', { asked: 'fable', from: SONNET, was: 'opus' })], undefined],
+    ['a sub-agent\'s name begun over a switch that never took records no was', active, { party: 'agent:a1', asked: 'fable', given: SONNET, tried: answered }, { active: { model: 'fable', from: SONNET } }, true, 'model fable: you continue on it from your next request.', [agentRow('tried', { asked: 'fable', outcome: 'answered', ms: 640 }), agentRow('begin', { asked: 'fable', from: SONNET, was: null })], undefined],
+    ['a sub-agent\'s name replaces its own pending switch and keeps its forks', { pending: { model: 'haiku', from: SONNET }, forks: { f1: { model: 'opus', from: SONNET } } }, { party: 'agent:a1', asked: 'opus', given: SONNET, tried: answered }, { active: { model: 'opus', from: SONNET }, forks: { f1: { model: 'opus', from: SONNET } } }, true, 'model opus: you continue on it from your next request.', [agentRow('tried', { asked: 'opus', outcome: 'answered', ms: 640 }), agentRow('begin', { asked: 'opus', from: SONNET, was: null })], undefined],
     ['a sub-agent before any request is read waits for its compaction', undefined, { party: 'agent:a1', asked: 'opus', tried: answered }, { pending: { model: 'opus' } }, true, 'model opus: you continue on it from the first request after this compaction.', [agentRow('tried', { asked: 'opus', outcome: 'answered', ms: 640 }), agentRow('pending', { asked: 'opus', from: null })], undefined],
     ['a sub-agent naming the model it is on changes nothing', undefined, { party: 'agent:a1', asked: SONNET, given: SONNET }, undefined, false, `model ${SONNET}: you are already on it; nothing changes.`, [agentRow('already-on', { asked: SONNET, dropped: null })], undefined],
     ['a sub-agent\'s name its trial got an API error for is said with the agent named', undefined, { party: 'agent:a1', asked: 'no-such-model-zz', given: SONNET, tried: { ms: 190, result: NOT_FOUND } }, undefined, false, `model no-such-model-zz: not taken (model_not_found, status 404); you stay on ${SONNET}.`, [], { text: `agent a1 stays on ${SONNET}: a trial request naming no-such-model-zz was not answered (model_not_found, status 404).`, level: 'warning', row: agentRow('tried', { asked: 'no-such-model-zz', outcome: 'api-error', why: 'model_not_found, status 404', ms: 190 }) }],
     ['a fork naming the model its follow of main\'s puts it on is already on it, no trial', undefined, { party: 'agent:f1', asked: 'opus', given: SONNET, on: 'opus' }, undefined, false, 'model opus: you are already on it; nothing changes.', [agentRow('already-on', { asked: 'opus', dropped: null }, 'f1')], undefined],
-    ['a fork naming Claude Code\'s own model over its follow is active at once, no trial', undefined, { party: 'agent:f1', asked: SONNET, given: SONNET, on: 'opus' }, { active: { model: SONNET, from: SONNET } }, true, `model ${SONNET}: you continue on it from your next request.`, [agentRow('begin', { asked: SONNET, from: SONNET }, 'f1')], undefined],
+    ['a fork naming Claude Code\'s own model over its follow is active at once, no trial', undefined, { party: 'agent:f1', asked: SONNET, given: SONNET, on: 'opus' }, { active: { model: SONNET, from: SONNET } }, true, `model ${SONNET}: you continue on it from your next request.`, [agentRow('begin', { asked: SONNET, from: SONNET, was: null }, 'f1')], undefined],
     ['a number is no name', undefined, { party: 'main', asked: 4, given: SONNET }, undefined, false, 'model must be a model name; got number: ignored.', [row('ignored', { why: 'no-name', sent: 'number' })], undefined],
     ['a blank text is no name', active, { party: 'main', asked: '  ', given: SONNET }, active, false, 'model must be a model name; got a blank text: ignored.', [row('ignored', { why: 'no-name', sent: 'string' })], undefined],
     ['below its notice point a name its trial answered waits for main\'s next compaction', undefined, { party: 'main', asked: ' opus ', given: SONNET, tried: answered }, { pending: { model: 'opus', from: SONNET } }, true, `model opus: you continue on it from the first request after this compaction.`, [row('tried', { asked: 'opus', outcome: 'answered', ms: 640 }), row('pending', { asked: 'opus', from: SONNET })], undefined],
@@ -44,7 +47,7 @@ describe('switchAsk: what a call carrying model does', () => {
     ['a name its trial got an API error for switches nothing', undefined, { party: 'main', asked: 'no-such-model-zz', given: SONNET, tried: { ms: 190, result: NOT_FOUND } }, undefined, false, `model no-such-model-zz: not taken (model_not_found, status 404); you stay on ${SONNET}.`, [], { text: `main stays on ${SONNET}: a trial request naming no-such-model-zz was not answered (model_not_found, status 404).`, level: 'warning', row: row('tried', { asked: 'no-such-model-zz', outcome: 'api-error', why: 'model_not_found, status 404', ms: 190 }) }],
     ['a name Claude Code refused to try leaves a pending switch as it was', { pending: { model: 'haiku', from: SONNET } }, { party: 'main', asked: 'no-such-model-zz', given: SONNET, tried: { ms: 2, rejected: REFUSED('no-such-model-zz') } }, { pending: { model: 'haiku', from: SONNET } }, false, `model no-such-model-zz: not taken (model "no-such-model-zz" is not in this organization's allowlist); you stay on ${SONNET}.`, [], { text: `main stays on ${SONNET}: a trial request naming no-such-model-zz was not answered (model "no-such-model-zz" is not in this organization's allowlist).`, level: 'warning', row: row('tried', { asked: 'no-such-model-zz', outcome: 'rejected', why: 'model "no-such-model-zz" is not in this organization\'s allowlist', ms: 2 }) }],
     ['a trial with no answer within its limit leaves main on its switch', active, { party: 'main', asked: 'haiku', given: SONNET, tried: { ms: 30_000, result: TIMED_OUT } }, active, false, 'model haiku: not taken (no answer within 30 s); you stay on opus.', [], { text: 'main stays on opus: a trial request naming haiku was not answered (no answer within 30 s).', level: 'warning', row: row('tried', { asked: 'haiku', outcome: 'aborted', why: 'no answer within 30 s', ms: 30_000 }) }],
-    ['a rejection over several lines is said on one', undefined, { party: 'main', asked: 'opus', given: SONNET, tried: { ms: 3, rejected: 'forward-compaction: $.model.complete: model "opus"\n  is refused ' } }, undefined, false, `model opus: not taken (model "opus" is refused); you stay on ${SONNET}.`, [], { text: `main stays on ${SONNET}: a trial request naming opus was not answered (model "opus" is refused).`, level: 'warning', row: row('tried', { asked: 'opus', outcome: 'rejected', why: 'model "opus" is refused', ms: 3 }) }],
+    ['a rejection over several lines is said on one', undefined, { party: 'main', asked: 'opus', given: SONNET, tried: { ms: 3, rejected: 'handoff-compaction: $.model.complete: model "opus"\n  is refused ' } }, undefined, false, `model opus: not taken (model "opus" is refused); you stay on ${SONNET}.`, [], { text: `main stays on ${SONNET}: a trial request naming opus was not answered (model "opus" is refused).`, level: 'warning', row: row('tried', { asked: 'opus', outcome: 'rejected', why: 'model "opus" is refused', ms: 3 }) }],
     ['a rejection with no message says so', undefined, { party: 'main', asked: 'opus', given: SONNET, tried: { ms: 3, rejected: ' ' } }, undefined, false, `model opus: not taken (no message given); you stay on ${SONNET}.`, [], { text: `main stays on ${SONNET}: a trial request naming opus was not answered (no message given).`, level: 'warning', row: row('tried', { asked: 'opus', outcome: 'rejected', why: 'no message given', ms: 3 }) }],
     ['a reply with no text before any request is read is no answer either', undefined, { party: 'main', asked: 'opus', tried: { ms: 700, result: EMPTY } }, undefined, false, 'model opus: not taken (empty-reply); you stay on your model.', [], { text: 'main stays on its model: a trial request naming opus was not answered (empty-reply).', level: 'warning', row: row('tried', { asked: 'opus', outcome: 'empty-reply', why: 'empty-reply', ms: 700 }) }],
   ])('%s', (_, held, call, modelSwitch, changed, result, logged, line) => {
@@ -116,8 +119,8 @@ describe("switchStep: the model main's request is given", () => {
   const changedLine = (asked: string) => ({ text: `the switch to ${asked} ended: Claude Code now gives main claude-haiku-5-5.`, level: 'info', row: row('ended', { reason: 'model-changed', asked, from: SONNET, given: 'claude-haiku-5-5' }) });
   it.each<[string, ModelSwitch | undefined, string, string, ModelSwitch | undefined, unknown[], unknown]>([
     ['no switch: the model Claude Code named', undefined, SONNET, SONNET, undefined, [], undefined],
-    ['a switch armed by a compaction begins, from the model named', { pending: { model: 'opus', from: SONNET, armed: true } }, SONNET, 'opus', active, [row('begin', { asked: 'opus', from: SONNET })], undefined],
-    ['one asked before any request was read begins the same', { pending: { model: 'opus', armed: true } }, SONNET, 'opus', active, [row('begin', { asked: 'opus', from: SONNET })], undefined],
+    ['a switch armed by a compaction begins, from the model named', { pending: { model: 'opus', from: SONNET, armed: true } }, SONNET, 'opus', active, [row('begin', { asked: 'opus', from: SONNET, was: null })], undefined],
+    ['one asked before any request was read begins the same', { pending: { model: 'opus', armed: true } }, SONNET, 'opus', active, [row('begin', { asked: 'opus', from: SONNET, was: null })], undefined],
     ['a switch still waiting for a compaction leaves the request as named', { pending: { model: 'opus', from: SONNET } }, SONNET, SONNET, { pending: { model: 'opus', from: SONNET } }, [], undefined],
     ['an active switch holds while Claude Code names its from', active, SONNET, 'opus', active, [], undefined],
     ['a switch waiting for a compaction leaves the active one in force', { ...active, pending: { model: 'haiku', from: SONNET } }, SONNET, 'opus', { ...active, pending: { model: 'haiku', from: SONNET } }, [], undefined],
@@ -126,7 +129,10 @@ describe("switchStep: the model main's request is given", () => {
     ['an armed switch naming the model named takes main back', { ...active, pending: { model: SONNET, from: SONNET, armed: true } }, SONNET, SONNET, undefined, [], { text: `main is back on ${SONNET}: the switch to opus ended.`, level: 'info', row: row('ended', { reason: 'asked-back', asked: 'opus', from: SONNET, given: SONNET }) }],
     ['an armed switch naming the model named, none active, is dropped', { pending: { model: SONNET, armed: true } }, SONNET, SONNET, undefined, [row('already-on', { asked: SONNET, given: SONNET })], undefined],
     ['the forks that follow outlive the switch\'s end', { ...active, forks: { f1: { model: 'opus', from: SONNET } } }, 'claude-haiku-5-5', 'claude-haiku-5-5', { forks: { f1: { model: 'opus', from: SONNET } } }, [], changedLine('opus')],
-    ['a begin carries the forks that follow', { pending: { model: 'opus', armed: true }, forks: { f1: { model: 'fable', from: SONNET } } }, SONNET, 'opus', { ...active, forks: { f1: { model: 'fable', from: SONNET } } }, [row('begin', { asked: 'opus', from: SONNET })], undefined],
+    ['a switch armed over an active one that took begins with the model answering main as was', { active: { model: 'opus', from: SONNET, took: true, answered: OPUS }, pending: { model: 'fable', from: SONNET, armed: true } }, SONNET, 'fable', { active: { model: 'fable', from: SONNET, was: OPUS } }, [row('begin', { asked: 'fable', from: SONNET, was: OPUS })], undefined],
+    ['a switch armed over an active one that never took begins with no was', { ...active, pending: { model: 'fable', from: SONNET, armed: true } }, SONNET, 'fable', { active: { model: 'fable', from: SONNET } }, [row('begin', { asked: 'fable', from: SONNET, was: null })], undefined],
+    ['a switch armed over an active one that took, while Claude Code names another model, ends the old and begins with no was', { active: { model: 'opus', from: SONNET, took: true, answered: OPUS }, pending: { model: 'fable', from: 'claude-haiku-5-5', armed: true } }, 'claude-haiku-5-5', 'fable', { active: { model: 'fable', from: 'claude-haiku-5-5' } }, [row('begin', { asked: 'fable', from: 'claude-haiku-5-5', was: null })], changedLine('opus')],
+    ['a begin carries the forks that follow', { pending: { model: 'opus', armed: true }, forks: { f1: { model: 'fable', from: SONNET } } }, SONNET, 'opus', { ...active, forks: { f1: { model: 'fable', from: SONNET } } }, [row('begin', { asked: 'opus', from: SONNET, was: null })], undefined],
   ])('%s', (_, held, given, model, modelSwitch, rows, line) => {
     const out = switchStep(held, given);
     expect(out).toEqual({ modelSwitch, changed: rows.length > 0 || line !== undefined, rows, model, ...(line !== undefined ? { line } : {}) });
@@ -164,11 +170,11 @@ describe("switchStep: a sub-agent's request is given its follow's model, read fr
 describe("switchStep: a sub-agent's own switch, taken over any follow of main's", () => {
   const follow: ModelSwitch = { forks: { f1: { model: 'opus', from: SONNET } } };
   it.each<[string, ModelSwitch | undefined, string, string, ModelSwitch | undefined, unknown[], unknown]>([
-    ['its own switch armed by its compaction begins, over the follow', { pending: { model: 'fable', from: SONNET, armed: true } }, SONNET, 'fable', { active: { model: 'fable', from: SONNET } }, [agentRow('begin', { asked: 'fable', from: SONNET }, 'f1')], undefined],
+    ['its own switch armed by its compaction begins, over the follow', { pending: { model: 'fable', from: SONNET, armed: true } }, SONNET, 'fable', { active: { model: 'fable', from: SONNET } }, [agentRow('begin', { asked: 'fable', from: SONNET, was: null }, 'f1')], undefined],
     ['its own active switch holds while Claude Code names its from', { active: { model: 'fable', from: SONNET } }, SONNET, 'fable', { active: { model: 'fable', from: SONNET } }, [], undefined],
     ['its own switch still waiting leaves it on the follow', { pending: { model: 'fable', from: SONNET } }, SONNET, 'opus', { pending: { model: 'fable', from: SONNET } }, [], undefined],
     ['another model named ends its own switch, the agent named', { active: { model: 'fable', from: SONNET } }, 'claude-haiku-5-5', 'claude-haiku-5-5', undefined, [], { text: 'the switch to fable ended: Claude Code now gives agent f1 claude-haiku-5-5.', level: 'info', row: agentRow('ended', { reason: 'model-changed', asked: 'fable', from: SONNET, given: 'claude-haiku-5-5' }, 'f1') }],
-    ['Claude Code\'s own model asked over the follow begins a switch to it', { pending: { model: SONNET, from: SONNET, armed: true } }, SONNET, SONNET, { active: { model: SONNET, from: SONNET } }, [agentRow('begin', { asked: SONNET, from: SONNET }, 'f1')], undefined],
+    ['Claude Code\'s own model asked over the follow begins a switch to it', { pending: { model: SONNET, from: SONNET, armed: true } }, SONNET, SONNET, { active: { model: SONNET, from: SONNET } }, [agentRow('begin', { asked: SONNET, from: SONNET, was: null }, 'f1')], undefined],
     ['the followed model asked back ends its own switch, back on the follow', { active: { model: 'fable', from: SONNET }, pending: { model: 'opus', from: SONNET, armed: true } }, SONNET, 'opus', undefined, [], { text: 'agent f1 is back on opus: the switch to fable ended.', level: 'info', row: agentRow('ended', { reason: 'asked-back', asked: 'fable', from: SONNET, given: SONNET }, 'f1') }],
     ['none of its own: the follow, main\'s switch handed back unmoved', undefined, SONNET, 'opus', follow, [], undefined],
   ])('%s', (_, own, given, model, modelSwitch, rows, line) => {
@@ -203,6 +209,8 @@ describe("switchAnswered: the first answer settles whether the name was taken, a
     ['once taken, a later answer by another model replaces answered, the switch kept', { active: { ...took, answered: OPUS } }, SONNET, { active: { ...took, answered: SONNET } }, true, [step(SONNET), row('answered', { asked: 'opus', answered: SONNET, was: OPUS })], undefined],
     ['once taken, the same model answering, dated, changes nothing', { active: { ...took, answered: OPUS } }, `${OPUS}-20261001`, { active: { ...took, answered: OPUS } }, false, [step(`${OPUS}-20261001`)], undefined],
     ['a switch that took, read from a file without answered, gains it at the next answer', { active: took }, OPUS, { active: { ...took, answered: OPUS } }, true, [step(OPUS), row('answered', { asked: 'opus', answered: OPUS, was: null })], undefined],
+    ['a switch begun over one that took, answered by another model: it took, was dropped', { active: { model: 'opus', from: SONNET, was: OPUS } }, 'claude-haiku-5-5', { active: { ...took, answered: 'claude-haiku-5-5' } }, true, [step('claude-haiku-5-5')], { text: `main continues on claude-haiku-5-5 (asked opus); Claude Code's header and /model still show ${SONNET}.`, level: 'info', row: row('took', { asked: 'opus', from: SONNET, answered: 'claude-haiku-5-5' }) }],
+    ['a switch begun over one that took, answered by from itself: main is back, said at info as asked back', { active: { model: 'opus', from: SONNET, was: OPUS }, pending: { model: 'haiku', from: SONNET } }, SONNET, { pending: { model: 'haiku', from: SONNET } }, true, [step(SONNET)], { text: `main is back on ${SONNET}: the switch to ${OPUS} ended.`, level: 'info', row: row('ended', { reason: 'asked-back', asked: 'opus', from: SONNET, given: SONNET }) }],
     ['no usage settles nothing', active, undefined, active, false, [step(null)], undefined],
     ['a fork that asked back Claude Code\'s own model over its follow stays on it when that model answers', { active: { model: SONNET, from: SONNET } }, SONNET, { active: { model: SONNET, from: SONNET } }, false, [row('step', { given: SONNET, sent: SONNET, answered: SONNET })], undefined],
     ['no switch, no row', undefined, OPUS, undefined, false, [], undefined],
@@ -260,6 +268,9 @@ describe('switchRead: model-switch.json as kept', () => {
     ['null holds no switch', null, undefined],
     ['an active one that took keeps the id that answered', { active: { model: 'opus', from: SONNET, took: true, answered: OPUS } }, { modelSwitch: { active: { model: 'opus', from: SONNET, took: true, answered: OPUS } } }],
     ['an answered that is no text holds no switch', { active: { model: 'opus', from: SONNET, took: true, answered: 7 } }, undefined],
+    ['an active one begun over one that took keeps the model that was answering', { active: { model: 'fable', from: SONNET, was: OPUS } }, { modelSwitch: { active: { model: 'fable', from: SONNET, was: OPUS } } }],
+    ['a was that is no text holds no switch', { active: { model: 'fable', from: SONNET, was: 7 } }, undefined],
+    ['a blank was holds no switch', { active: { model: 'fable', from: SONNET, was: ' ' } }, undefined],
     ['the forks that follow, alone', { forks: { f1: { model: 'opus', from: SONNET } } }, { modelSwitch: { forks: { f1: { model: 'opus', from: SONNET } } } }],
     ['no fork follows in an empty forks', { forks: {} }, {}],
     ['a follow with no from holds no switch', { active: { model: 'opus', from: SONNET }, forks: { f1: { model: 'opus' } } }, undefined],
@@ -321,13 +332,13 @@ afterEach(() => {
 });
 
 describe("the turn.step hook gives main's requests the asked model", () => {
-  const FORWARD = 'mcp__forward-compaction__forward_compaction';
+  const FORWARD = 'mcp__handoff-compaction__handoff_compaction';
   const A1 = 'a1b2c3d4e5';
   /** The one trial request the switch makes, as `$.model.complete` received it. */
   const TRIAL = { model: 'opus', prompt: 'Reply with the single word OK.', maxTokens: 4, timeoutMs: 30_000 };
   /** A plugin started with the session, or (`started` false) reloaded within it, so main's next request is the first hook it sees. */
   async function begin(script: Script = {}, started = true): Promise<Fake> {
-    const env = { CLAUDE_CODE_AUTO_COMPACT_WINDOW: '100000', FORWARD_COMPACTION_SUBAGENT_MAX_CONTEXT: '1m', FORWARD_COMPACTION_MAIN_CEILING: '120000', FORWARD_COMPACTION_MAIN_NUDGE_START: '30000', FORWARD_COMPACTION_MAIN_NUDGE_EVERY: '10000' };
+    const env = { CLAUDE_CODE_AUTO_COMPACT_WINDOW: '100000', HANDOFF_COMPACTION_SUBAGENT_MAX_CONTEXT: '1m', HANDOFF_COMPACTION_MAIN_CEILING: '120000', HANDOFF_COMPACTION_MAIN_NUDGE_START: '30000', HANDOFF_COMPACTION_MAIN_NUDGE_EVERY: '10000' };
     const f = fakeEngine({ window: 1_000_000, ...script, env: { ...env, ...script.env } });
     fakes.push(f);
     if (started) await f.dispatch('session.start', { reason: 'startup' }, async () => ({}));
@@ -336,7 +347,7 @@ describe("the turn.step hook gives main's requests the asked model", () => {
   /** One request of main's, or of agent `agentId`, named `given` by Claude Code, read at `tokens` and answered by `answered`: what the hook handed beneath it joins `sent`. */
   const step = (f: Fake, sent: string[], given: string, answered: string, agentId?: string, tokens = 20_000) =>
     f.dispatch('turn.step', { turnId: 't1', index: 0, model: given, messageCount: 4, ...(agentId ? { agentId } : {}) }, async (x: { model: string }) => (sent.push(x.model), { turnId: 't1', index: 0, answer: '', toolUses: [], stopReason: 'tool_use', usage: { input_tokens: tokens, cache_read_input_tokens: 0, cache_creation_input_tokens: 0, model: answered } }));
-  /** Main's forward_compaction call asking for opus: the lines of its result about the model. */
+  /** Main's handoff_compaction call asking for opus: the lines of its result about the model. */
   const askOpus = async (f: Fake): Promise<string[]> => String((await f.dispatch('tool.call', { tool: FORWARD, tool_use_id: 'tu-m', objective: 'Ship it.', next: 'Run the gate.', model: 'opus' }, async () => ({ result: 'not ours' }))).result).split('\n').filter((line) => line.startsWith('model opus:'));
 
   /** A /compact typed in main: Claude Code's own summary, answered by `answer`. */
@@ -374,7 +385,7 @@ describe("the turn.step hook gives main's requests the asked model", () => {
     await step(f, sent, SONNET, SONNET, A1);
     expect(sent).toEqual([SONNET, SONNET, 'opus', SONNET]);
     expect(f.texts()).toEqual(["/compact ran Claude Code's own summary; main's stored frontier was dropped.", `main continues on ${OPUS} (asked opus); Claude Code's header and /model still show ${SONNET}.`]);
-    expect(JSON.parse(files[join(f.home, '.local/state/forward-compaction', basename(f.home), 'session-1', 'state.json')]!.content).modelSwitch).toEqual({ active: { model: 'opus', from: SONNET, took: true, answered: OPUS } });
+    expect(JSON.parse(files[join(f.home, '.local/state/handoff-compaction', basename(f.home), 'session-1', 'state.json')]!.content).modelSwitch).toEqual({ active: { model: 'opus', from: SONNET, took: true, answered: OPUS } });
     const after = await begin({ files, home: f.home }, false), again: string[] = [];
     await step(after, again, SONNET, OPUS); // waits for the kept switch's restore: never the header's model in between
     await step(after, again, SONNET, OPUS);
@@ -382,6 +393,20 @@ describe("the turn.step hook gives main's requests the asked model", () => {
     await step(after, again, 'claude-haiku-5-5', 'claude-haiku-5-5');
     expect(again).toEqual(['opus', 'opus', 'claude-haiku-5-5', 'claude-haiku-5-5']);
     expect(after.texts()).toEqual(['the switch to opus ended: Claude Code now gives main claude-haiku-5-5.']);
+  });
+
+  it("records the model answering main when a switch begins over one that took, and says main is back, not that it stays, when Claude Code's own model answers the new one", async () => {
+    const sent: string[] = [], files: NonNullable<Script['files']> = {};
+    const f = await begin({ files, complete: async () => ANSWERED });
+    await askOpus(f); await typedCompact(f, { messages: transcript() });
+    await step(f, sent, SONNET, OPUS);
+    const fable = String((await f.dispatch('tool.call', { tool: FORWARD, tool_use_id: 'tu-f', objective: 'Ship it.', next: 'Run the gate.', model: 'fable' }, async () => ({ result: 'not ours' }))).result).split('\n').filter((line) => line.startsWith('model fable:'));
+    expect(fable).toEqual(['model fable: you continue on it from the first request after this compaction.']);
+    await typedCompact(f, { messages: transcript() });
+    await step(f, sent, SONNET, SONNET);
+    expect(sent).toEqual(['opus', 'fable']);
+    expect(f.texts().slice(-1)).toEqual([`main is back on ${SONNET}: the switch to ${OPUS} ended.`]);
+    expect((await switchRows(f)).filter((d) => d.phase === 'ended' || d.phase === 'begin').slice(1).map(({ ts: _ts, version: _v, event: _e, party: _p, where: _w, ...d }) => d)).toEqual([{ phase: 'begin', asked: 'fable', from: SONNET, was: OPUS }, { phase: 'ended', reason: 'asked-back', asked: 'fable', from: SONNET, given: SONNET }]);
   });
 
   it.each<[string, string, (f: Fake, sent: string[]) => Promise<unknown>, number, Record<string, unknown>]>([
@@ -392,7 +417,7 @@ describe("the turn.step hook gives main's requests the asked model", () => {
     ['a fall seen only at the request after it', SONNET, async (f, sent) => (await step(f, sent, SONNET, SONNET, undefined, 90_000), step(f, sent, SONNET, SONNET, undefined, 20_000)), 20_000, { phase: 'passed', asked: 'opus', why: 'seen-late', where: 'readStep' }],
   ])("a waiting switch at %s: main's next request goes out on %s", async (_, model, compaction, reading, logged) => {
     const sent: string[] = [];
-    const f = await begin({ complete: async () => ANSWERED, env: { FORWARD_COMPACTION_DEBUG: '1' } });
+    const f = await begin({ complete: async () => ANSWERED, env: { HANDOFF_COMPACTION_DEBUG: '1' } });
     await step(f, sent, SONNET, SONNET);
     await askOpus(f);
     await compaction(f, sent);
@@ -406,7 +431,7 @@ describe("the turn.step hook gives main's requests the asked model", () => {
     ['fails to read its facts goes out on the switch its files still restored, as every later one does, the failure said once', (ref) => (ref.key === 'prompts' ? Promise.reject(new Error('state store gone')) : undefined), ['opus', 'opus'], 'errors', 'facts-read-failed', 'reading the facts recorded for main failed: state store gone; its wake carries what this process records', { party: 'main', error: 'state store gone' }],
   ])("main's first request after a reload whose restore %s", async (_, stateGet, models, file, event, msg, detail) => {
     const files: NonNullable<Script['files']> = {}, after = await begin({ files, stateGet }, false), sent: string[] = [];
-    files[join(after.home, '.local/state/forward-compaction', basename(after.home), 'session-1', 'state.json')] = { content: JSON.stringify({ modelSwitch: { active: { model: 'opus', from: SONNET, took: true } } }) };
+    files[join(after.home, '.local/state/handoff-compaction', basename(after.home), 'session-1', 'state.json')] = { content: JSON.stringify({ modelSwitch: { active: { model: 'opus', from: SONNET, took: true } } }) };
     for (const model of models) await step(after, sent, SONNET, model === 'opus' ? OPUS : SONNET);
     expect(sent).toEqual(models);
     expect((await level(after, file)).filter((r) => r.event === event).map((r) => [r.msg, r.detail])).toEqual([[msg, detail]]);
@@ -415,7 +440,7 @@ describe("the turn.step hook gives main's requests the asked model", () => {
   it("spends a kept arm once main's first request after a reload went out unswitched past the restore's bound: the request after the restore lands stays on Claude Code's model", async () => {
     const files: NonNullable<Script['files']> = {}, sent: string[] = [];
     const after = await begin({ files, stateGet: (ref) => (ref.key === 'prompts' ? new Promise((resolve) => setTimeout(resolve, 2_500)) : undefined) }, false);
-    const kept = join(after.home, '.local/state/forward-compaction', basename(after.home), 'session-1', 'state.json');
+    const kept = join(after.home, '.local/state/handoff-compaction', basename(after.home), 'session-1', 'state.json');
     files[kept] = { content: JSON.stringify({ modelSwitch: { pending: { model: 'opus', from: SONNET, armed: true } } }) };
     await step(after, sent, SONNET, SONNET);
     for (let i = 0; i < 100 && files[kept]!.content.includes('armed'); i++) await new Promise((resolve) => setTimeout(resolve, 50));
@@ -426,7 +451,7 @@ describe("the turn.step hook gives main's requests the asked model", () => {
 
   /** The restore of what main kept, as a reloaded plugin reads it back: main's `$.state` prompts take `ms`; a sub-agent's own restore is not slowed. */
   const slowRestore = (ms: number): Script['stateGet'] => (ref) => (ref.key === 'prompts' && ref.id?.endsWith('/main') === true ? new Promise((resolve) => setTimeout(resolve, ms)) : undefined);
-  const keptAt = (f: Fake) => join(f.home, '.local/state/forward-compaction', basename(f.home), 'session-1', 'state.json');
+  const keptAt = (f: Fake) => join(f.home, '.local/state/handoff-compaction', basename(f.home), 'session-1', 'state.json');
 
   it("keeps main on Claude Code's model once its first request after a reload went out unswitched past the restore's bound: an active switch waits again for main's next compaction, said once", async () => {
     const files: NonNullable<Script['files']> = {}, sent: string[] = [];
@@ -471,20 +496,20 @@ describe("the turn.step hook gives main's requests the asked model", () => {
   it("arms nothing at the plugin's own install whose hook was aborted before it handed the wake back: main's next request stays on Claude Code's model", async () => {
     const sent: string[] = [], stop = new AbortController(), written: string[] = [];
     let installing = false; // state.json is written at every hook: the abort lands at the install's own write of it
-    const f = await begin({ complete: async () => ANSWERED, env: { FORWARD_COMPACTION_DEBUG: '1' }, writeError: (path) => void (installing && !stop.signal.aborted && (written.push(path), path.includes('/state.json') && stop.abort())) });
+    const f = await begin({ complete: async () => ANSWERED, env: { HANDOFF_COMPACTION_DEBUG: '1' }, writeError: (path) => void (installing && !stop.signal.aborted && (written.push(path), path.includes('/state.json') && stop.abort())) });
     await step(f, sent, SONNET, SONNET, undefined, 64_000);
     await f.dispatch('tool.call', { tool: FORWARD, tool_use_id: 'tu-m', objective: 'Ship it.', next: 'Run the gate.', remaining: { add: ['Tag it.'] }, model: 'opus' }, async () => ({ result: 'not ours' })); // a list item, so the install writes state.json (its rounds), where the abort lands
     installing = true;
     await f.dispatch('session.compact', { trigger: 'auto', messages: transcript('tu-m') }, async () => ({ skip: 'native ran' }), stop.signal);
     await step(f, sent, SONNET, SONNET);
-    expect([stop.signal.aborted, written.map((path) => path.replace(/\/state\.json\.tmp-.*$/, '/state.json.tmp-'))], written.join('\n')).toEqual([true, [join(f.home, '.local/state/forward-compaction', basename(f.home), 'session-1', 'state.json.tmp-')]]);
+    expect([stop.signal.aborted, written.map((path) => path.replace(/\/state\.json\.tmp-.*$/, '/state.json.tmp-'))], written.join('\n')).toEqual([true, [join(f.home, '.local/state/handoff-compaction', basename(f.home), 'session-1', 'state.json.tmp-')]]);
     expect(sent).toEqual([SONNET, SONNET]);
     expect((await switchRows(f)).filter((d) => d.phase === 'armed' || d.phase === 'passed').map(({ ts: _ts, version: _v, event: _e, party: _p, ...d }) => d)).toEqual([{ phase: 'passed', asked: 'opus', why: 'aborted', where: 'compactAsk' }]);
   });
 
   it("gives a fork of main spawned while its switch is active the switched model for its whole life, and its forks too; a fork spawned while the switch waits, and any other agent, keep theirs", async () => {
     const sent: string[] = [];
-    const f = await begin({ complete: async () => ANSWERED, env: { FORWARD_COMPACTION_DEBUG: '1' } });
+    const f = await begin({ complete: async () => ANSWERED, env: { HANDOFF_COMPACTION_DEBUG: '1' } });
     await step(f, sent, SONNET, SONNET, undefined, 64_000);
     await askOpus(f);
     await spawnAgent(f, 'p1', true); // the switch only waits: its context is cached on Claude Code's model
@@ -563,7 +588,7 @@ describe("the turn.step hook gives main's requests the asked model", () => {
 
   it("gives main the asked model from its first request after the plugin's own install when the call compacts, and not before", async () => {
     const sent: string[] = [];
-    const f = await begin({ complete: async () => ANSWERED, env: { FORWARD_COMPACTION_DEBUG: '1' } });
+    const f = await begin({ complete: async () => ANSWERED, env: { HANDOFF_COMPACTION_DEBUG: '1' } });
     await step(f, sent, SONNET, SONNET, undefined, 64_000);
     expect(await askOpus(f)).toEqual(['model opus: you continue on it from the first request after this compaction.']);
     await step(f, sent, SONNET, SONNET, undefined, 66_000);
@@ -580,7 +605,7 @@ describe("the turn.step hook gives main's requests the asked model", () => {
 
   it("compacts at the call after one held for its missing objective that asked for the model, below every notice point, and begins the switch at main's next request", async () => {
     const sent: string[] = [];
-    const f = await begin({ complete: async () => ANSWERED, env: { FORWARD_COMPACTION_DEBUG: '1' } });
+    const f = await begin({ complete: async () => ANSWERED, env: { HANDOFF_COMPACTION_DEBUG: '1' } });
     await step(f, sent, SONNET, SONNET); // 20k, below main's first notice point at 30k
     expect(await callLines(f, 'tu-1', { next: 'Run the gate.', model: 'opus' })).toEqual(['Frontier stored', 'model opus: you continue on it from the first request after this compaction.']);
     expect(await callLines(f, 'tu-2', FULL)).toEqual(['Frontier stored', 'model opus: you continue on it from the first request after this compaction.']);
@@ -600,7 +625,7 @@ describe("the turn.step hook gives main's requests the asked model", () => {
     expect(f.vars.CLAUDE_CODE_PROMPT_CACHE_TTL).toBe('1h');
   });
 
-  /** Main's forward_compaction call sending cache_1h true at 64k, then the compaction it feeds: its result's cache_1h lines, the variable before and after the compaction. */
+  /** Main's handoff_compaction call sending cache_1h true at 64k, then the compaction it feeds: its result's cache_1h lines, the variable before and after the compaction. */
   const cacheOneHour = async (f: Fake): Promise<{ result: string[]; before: string | undefined; after: string | undefined }> => {
     await step(f, [], SONNET, SONNET, undefined, 64_000);
     const result = String((await f.dispatch('tool.call', { tool: FORWARD, tool_use_id: 'tu-m', objective: 'Ship it.', next: 'Run the gate.', cache_1h: true }, async () => ({ result: 'not ours' }))).result).split('\n').filter((line) => line.startsWith('cache_1h'));
@@ -611,9 +636,9 @@ describe("the turn.step hook gives main's requests the asked model", () => {
   };
 
   it("sets main's prompt cache to 1 hour once the compaction its call feeds is handed back, not before, and says it in an info row", async () => {
-    const f = await begin({ env: { FORWARD_COMPACTION_DEBUG: '1' } });
+    const f = await begin({ env: { HANDOFF_COMPACTION_DEBUG: '1' } });
     expect(await cacheOneHour(f)).toEqual({ result: ["cache_1h true: main's prompt cache lasts 1 hour from this compaction on."], before: undefined, after: '1h' });
-    expect((await level(f, 'info')).filter((r) => r.event === 'cache-ttl').map((r) => [r.msg, r.where])).toEqual([["main's prompt cache now lasts 1 hour (CLAUDE_CODE_PROMPT_CACHE_TTL=1h), from this compaction on.", 'hooks/forward-compaction.ts#compactAsk']]);
+    expect((await level(f, 'info')).filter((r) => r.event === 'cache-ttl').map((r) => [r.msg, r.where])).toEqual([["main's prompt cache now lasts 1 hour (CLAUDE_CODE_PROMPT_CACHE_TTL=1h), from this compaction on.", 'hooks/handoff-compaction.ts#compactAsk']]);
   });
 
   it('compacts below its notice point for a call that changes the cache length or the model, and not for one asking the length already set', async () => {
@@ -646,12 +671,12 @@ describe("the turn.step hook gives main's requests the asked model", () => {
     expect(f.texts().filter((t) => t.includes('prompt cache'))).toEqual([`setting main's prompt cache to 1 hour failed (${why}); its cache length may be unchanged.`]);
   });
 
-  /** Agent `agentId`'s forward_compaction call with `args`: its result's door line, cut to whether it compacts, then its model and cache_1h lines. */
+  /** Agent `agentId`'s handoff_compaction call with `args`: its result's door line, cut to whether it compacts, then its model and cache_1h lines. */
   const agentLines = async (f: Fake, agentId: string, id: string, args: Record<string, unknown>): Promise<string[]> => String((await f.dispatch('tool.call', { tool: FORWARD, tool_use_id: id, agentId, objective: 'Ship it.', next: 'Run the gate.', ...args }, async () => ({ result: 'not ours' }))).result).split('\n').filter((line) => /^(Frontier (stored|updated)|Nothing compacts|Nothing stored|cache_1h|model )/.test(line)).map((line) => line.replace(/^(Frontier (?:stored|updated)).*$/, '$1'));
   /** Agent `agentId`'s compaction asked by Claude Code, the call `id` its stored frontier. */
   const agentCompact = (f: Fake, agentId: string, id: string) => f.dispatch('session.compact', { trigger: 'auto', agentId, messages: transcript(id) }, async () => ({ skip: 'native ran' }));
   const A2 = 'b2c3d4e5f6';
-  const agentKept = (f: Fake, agentId: string) => join(f.home, '.local/state/forward-compaction', basename(f.home), 'session-1', 'agents', agentId, 'state.json');
+  const agentKept = (f: Fake, agentId: string) => join(f.home, '.local/state/handoff-compaction', basename(f.home), 'session-1', 'agents', agentId, 'state.json');
 
   it("switches a sub-agent's own requests from its next request after its call, leaves main and a sibling on theirs, keeps it across a plugin reload, and ends it when Claude Code names that agent another", async () => {
     const files: NonNullable<Script['files']> = {}, sent: string[] = [];
@@ -704,7 +729,7 @@ describe("the turn.step hook gives main's requests the asked model", () => {
     expect(sent).toEqual([SONNET, 'opus', 'opus', 'fable', 'fable', 'opus']);
   });
 
-  it('withholds forward_compaction from a sub-agent once its own switch put it on an ignored model, and declines its next call', async () => {
+  it('withholds handoff_compaction from a sub-agent once its own switch put it on an ignored model, and declines its next call', async () => {
     const f = await begin({ complete: async () => ANSWERED });
     await spawnAgent(f, A1, false);
     await step(f, [], SONNET, SONNET, A1);

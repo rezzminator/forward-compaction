@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { repairJson } from '../plugins/forward-compaction/src/repair.ts';
+import { repairJson } from '../plugins/handoff-compaction/src/repair.ts';
 
 describe('repairJson reads an argument whose JSON did not parse', () => {
   it.each([

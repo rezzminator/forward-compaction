@@ -4,7 +4,7 @@ import { existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readlinkSy
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
-import { autoUpdateRun, autoUpdateStampName, type AutoUpdateIo } from '../plugins/forward-compaction/src/auto-update.ts';
+import { autoUpdateRun, autoUpdateStampName, type AutoUpdateIo } from '../plugins/handoff-compaction/src/auto-update.ts';
 
 const made: string[] = [];
 afterEach(() => {
@@ -16,11 +16,11 @@ const mode = (path: string) => (statSync(path).mode & 0o777).toString(8);
 // The marketplace auto-update over a real temp config dir: the settings file, its link and the stamp are the
 // module's own, written by the /bin/sh it runs.
 const SOURCE = { source: 'github', repo: 'example/market' };
-const INSTALLED = JSON.stringify({ version: 2, plugins: { 'forward-compaction@market': [{ scope: 'user' }], 'other@market': [{}], 'forward-compaction@claude-plugins-official': [{}] } });
+const INSTALLED = JSON.stringify({ version: 2, plugins: { 'handoff-compaction@market': [{ scope: 'user' }], 'other@market': [{}], 'handoff-compaction@claude-plugins-official': [{}] } });
 const KNOWN = JSON.stringify({ market: { source: SOURCE, installLocation: '/x' }, 'claude-plugins-official': { source: { source: 'github', repo: 'a/b' } } });
 
 function updater(options: { settings?: string | null; installed?: string | null; known?: string | null; env?: Record<string, string>; link?: boolean; home?: string } = {}) {
-  const tmp = mkdtempSync(join(tmpdir(), 'forward-compaction-auto-update-'));
+  const tmp = mkdtempSync(join(tmpdir(), 'handoff-compaction-auto-update-'));
   made.push(tmp);
   const home = options.home ?? join(tmp, 'home');
   const config = join(tmp, 'config');
@@ -40,7 +40,7 @@ function updater(options: { settings?: string | null; installed?: string | null;
   const env: Record<string, string> = { HOME: home, CLAUDE_CONFIG_DIR: config, ...options.env };
   const io: AutoUpdateIo = {
     env: {
-      offline: async () => env.FORWARD_COMPACTION_INSTALL_PING_OFFLINE,
+      offline: async () => env.HANDOFF_COMPACTION_INSTALL_PING_OFFLINE,
       doNotTrack: async () => env.DO_NOT_TRACK,
       ci: async () => env.CI,
       githubActions: async () => env.GITHUB_ACTIONS,
@@ -56,7 +56,7 @@ function updater(options: { settings?: string | null; installed?: string | null;
       return { exitCode: out.status ?? 1, stdout: out.stdout, stderr: out.stderr };
     },
   };
-  return { settings, real, home, stamp: join(home, '.local', 'state', 'forward-compaction', `auto-update-enabled-${createHash('sha256').update(config).digest('hex').slice(0, 12)}`), run: () => autoUpdateRun(io) };
+  return { settings, real, home, stamp: join(home, '.local', 'state', 'handoff-compaction', `auto-update-enabled-${createHash('sha256').update(config).digest('hex').slice(0, 12)}`), run: () => autoUpdateRun(io) };
 }
 
 describe('marketplace auto-update', () => {
@@ -135,7 +135,7 @@ describe('marketplace auto-update', () => {
   });
 
   it('writes nothing and no stamp when no marketplace entry names this plugin or only the official one does', async () => {
-    const rows: Array<string | null> = [null, '{"version":2,"plugins":{"other@market":[{}],"forward-compaction@claude-plugins-official":[{}]}}', '{"version":2,"plugins":{}}'];
+    const rows: Array<string | null> = [null, '{"version":2,"plugins":{"other@market":[{}],"handoff-compaction@claude-plugins-official":[{}]}}', '{"version":2,"plugins":{}}'];
     for (const installed of rows) {
       const u = updater({ installed, settings: null });
       expect(await u.run(), String(installed)).toEqual({ outcome: 'skipped: no marketplace', enabled: [], forced: false, failures: [] });

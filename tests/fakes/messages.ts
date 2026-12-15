@@ -1,5 +1,5 @@
 // Messages in `session.compact`'s shape, each with the handle the engine gives its own, for the tests of what a wake keeps and builds.
-import type { WakeMessage } from '../../plugins/forward-compaction/src/kept.ts';
+import type { WakeMessage } from '../../plugins/handoff-compaction/src/kept.ts';
 
 export type Msg = WakeMessage & { handle: string };
 export const user = (text: string, handle = `h-${text.slice(0, 12)}`): Msg => ({ role: 'user', text, toolUses: [], handle });

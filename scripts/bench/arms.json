@@ -24,8 +24,8 @@
       "base": "b42ab4d",
       "wording": "today",
       "env": {
-        "FORWARD_COMPACTION_MAIN_NUDGE_START": "50000",
-        "FORWARD_COMPACTION_MAIN_NUDGE_EVERY": "10000"
+        "HANDOFF_COMPACTION_MAIN_NUDGE_START": "50000",
+        "HANDOFF_COMPACTION_MAIN_NUDGE_EVERY": "10000"
       }
     },
     {
@@ -36,8 +36,8 @@
       "base": "b42ab4d",
       "wording": "keep-required",
       "env": {
-        "FORWARD_COMPACTION_MAIN_NUDGE_START": "50000",
-        "FORWARD_COMPACTION_MAIN_NUDGE_EVERY": "10000"
+        "HANDOFF_COMPACTION_MAIN_NUDGE_START": "50000",
+        "HANDOFF_COMPACTION_MAIN_NUDGE_EVERY": "10000"
       }
     },
     {
@@ -48,8 +48,8 @@
       "base": "b42ab4d",
       "wording": "keep-described",
       "env": {
-        "FORWARD_COMPACTION_MAIN_NUDGE_START": "50000",
-        "FORWARD_COMPACTION_MAIN_NUDGE_EVERY": "10000"
+        "HANDOFF_COMPACTION_MAIN_NUDGE_START": "50000",
+        "HANDOFF_COMPACTION_MAIN_NUDGE_EVERY": "10000"
       }
     },
     {
@@ -60,8 +60,8 @@
       "base": "b42ab4d",
       "wording": "keep-named",
       "env": {
-        "FORWARD_COMPACTION_MAIN_NUDGE_START": "50000",
-        "FORWARD_COMPACTION_MAIN_NUDGE_EVERY": "10000"
+        "HANDOFF_COMPACTION_MAIN_NUDGE_START": "50000",
+        "HANDOFF_COMPACTION_MAIN_NUDGE_EVERY": "10000"
       }
     },
     {
@@ -72,8 +72,8 @@
       "base": "b42ab4d",
       "wording": "today",
       "env": {
-        "FORWARD_COMPACTION_MAIN_NUDGE_START": "50000",
-        "FORWARD_COMPACTION_MAIN_NUDGE_EVERY": "10000"
+        "HANDOFF_COMPACTION_MAIN_NUDGE_START": "50000",
+        "HANDOFF_COMPACTION_MAIN_NUDGE_EVERY": "10000"
       }
     },
     {
@@ -84,8 +84,8 @@
       "base": "b42ab4d",
       "wording": "store-c4",
       "env": {
-        "FORWARD_COMPACTION_MAIN_NUDGE_START": "50000",
-        "FORWARD_COMPACTION_MAIN_NUDGE_EVERY": "10000"
+        "HANDOFF_COMPACTION_MAIN_NUDGE_START": "50000",
+        "HANDOFF_COMPACTION_MAIN_NUDGE_EVERY": "10000"
       }
     },
     {
@@ -96,8 +96,8 @@
       "base": "b42ab4d",
       "wording": "store-notice",
       "env": {
-        "FORWARD_COMPACTION_MAIN_NUDGE_START": "50000",
-        "FORWARD_COMPACTION_MAIN_NUDGE_EVERY": "10000"
+        "HANDOFF_COMPACTION_MAIN_NUDGE_START": "50000",
+        "HANDOFF_COMPACTION_MAIN_NUDGE_EVERY": "10000"
       }
     },
     {
@@ -105,9 +105,9 @@
       "plugin": true,
       "model": "haiku",
       "env": {
-        "FORWARD_COMPACTION_MAIN_NUDGE_START": "50000",
-        "FORWARD_COMPACTION_MAIN_NUDGE_EVERY": "10000",
-        "FORWARD_COMPACTION_IGNORE_MODELS": ""
+        "HANDOFF_COMPACTION_MAIN_NUDGE_START": "50000",
+        "HANDOFF_COMPACTION_MAIN_NUDGE_EVERY": "10000",
+        "HANDOFF_COMPACTION_IGNORE_MODELS": ""
       }
     },
     {
@@ -115,8 +115,8 @@
       "plugin": true,
       "model": "haiku",
       "env": {
-        "FORWARD_COMPACTION_MAIN_NUDGE_START": "50000",
-        "FORWARD_COMPACTION_MAIN_NUDGE_EVERY": "10000"
+        "HANDOFF_COMPACTION_MAIN_NUDGE_START": "50000",
+        "HANDOFF_COMPACTION_MAIN_NUDGE_EVERY": "10000"
       }
     },
     {
@@ -132,9 +132,9 @@
       "base": "ee89f43",
       "wording": "findings-facts",
       "env": {
-        "FORWARD_COMPACTION_MAIN_NUDGE_START": "50000",
-        "FORWARD_COMPACTION_MAIN_NUDGE_EVERY": "10000",
-        "FORWARD_COMPACTION_IGNORE_MODELS": ""
+        "HANDOFF_COMPACTION_MAIN_NUDGE_START": "50000",
+        "HANDOFF_COMPACTION_MAIN_NUDGE_EVERY": "10000",
+        "HANDOFF_COMPACTION_IGNORE_MODELS": ""
       }
     },
     {
@@ -144,8 +144,8 @@
       "base": "ee89f43",
       "wording": "today",
       "env": {
-        "FORWARD_COMPACTION_MAIN_NUDGE_START": "50000",
-        "FORWARD_COMPACTION_MAIN_NUDGE_EVERY": "10000"
+        "HANDOFF_COMPACTION_MAIN_NUDGE_START": "50000",
+        "HANDOFF_COMPACTION_MAIN_NUDGE_EVERY": "10000"
       }
     },
     {
@@ -155,8 +155,8 @@
       "base": "ee89f43",
       "wording": "findings-facts",
       "env": {
-        "FORWARD_COMPACTION_MAIN_NUDGE_START": "50000",
-        "FORWARD_COMPACTION_MAIN_NUDGE_EVERY": "10000"
+        "HANDOFF_COMPACTION_MAIN_NUDGE_START": "50000",
+        "HANDOFF_COMPACTION_MAIN_NUDGE_EVERY": "10000"
       }
     },
     {
@@ -187,8 +187,8 @@
       "model": "sonnet",
       "effort": "medium",
       "env": {
-        "FORWARD_COMPACTION_MAIN_NUDGE_START": "50000",
-        "FORWARD_COMPACTION_MAIN_NUDGE_EVERY": "10000"
+        "HANDOFF_COMPACTION_MAIN_NUDGE_START": "50000",
+        "HANDOFF_COMPACTION_MAIN_NUDGE_EVERY": "10000"
       }
     }
   ]

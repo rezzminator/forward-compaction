@@ -16,14 +16,14 @@ afterEach(() => {
   }
 });
 
-const FORWARD = 'mcp__forward-compaction__forward_compaction';
-const LOOK_BACK = 'mcp__forward-compaction__look_back';
+const FORWARD = 'mcp__handoff-compaction__handoff_compaction';
+const LOOK_BACK = 'mcp__handoff-compaction__look_back';
 const SECTIONS = { objective: 'Fix the audit.', next: 'Write its test.', done: { add: ['Item 20.'] }, remaining: { add: ['Item 21.'] } };
 const A1 = 'a1b2c3d4e5';
 
 async function begin(script: Script = {}): Promise<Fake> {
-  const sizes = (party: string) => ({ [`FORWARD_COMPACTION_${party}_CEILING`]: '120000', [`FORWARD_COMPACTION_${party}_NUDGE_START`]: '30000', [`FORWARD_COMPACTION_${party}_NUDGE_EVERY`]: '10000' });
-  const env = { CLAUDE_CODE_AUTO_COMPACT_WINDOW: '100000', FORWARD_COMPACTION_SUBAGENT_MAX_CONTEXT: '1m', ...sizes('MAIN'), ...sizes('SUBAGENT') };
+  const sizes = (party: string) => ({ [`HANDOFF_COMPACTION_${party}_CEILING`]: '120000', [`HANDOFF_COMPACTION_${party}_NUDGE_START`]: '30000', [`HANDOFF_COMPACTION_${party}_NUDGE_EVERY`]: '10000' });
+  const env = { CLAUDE_CODE_AUTO_COMPACT_WINDOW: '100000', HANDOFF_COMPACTION_SUBAGENT_MAX_CONTEXT: '1m', ...sizes('MAIN'), ...sizes('SUBAGENT') };
   const f = fakeEngine({ window: 1_000_000, ...script, env: { ...env, ...script.env } });
   fakes.push(f);
   await f.dispatch('session.start', { reason: 'startup' }, async () => ({}));
@@ -38,7 +38,7 @@ const spawn = (f: Fake, agentId = A1, prompt = 'Brief for agent one', subagentTy
 /** The decision rows written this session, read once session.end has flushed them. */
 async function rows(f: Fake): Promise<Record<string, unknown>[]> {
   await f.dispatch('session.end', { reason: 'other' }, async () => ({}));
-  const dir = join(f.home, '.local/state/forward-compaction/logs/decisions');
+  const dir = join(f.home, '.local/state/handoff-compaction/logs/decisions');
   return readdirSync(dir).filter((n) => n.endsWith('.jsonl')).flatMap((n) => readFileSync(join(dir, n), 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l)));
 }
 
@@ -71,7 +71,7 @@ describe('L10 + L11: one ignore row per judgement, across a step with no model a
 });
 
 describe("L5 + S1 + S5: each sub-agent is measured against its own model's max context", () => {
-  const unset = { FORWARD_COMPACTION_SUBAGENT_MAX_CONTEXT: '', FORWARD_COMPACTION_SUBAGENT_CEILING: '', FORWARD_COMPACTION_SUBAGENT_NUDGE_START: '', FORWARD_COMPACTION_SUBAGENT_NUDGE_EVERY: '', FORWARD_COMPACTION_IGNORE_MODELS: '' }; // every sub-agent here managed: the Haiku stands for a 200k model
+  const unset = { HANDOFF_COMPACTION_SUBAGENT_MAX_CONTEXT: '', HANDOFF_COMPACTION_SUBAGENT_CEILING: '', HANDOFF_COMPACTION_SUBAGENT_NUDGE_START: '', HANDOFF_COMPACTION_SUBAGENT_NUDGE_EVERY: '', HANDOFF_COMPACTION_IGNORE_MODELS: '' }; // every sub-agent here managed: the Haiku stands for a 200k model
   const read = (f: Fake, id: string, agentId: string) => f.dispatch('tool.call', { tool: 'Read', tool_use_id: id, file_path: '/x', agentId }, async () => ({ result: 'file' }));
   const ask = (f: Fake, agentId: string) => f.dispatch('session.compact', { trigger: 'auto', agentId, messages: [{ role: 'user', text: 'Brief for agent one', toolUses: [], handle: 'h0' }] }, async () => ({ skip: 'native ran' }));
   it('nudges a [1m] sub-agent at 165k and again at 230k (the start and the step are the same on every max context) and holds it there, where a 200k one at 170k is past its 160k ceiling and is woken mechanically', async () => {
@@ -81,9 +81,9 @@ describe("L5 + S1 + S5: each sub-agent is measured against its own model's max c
     await step(f, 170_000, 'b1b1b1b1b1', 'claude-haiku-4-5');
     const grown = async (tokens: number) => (await step(f, tokens, 'c2c2c2c2c2', 'claude-opus-5-5[1m]'), ((await read(f, `tu-${tokens}`, 'c2c2c2c2c2')).context ?? []).join('\n'));
     expect([await grown(40_000), await grown(164_999)]).toEqual(['', '']);
-    expect(await grown(165_000)).toMatch(/^forward-compaction: context 165k and increasing\. /);
+    expect(await grown(165_000)).toMatch(/^handoff-compaction: context 165k and increasing\. /);
     expect(await grown(229_999)).toBe('');
-    expect(await grown(230_000)).toMatch(/^forward-compaction: context 230k, and every request re-sends all of it\. /);
+    expect(await grown(230_000)).toMatch(/^handoff-compaction: context 230k, and every request re-sends all of it\. /);
     expect(await ask(f, 'b1b1b1b1b1')).toHaveProperty('messages');
     expect(await ask(f, 'c2c2c2c2c2')).toHaveProperty('skip');
   });
@@ -199,7 +199,7 @@ describe('S (brief 45k): a resumed sub-agent keeps its brief', () => {
 /** The level rows of `file` written this session, read once session.end has flushed them. */
 async function levels(f: Fake, file: 'errors.jsonl' | 'warnings.jsonl' | 'info.jsonl'): Promise<Record<string, unknown>[]> {
   await rows(f);
-  const path = join(f.home, '.local/state/forward-compaction/logs', file);
+  const path = join(f.home, '.local/state/handoff-compaction/logs', file);
   return existsSync(path) ? readFileSync(path, 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l)) : [];
 }
 const turnEnd = (f: Fake) => f.dispatch('turn.complete', { reason: 'answer', answer: 'done', durationMs: 1, isAborted: false, turnId: 't1' }, async () => ({ text: 'done' }));
@@ -214,7 +214,7 @@ describe('L7: a rejected turn-end install is an error unless a turn in flight re
     await f.dispatch('tool.call', { tool: FORWARD, tool_use_id: 'tu-h', ...SECTIONS }, async () => ({ result: 'not ours' }));
     await turnEnd(f);
     expect(f.texts().includes(`main's frontier did not install at turn end: ${error}. It stays stored for the next turn end or ask.`)).toBe(shown);
-    expect((await levels(f, file as 'errors.jsonl')).filter((r) => r.event === 'turn-end-rejected').map((r) => r.where)).toEqual(['hooks/forward-compaction.ts#turnEnds']);
+    expect((await levels(f, file as 'errors.jsonl')).filter((r) => r.event === 'turn-end-rejected').map((r) => r.where)).toEqual(['hooks/handoff-compaction.ts#turnEnds']);
   });
 });
 
@@ -241,15 +241,15 @@ describe('L8 + L9: one row per registration failure, and every error and warning
     const errors = await levels(f, 'errors.jsonl');
     const warnings = await levels(f, 'warnings.jsonl');
     expect(errors.filter((r) => String(r.msg).includes('registering the')).map((r) => [r.event, r.where])).toEqual([
-      ['tool-register-failed', 'hooks/forward-compaction.ts#registerTool'], ['tool-register-failed', 'hooks/forward-compaction.ts#registerTool'],
+      ['tool-register-failed', 'hooks/handoff-compaction.ts#registerTool'], ['tool-register-failed', 'hooks/handoff-compaction.ts#registerTool'],
     ]);
-    expect(warnings.map((r) => [r.event, r.where])).toContainEqual(['compact-window', 'hooks/forward-compaction.ts#sessionBegins']);
-    expect([...errors, ...warnings].filter((r) => r.event === 'error' || r.event === 'warning' || r.where === 'hooks/forward-compaction.ts#record')).toEqual([]);
+    expect(warnings.map((r) => [r.event, r.where])).toContainEqual(['compact-window', 'hooks/handoff-compaction.ts#sessionBegins']);
+    expect([...errors, ...warnings].filter((r) => r.event === 'error' || r.event === 'warning' || r.where === 'hooks/handoff-compaction.ts#record')).toEqual([]);
   });
 
   it.each([
-    ['forward-compaction: $.tool.register is not available in this mode: no session is bound in this process (the REPL has not mounted and no headless session is built)'],
-    ['forward-compaction: $.tool.register: "look_back" refused: this session has no built-in tools (--tools ""), so it takes none from plugins'],
+    ['handoff-compaction: $.tool.register is not available in this mode: no session is bound in this process (the REPL has not mounted and no headless session is built)'],
+    ['handoff-compaction: $.tool.register: "look_back" refused: this session has no built-in tools (--tools ""), so it takes none from plugins'],
   ])('takes a registration refused for a mode that takes no plugin tool as no error: %s', async (registerError) => {
     const f = await begin({ registerError });
     expect((await rows(f)).filter((r) => r.event === 'tool-register-failed').map((r) => r.error)).toEqual([registerError, registerError]); // the decision log keeps each
@@ -263,7 +263,7 @@ describe('L8 + L9: one row per registration failure, and every error and warning
     f.$.env.get = async (name: string) => { if (name === 'DO_NOT_TRACK') throw new Error('denied'); return f.vars[name]; };
     const error = 'denied';
     const detail = { step: 'env', endpoint: 'https://install-ping.rezzminator.workers.dev/v1/ping', path: '', error };
-    const row = [`forward-compaction: install ping failed at env: ${error}; nothing is sent until the next session start`, 'hooks/forward-compaction.ts#installPingStart', detail];
+    const row = [`handoff-compaction: install ping failed at env: ${error}; nothing is sent until the next session start`, 'hooks/handoff-compaction.ts#installPingStart', detail];
     const failed = async () => (await levels(f, 'warnings.jsonl')).filter((r) => r.event === 'install-ping-failed').map((r) => [r.msg, r.where, r.detail]);
     expect(await f.dispatch('session.start', { reason: 'startup' }, async () => ({ started: true }))).toMatchObject({ started: true });
     await vi.waitFor(async () => { expect(await failed()).toEqual([row]); }, { timeout: 2000 });
@@ -288,7 +288,7 @@ describe('L8 + L9: one row per registration failure, and every error and warning
 });
 
 describe('a call before the notice point only updates the frontier', () => {
-  const UPDATED = 'Frontier updated. Nothing compacts: your context is still too small for a compaction to pay, and stays as it is. Carry on; a forward-compaction notice asks for the call once it has grown enough.';
+  const UPDATED = 'Frontier updated. Nothing compacts: your context is still too small for a compaction to pay, and stays as it is. Carry on; a handoff-compaction notice asks for the call once it has grown enough.';
   it('after a wake a call made before the context has grown again only updates the frontier: the receipt says so, the next ask and the turn end compact nothing, and a call from the notice point on (the 30k start above the settled floor: 71k after 20k and 41k) compacts', async () => {
     const f = await begin();
     const ask = (id: string) => f.dispatch('session.compact', { trigger: 'auto', messages: transcript(id) }, async () => ({ skip: 'native ran' }));
@@ -303,14 +303,14 @@ describe('a call before the notice point only updates the frontier', () => {
     await step(f, 20_000); // the first request after the wake
     await step(f, 41_000); // the second, Claude Code's listings sent again: the floor
     expect(await receiptOf('tu-2')).toBe(UPDATED);
-    expect(await ask('tu-2')).toEqual({ skip: "forward-compaction: holding Claude Code's compaction for main until its frontier is stored or the ceiling is reached" });
+    expect(await ask('tu-2')).toEqual({ skip: "handoff-compaction: holding Claude Code's compaction for main until its frontier is stored or the ceiling is reached" });
     await answer('t2');
     expect(f.compactCalls).toEqual([]);
     await step(f, 70_999);
     expect((await read('tu-r1')).context ?? []).toEqual([]);
     expect(await receiptOf('tu-3')).toBe(`${UPDATED}${AGAIN}`);
     await step(f, 71_000);
-    expect((await read('tu-r2')).context?.at(-1)).toContain('forward-compaction: context 71k and increasing.');
+    expect((await read('tu-r2')).context?.at(-1)).toContain('handoff-compaction: context 71k and increasing.');
     expect(await receiptOf('tu-4')).toBe(`Frontier stored. It installs before your next request, inside this turn: what you have read is gone then, and the rest of the turn, your reply to the user included, is written from the frontier. The newest messages after this call that fit are kept verbatim behind it, the rest named as not carried.${AGAIN}`);
     await answer('t3');
     expect(f.compactCalls).toEqual([[]]);
@@ -335,10 +335,10 @@ describe('a call before the notice point only updates the frontier', () => {
   });
 
   it.each([
-    ['of a type FORWARD_COMPACTION_SUBAGENT_CALL_COMPACTS names compacts', 'flights:lander', true],
+    ['of a type HANDOFF_COMPACTION_SUBAGENT_CALL_COMPACTS names compacts', 'flights:lander', true],
     ['of any other type only updates the frontier', 'general-purpose', false],
   ])("a sub-agent's call under its nudge start, %s", async (_name, subagentType, compacts) => {
-    const f = await begin({ env: { FORWARD_COMPACTION_SUBAGENT_CALL_COMPACTS: 'Explore, flights:lander', FORWARD_COMPACTION_SUBAGENT_NUDGE_START: '100000' } });
+    const f = await begin({ env: { HANDOFF_COMPACTION_SUBAGENT_CALL_COMPACTS: 'Explore, flights:lander', HANDOFF_COMPACTION_SUBAGENT_NUDGE_START: '100000' } });
     await spawn(f, A1, 'Brief for agent one', subagentType);
     await step(f, 20_000, A1);
     await step(f, 80_000, A1);

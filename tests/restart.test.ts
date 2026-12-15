@@ -1,14 +1,14 @@
 import { describe, expect, it } from 'vitest';
-import { PartyFiles, STATE_FILE } from '../plugins/forward-compaction/src/disk.ts';
-import { journalOf, restartFacts, restartKeep, restartSession, type RestoreInput } from '../plugins/forward-compaction/src/restart.ts';
-import { newLedger, type EntryInput } from '../plugins/forward-compaction/src/ledger.ts';
-import { Parties } from '../plugins/forward-compaction/src/parties.ts';
+import { PartyFiles, STATE_FILE } from '../plugins/handoff-compaction/src/disk.ts';
+import { journalOf, restartFacts, restartKeep, restartSession, type RestoreInput } from '../plugins/handoff-compaction/src/restart.ts';
+import { newLedger, type EntryInput } from '../plugins/handoff-compaction/src/ledger.ts';
+import { Parties } from '../plugins/handoff-compaction/src/parties.ts';
 import { memFs } from './fakes/fs.ts';
 
 // What a restart keeps and reads back: the session's own values main's state.json keeps, the party's values written only
 // once its restore settled, and the facts a folder with no journal is filled with once.
 
-const R = '/h/.local/state/forward-compaction/proj/s1';
+const R = '/h/.local/state/handoff-compaction/proj/s1';
 const kept = { mainModel: 'claude-opus-5-5', mainWindow: 1_000_000, cachePending: '5m', cacheSet: '1h', apiAsk: { tokens: 63_000, source: 'api' }, installedSince: ['main', 7] };
 
 describe("the session's kept values", () => {

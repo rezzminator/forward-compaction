@@ -1,9 +1,9 @@
 import { describe, expect, it } from 'vitest';
-import { forkEndLine, forkFields, forkIdle, forkPrompt, forkReply, forkRow, forkStartLine, forkTrailing } from '../plugins/forward-compaction/src/fork.ts';
-import { emptyHeld, type Held } from '../plugins/forward-compaction/src/lists.ts';
+import { forkEndLine, forkFields, forkIdle, forkPrompt, forkReply, forkRow, forkStartLine, forkTrailing } from '../plugins/handoff-compaction/src/fork.ts';
+import { emptyHeld, type Held } from '../plugins/handoff-compaction/src/lists.ts';
 import { assistant, results, user, type Msg } from './fakes/messages.ts';
-import { forkWake, type WakeFacts } from '../plugins/forward-compaction/src/wake.ts';
-import type { BuiltMessage } from '../plugins/forward-compaction/src/kept.ts';
+import { forkWake, type WakeFacts } from '../plugins/handoff-compaction/src/wake.ts';
+import type { BuiltMessage } from '../plugins/handoff-compaction/src/kept.ts';
 
 const noFacts: WakeFacts = { user: [], notices: [], received: [], skills: [], unattributedSkills: [] };
 // 3.5 characters a token stands in for the ratio the adapter measures (window.ts `charsPerToken`).
@@ -81,12 +81,12 @@ describe('forkPrompt (golden)', () => {
   const schema = { properties: { next: { description: 'The next step.' } } };
 
   it('a typed /compact: the turn-end stand, the frontier numbered, done split, storage listed, the fields from the schema', () => {
-    const { text, sizes } = forkPrompt({ held, done: { shown: [held.lists.done.items[1]!], earlier: [held.lists.done.items[0]!], path: '/state/done-earlier.md' }, storage: [{ name: 'plan.md', description: 'the plan' }], tool: 'forward_compaction', schema });
-    expect(text).toBe(`[forward-compaction: write the frontier]
+    const { text, sizes } = forkPrompt({ held, done: { shown: [held.lists.done.items[1]!], earlier: [held.lists.done.items[0]!], path: '/state/done-earlier.md' }, storage: [{ name: 'plan.md', description: 'the plan' }], tool: 'handoff_compaction', schema });
+    expect(text).toBe(`[handoff-compaction: write the frontier]
 
 This conversation is about to be compacted. Everything above this message is dropped except its last assistant message; the work continues from the frontier alone, beside the user's own messages and standing orders, which the plugin carries verbatim. The turn has ended: that last message was sent to the user as it stands, and the next thing to arrive is the user's next message. Bring the frontier below up to this moment, so the work continues with nothing lost.
 
-Reply with one JSON object and nothing else: the arguments of one \`forward_compaction\` call, as that tool takes them. No tool runs here; the plugin stores your reply as that call.
+Reply with one JSON object and nothing else: the arguments of one \`handoff_compaction\` call, as that tool takes them. No tool runs here; the plugin stores your reply as that call.
 
 ## The frontier as stored now
 
@@ -149,18 +149,18 @@ describe('forkRow and its lines', () => {
       .toEqual({ event: 'fork', party: 'main', trigger: 'manual', outcome: 'api-error', ms: 10, effort: null, usage: null, promptChars: 5000, replyChars: null, trailing: 1, status: null, error: 'invalid_request' });
   });
   it('says when the fork starts and how it ended, naming /compact', () => {
-    expect(forkStartLine(64_000)).toBe("forward-compaction: /compact at 64,000 tokens: a fork is writing main's frontier.");
-    expect(forkStartLine(undefined)).toBe("forward-compaction: /compact: a fork is writing main's frontier.");
-    expect(forkEndLine('applied', 4200)).toBe("forward-compaction: /compact: the fork wrote main's frontier in 4.2 s; it installs now.");
-    expect(forkEndLine('no-json', 900)).toBe("forward-compaction: /compact: the fork wrote no frontier (no-json, 0.9 s); Claude Code's own compaction ran instead.");
-    expect(forkEndLine('api-error', 1500, true)).toBe("forward-compaction: /compact: the fork wrote no frontier (api-error, 1.5 s); Claude Code's own compaction ran instead and main's stored frontier was dropped.");
+    expect(forkStartLine(64_000)).toBe("handoff-compaction: /compact at 64,000 tokens: a fork is writing main's frontier.");
+    expect(forkStartLine(undefined)).toBe("handoff-compaction: /compact: a fork is writing main's frontier.");
+    expect(forkEndLine('applied', 4200)).toBe("handoff-compaction: /compact: the fork wrote main's frontier in 4.2 s; it installs now.");
+    expect(forkEndLine('no-json', 900)).toBe("handoff-compaction: /compact: the fork wrote no frontier (no-json, 0.9 s); Claude Code's own compaction ran instead.");
+    expect(forkEndLine('api-error', 1500, true)).toBe("handoff-compaction: /compact: the fork wrote no frontier (api-error, 1.5 s); Claude Code's own compaction ran instead and main's stored frontier was dropped.");
   });
 });
 
 describe('forkWake: the frontier a fork wrote', () => {
   const frontier = '## Objective\nship\n## Next\nz';
-  const opening = '[forward-compaction: frontier] Below is your frontier, brought up to date by forward-compaction from the conversation at this compaction: continue from its ## Next. When a notice next asks for a forward_compaction call, send only changes, by item number; whatever you leave out stays.';
-  const exp = '\nforward-compaction is experimental. If it gave you any trouble, append a short note of what happened to your reply.';
+  const opening = '[handoff-compaction: frontier] Below is your frontier, brought up to date by handoff-compaction from the conversation at this compaction: continue from its ## Next. When a notice next asks for a handoff_compaction call, send only changes, by item number; whatever you leave out stays.';
+  const exp = '\nhandoff-compaction is experimental. If it gave you any trouble, append a short note of what happened to your reply.';
   const tail = (n: number) => Array.from({ length: n }, (_, i) => assistant(`${i}`.repeat(1000), [], `f${i}`));
   const useA = assistant('x'.repeat(4000), [{ id: 'r1', tool: 'Read' }]), answer = results(['r1', 'y'.repeat(4000)]);
 
@@ -187,6 +187,6 @@ describe('forkWake: the frontier a fork wrote', () => {
 
   it('names a missing objective or next and asks for it in the next call', () => {
     const h = forkWake({ ...mainInput([user('a')]), charsPerToken: undefined, frontier, trailing: 0, missing: ['objective'] }).messages[1] as BuiltMessage;
-    expect(h.text).toContain("Your frontier has no objective: re-establish it from the user's messages and the messages below, and send it in your next forward_compaction call.\n\n");
+    expect(h.text).toContain("Your frontier has no objective: re-establish it from the user's messages and the messages below, and send it in your next handoff_compaction call.\n\n");
   });
 });

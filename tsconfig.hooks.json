@@ -15,5 +15,5 @@
       "claude-code": ["./types/claude-code.d.ts"]
     }
   },
-  "include": ["plugins/forward-compaction/hooks", "plugins/forward-compaction/src", "plugins/forward-compaction/contract.d.ts", "types"]
+  "include": ["plugins/handoff-compaction/hooks", "plugins/handoff-compaction/src", "plugins/handoff-compaction/contract.d.ts", "types"]
 }

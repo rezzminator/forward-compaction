@@ -37,8 +37,8 @@ export function meter(dir, table) {
   const model = main[0]?.model;
   if (!model) throw new Error(`meter: ${dir}/otel.jsonl holds no ${MAIN_SOURCE} request`);
   const p = pricesFor(model, table);
-  const isFrontier = (t) => /(^|__)forward_compaction$/.test(t.name);
-  // Each forward_compaction call: the plugin's stored row, else the transcript's tool_use (one call seen by both counts once).
+  const isFrontier = (t) => /(^|__)handoff_compaction$/.test(t.name);
+  // Each handoff_compaction call: the plugin's stored row, else the transcript's tool_use (one call seen by both counts once).
   const calls = stored.map((s) => ({ ts: s.ts }));
   for (const t of tools.filter(isFrontier)) if (!calls.some((c) => Math.abs(c.ts - t.ts) < 3000)) calls.push({ ts: t.ts });
   calls.sort((a, b) => a.ts - b.ts);

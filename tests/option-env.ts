@@ -1,4 +1,4 @@
-import { OPTION_ENV, type OptionName } from '../plugins/forward-compaction/src/options.ts';
+import { OPTION_ENV, type OptionName } from '../plugins/handoff-compaction/src/options.ts';
 
 /**
  * The environment that sets each given option: the variable the plugin reads for it, in the grammar of that

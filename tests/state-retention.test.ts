@@ -3,12 +3,12 @@ import { spawnSync } from 'node:child_process';
 import { lstatSync, mkdirSync, mkdtempSync, readdirSync, rmSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { stateRetentionArgv } from '../plugins/forward-compaction/src/state-retention.ts';
+import { stateRetentionArgv } from '../plugins/handoff-compaction/src/state-retention.ts';
 
 describe('state retention: session folders unchanged for 30 days go at session start', () => {
   it('removes only the old folders of other sessions, keeping the own, the recent, the log folder and a symlinked one', () => {
     const home = mkdtempSync(join(tmpdir(), 'fc-state-retention-'));
-    const root = join(home, '.local/state/forward-compaction');
+    const root = join(home, '.local/state/handoff-compaction');
     const day = 86_400_000, now = Date.now();
     const folder = (rel: string, ageDays: number, files: Record<string, number> = { 'next.md': ageDays }): void => {
       mkdirSync(join(root, rel), { recursive: true });

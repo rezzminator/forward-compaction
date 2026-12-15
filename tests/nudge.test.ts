@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { callCompacts, finishText, k, lastNudge, noticeFor, nudgeLevel, nudgeStart, nudgeText } from '../plugins/forward-compaction/src/nudge.ts';
-import { Parties } from '../plugins/forward-compaction/src/parties.ts';
-import { emptyHeld } from '../plugins/forward-compaction/src/lists.ts';
+import { callCompacts, finishText, k, lastNudge, noticeFor, nudgeLevel, nudgeStart, nudgeText } from '../plugins/handoff-compaction/src/nudge.ts';
+import { Parties } from '../plugins/handoff-compaction/src/parties.ts';
+import { emptyHeld } from '../plugins/handoff-compaction/src/lists.ts';
 
 describe('nudgeLevel (R29)', () => {
   it('is 0 below the start, 1 at it, and one more per step of growth', () => {
@@ -39,8 +39,8 @@ describe('nudgeStart', () => {
   });
 });
 
-const TOOL = 'mcp__forward-compaction__forward_compaction';
-const DEV_TOOL = 'mcp__forward-compaction-dev__forward_compaction';
+const TOOL = 'mcp__handoff-compaction__handoff_compaction';
+const DEV_TOOL = 'mcp__handoff-compaction-dev__handoff_compaction';
 const WHERE = 'what only a later step reads goes in storage, and so does every brief you sent an agent, whole, and any command recipe or result table you may need again word for word (its value in storage.add); load_files only what the next step reads, a long file by its line range';
 const ARGS = `with objective, next and what the rest of the work needs added to orders, decisions, done, remaining and findings; ${WHERE}`;
 const CHANGED = `with only what changed since your last frontier, by item number: remove what is finished, lifted or wrong, edit what changed, add what is new; ${WHERE}`;
@@ -51,17 +51,17 @@ const lastText = (size: string, how: string, limit?: string): string => `context
 describe('nudgeText (R29)', () => {
   it('gives every notice since the last compaction its own text, each firmer than the one before', () => {
     const rows: [notice: number, party: 'main' | 'subagent', text: string][] = [
-      [1, 'main', `forward-compaction: context 55k and increasing. A compaction drops what you have read, so reading done just before one is done twice: once the step in hand has its result saved and checked, and before you read for the next step, call ${TOOL} ${ARGS}. ${FINISH} ${END}`],
-      [2, 'main', `forward-compaction: context 55k, and every request re-sends all of it. As soon as the step in hand has its result saved and checked, and before any reading for the next step, call ${TOOL} ${ARGS}. ${FINISH} ${END}`],
-      [3, 'main', `forward-compaction: context 55k. Start no new step and read nothing new: save the work in hand, then call ${TOOL} ${ARGS}. What later steps need travels in the frontier and storage. ${FINISH} ${END}`],
-      [1, 'subagent', `forward-compaction: context 55k and increasing. A compaction drops what you have read, so reading done just before one is done twice: once the step in hand has its result saved and checked, and before you read for the next step, call ${TOOL} ${ARGS}. Skip it if all your work ends within a few calls. ${END}`],
-      [2, 'subagent', `forward-compaction: context 55k, and every request re-sends all of it. As soon as the step in hand has its result saved and checked, and before any reading for the next step, call ${TOOL} ${ARGS}. Skip it only if your work ends within a few calls. ${END}`],
-      [3, 'subagent', `forward-compaction: context 55k. Start no new step and read nothing new: save the work in hand, then call ${TOOL} ${ARGS}. What later steps need travels in the frontier and storage. Skip it only if the step in hand is your last. ${END}`],
-      [4, 'main', `forward-compaction: context 55k. Compact now: your next call is ${TOOL} ${ARGS}. An unfinished step goes in remaining and next: a frontier needs no finished step. ${END}`],
-      [5, 'main', `forward-compaction: context 55k. Nothing ahead needs this context: the frontier, storage and load_files carry what you will use, and look_back finds any exact old detail. Stop and call ${TOOL} ${ARGS}. ${END}`],
-      [6, 'main', `forward-compaction: context 55k, 5 notices unanswered. Leave the work where it stands, finished or not, and call ${TOOL} ${ARGS}. ${END}`],
-      [7, 'main', `forward-compaction: context 55k, 6 notices unanswered. Call ${TOOL} ${ARGS}, and nothing else: all other work waits for the wake. ${END}`],
-      [9, 'subagent', `forward-compaction: context 55k, 8 notices unanswered. Call ${TOOL} ${ARGS}, and nothing else: all other work waits for the wake. ${END}`],
+      [1, 'main', `handoff-compaction: context 55k and increasing. A compaction drops what you have read, so reading done just before one is done twice: once the step in hand has its result saved and checked, and before you read for the next step, call ${TOOL} ${ARGS}. ${FINISH} ${END}`],
+      [2, 'main', `handoff-compaction: context 55k, and every request re-sends all of it. As soon as the step in hand has its result saved and checked, and before any reading for the next step, call ${TOOL} ${ARGS}. ${FINISH} ${END}`],
+      [3, 'main', `handoff-compaction: context 55k. Start no new step and read nothing new: save the work in hand, then call ${TOOL} ${ARGS}. What later steps need travels in the frontier and storage. ${FINISH} ${END}`],
+      [1, 'subagent', `handoff-compaction: context 55k and increasing. A compaction drops what you have read, so reading done just before one is done twice: once the step in hand has its result saved and checked, and before you read for the next step, call ${TOOL} ${ARGS}. Skip it if all your work ends within a few calls. ${END}`],
+      [2, 'subagent', `handoff-compaction: context 55k, and every request re-sends all of it. As soon as the step in hand has its result saved and checked, and before any reading for the next step, call ${TOOL} ${ARGS}. Skip it only if your work ends within a few calls. ${END}`],
+      [3, 'subagent', `handoff-compaction: context 55k. Start no new step and read nothing new: save the work in hand, then call ${TOOL} ${ARGS}. What later steps need travels in the frontier and storage. Skip it only if the step in hand is your last. ${END}`],
+      [4, 'main', `handoff-compaction: context 55k. Compact now: your next call is ${TOOL} ${ARGS}. An unfinished step goes in remaining and next: a frontier needs no finished step. ${END}`],
+      [5, 'main', `handoff-compaction: context 55k. Nothing ahead needs this context: the frontier, storage and load_files carry what you will use, and look_back finds any exact old detail. Stop and call ${TOOL} ${ARGS}. ${END}`],
+      [6, 'main', `handoff-compaction: context 55k, 5 notices unanswered. Leave the work where it stands, finished or not, and call ${TOOL} ${ARGS}. ${END}`],
+      [7, 'main', `handoff-compaction: context 55k, 6 notices unanswered. Call ${TOOL} ${ARGS}, and nothing else: all other work waits for the wake. ${END}`],
+      [9, 'subagent', `handoff-compaction: context 55k, 8 notices unanswered. Call ${TOOL} ${ARGS}, and nothing else: all other work waits for the wake. ${END}`],
     ];
     for (const [notice, party, text] of rows) expect(nudgeText({ tokens: 55_400, party, notice })).toBe(text);
   });
@@ -72,34 +72,34 @@ describe('nudgeText (R29)', () => {
 
   it('is the first notice to a main that holds no frontier when only the size is given, with the exact text', () => {
     expect(nudgeText({ tokens: 55_400 })).toBe(
-      'forward-compaction: context 55k and increasing. A compaction drops what you have read, so reading done just before one is done twice: once the step in hand has its result saved and checked, and before you read for the next step, call mcp__forward-compaction__forward_compaction with objective, next and what the rest of the work needs added to orders, decisions, done, remaining and findings; what only a later step reads goes in storage, and so does every brief you sent an agent, whole, and any command recipe or result table you may need again word for word (its value in storage.add); load_files only what the next step reads, a long file by its line range. If the whole work finishes first, call it with the final report passed as reply, the finished steps removed from remaining, what the next turn needs added to done and findings, and next naming what follows the report: the call delivers the report as your final message and ends the turn. Only if mcp__forward-compaction__forward_compaction is missing from your tools, carry on without it.',
+      'handoff-compaction: context 55k and increasing. A compaction drops what you have read, so reading done just before one is done twice: once the step in hand has its result saved and checked, and before you read for the next step, call mcp__handoff-compaction__handoff_compaction with objective, next and what the rest of the work needs added to orders, decisions, done, remaining and findings; what only a later step reads goes in storage, and so does every brief you sent an agent, whole, and any command recipe or result table you may need again word for word (its value in storage.add); load_files only what the next step reads, a long file by its line range. If the whole work finishes first, call it with the final report passed as reply, the finished steps removed from remaining, what the next turn needs added to done and findings, and next naming what follows the report: the call delivers the report as your final message and ends the turn. Only if mcp__handoff-compaction__handoff_compaction is missing from your tools, carry on without it.',
     );
   });
 
   it('asks a party that holds a frontier for its changes by item number, in every notice and with the exact text', () => {
     expect(nudgeText({ tokens: 55_400, held: true })).toBe(
-      'forward-compaction: context 55k and increasing. A compaction drops what you have read, so reading done just before one is done twice: once the step in hand has its result saved and checked, and before you read for the next step, call mcp__forward-compaction__forward_compaction with only what changed since your last frontier, by item number: remove what is finished, lifted or wrong, edit what changed, add what is new; what only a later step reads goes in storage, and so does every brief you sent an agent, whole, and any command recipe or result table you may need again word for word (its value in storage.add); load_files only what the next step reads, a long file by its line range. If the whole work finishes first, call it with the final report passed as reply, the finished steps removed from remaining, what the next turn needs added to done and findings, and next naming what follows the report: the call delivers the report as your final message and ends the turn. Only if mcp__forward-compaction__forward_compaction is missing from your tools, carry on without it.',
+      'handoff-compaction: context 55k and increasing. A compaction drops what you have read, so reading done just before one is done twice: once the step in hand has its result saved and checked, and before you read for the next step, call mcp__handoff-compaction__handoff_compaction with only what changed since your last frontier, by item number: remove what is finished, lifted or wrong, edit what changed, add what is new; what only a later step reads goes in storage, and so does every brief you sent an agent, whole, and any command recipe or result table you may need again word for word (its value in storage.add); load_files only what the next step reads, a long file by its line range. If the whole work finishes first, call it with the final report passed as reply, the finished steps removed from remaining, what the next turn needs added to done and findings, and next naming what follows the report: the call delivers the report as your final message and ends the turn. Only if mcp__handoff-compaction__handoff_compaction is missing from your tools, carry on without it.',
     );
-    expect(nudgeText({ tokens: 55_400, held: true, notice: 4 })).toBe(`forward-compaction: context 55k. Compact now: your next call is ${TOOL} ${CHANGED}. An unfinished step goes in remaining and next: a frontier needs no finished step. ${END}`);
-    expect(nudgeText({ tokens: 213_000, held: true, last: true })).toBe(`forward-compaction: ${lastText('213k', CHANGED)} ${END}`);
+    expect(nudgeText({ tokens: 55_400, held: true, notice: 4 })).toBe(`handoff-compaction: context 55k. Compact now: your next call is ${TOOL} ${CHANGED}. An unfinished step goes in remaining and next: a frontier needs no finished step. ${END}`);
+    expect(nudgeText({ tokens: 213_000, held: true, last: true })).toBe(`handoff-compaction: ${lastText('213k', CHANGED)} ${END}`);
   });
 
   it('names what the plugin does next in the last notice before the ceiling, whatever its count or party', () => {
-    const last = `forward-compaction: ${lastText('213k', ARGS)} ${END}`;
+    const last = `handoff-compaction: ${lastText('213k', ARGS)} ${END}`;
     expect(nudgeText({ tokens: 213_000, notice: 1, last: true })).toBe(last);
     expect(nudgeText({ tokens: 213_000, party: 'subagent', notice: 4, last: true })).toBe(last);
-    expect(nudgeText({ tokens: 213_000, notice: 4, last: true, ceiling: 240_000 })).toBe(`forward-compaction: ${lastText('213k', ARGS, '240k')} ${END}`);
+    expect(nudgeText({ tokens: 213_000, notice: 4, last: true, ceiling: 240_000 })).toBe(`handoff-compaction: ${lastText('213k', ARGS, '240k')} ${END}`);
   });
 
   it('names the storage folder when the party has one, so a later step\'s material is written there once and listed by name', () => {
-    expect(nudgeText({ tokens: 55_400, notice: 4, storage: '/h/.local/state/forward-compaction/shop/s1/storage' })).toBe(
-      `forward-compaction: context 55k. Compact now: your next call is ${TOOL} with objective, next and what the rest of the work needs added to orders, decisions, done, remaining and findings; what only a later step reads goes in storage, and so does every brief you sent an agent, whole, and any command recipe or result table you may need again word for word (write it as a .md file in /h/.local/state/forward-compaction/shop/s1/storage/, then storage.add its name and description); load_files only what the next step reads, a long file by its line range. An unfinished step goes in remaining and next: a frontier needs no finished step. ${END}`,
+    expect(nudgeText({ tokens: 55_400, notice: 4, storage: '/h/.local/state/handoff-compaction/shop/s1/storage' })).toBe(
+      `handoff-compaction: context 55k. Compact now: your next call is ${TOOL} with objective, next and what the rest of the work needs added to orders, decisions, done, remaining and findings; what only a later step reads goes in storage, and so does every brief you sent an agent, whole, and any command recipe or result table you may need again word for word (write it as a .md file in /h/.local/state/handoff-compaction/shop/s1/storage/, then storage.add its name and description); load_files only what the next step reads, a long file by its line range. An unfinished step goes in remaining and next: a frontier needs no finished step. ${END}`,
     );
   });
 
   it('names the registered tool, so a -dev copy is called by its own name', () => {
     expect(nudgeText({ tokens: 213_000, tool: DEV_TOOL, notice: 4 })).toBe(
-      `forward-compaction: context 213k. Compact now: your next call is ${DEV_TOOL} ${ARGS}. An unfinished step goes in remaining and next: a frontier needs no finished step. Only if ${DEV_TOOL} is missing from your tools, carry on without it.`,
+      `handoff-compaction: context 213k. Compact now: your next call is ${DEV_TOOL} ${ARGS}. An unfinished step goes in remaining and next: a frontier needs no finished step. Only if ${DEV_TOOL} is missing from your tools, carry on without it.`,
     );
   });
 });
@@ -107,13 +107,13 @@ describe('nudgeText (R29)', () => {
 describe('finishText', () => {
   it('tells main, with the exact text, to compact when the whole work is finished, before the final report', () => {
     expect(finishText({ tokens: 126_800 })).toBe(
-      'forward-compaction: context 127k. Nothing to do yet. When the whole work is finished, call mcp__forward-compaction__forward_compaction with your final report passed as reply, so the user\'s reply meets a small context: the finished steps removed from remaining, what the next turn needs added to done and findings, and next naming what follows the report. The call delivers the report as your final message and ends the turn. Only if mcp__forward-compaction__forward_compaction is missing from your tools, carry on without it.',
+      'handoff-compaction: context 127k. Nothing to do yet. When the whole work is finished, call mcp__handoff-compaction__handoff_compaction with your final report passed as reply, so the user\'s reply meets a small context: the finished steps removed from remaining, what the next turn needs added to done and findings, and next naming what follows the report. The call delivers the report as your final message and ends the turn. Only if mcp__handoff-compaction__handoff_compaction is missing from your tools, carry on without it.',
     );
   });
 
   it('names the registered tool', () => {
     expect(finishText({ tokens: 100_000, tool: DEV_TOOL })).toBe(
-      `forward-compaction: context 100k. Nothing to do yet. When the whole work is finished, call ${DEV_TOOL} with your final report passed as reply, so the user's reply meets a small context: the finished steps removed from remaining, what the next turn needs added to done and findings, and next naming what follows the report. The call delivers the report as your final message and ends the turn. Only if ${DEV_TOOL} is missing from your tools, carry on without it.`,
+      `handoff-compaction: context 100k. Nothing to do yet. When the whole work is finished, call ${DEV_TOOL} with your final report passed as reply, so the user's reply meets a small context: the finished steps removed from remaining, what the next turn needs added to done and findings, and next naming what follows the report. The call delivers the report as your final message and ends the turn. Only if ${DEV_TOOL} is missing from your tools, carry on without it.`,
     );
   });
 });
@@ -132,7 +132,7 @@ describe('noticeFor', () => {
 
   it('sends the finish notice once to a party with a finish start, and none to one without', () => {
     const parties = new Parties();
-    const text = 'forward-compaction: context 120k. Nothing to do yet. When the whole work is finished, call mcp__forward-compaction__forward_compaction with your final report passed as reply, so the user\'s reply meets a small context: the finished steps removed from remaining, what the next turn needs added to done and findings, and next naming what follows the report. The call delivers the report as your final message and ends the turn. Only if mcp__forward-compaction__forward_compaction is missing from your tools, carry on without it.';
+    const text = 'handoff-compaction: context 120k. Nothing to do yet. When the whole work is finished, call mcp__handoff-compaction__handoff_compaction with your final report passed as reply, so the user\'s reply meets a small context: the finished steps removed from remaining, what the next turn needs added to done and findings, and next naming what follows the report. The call delivers the report as your final message and ends the turn. Only if mcp__handoff-compaction__handoff_compaction is missing from your tools, carry on without it.';
     expect(noticeFor(parties, 'main', 120_000, MARKS, ['haiku'])).toEqual({ level: 0, withheld: 'below-start', sent: { row: { event: 'finish-notice', party: 'main', tokens: 120_000, start: 100_000 }, text } });
     expect(noticeFor(parties, 'main', 130_000, MARKS, ['haiku'])).toEqual({ level: 0, withheld: 'below-start' });
     expect(noticeFor(new Parties(), 'agent:a1', 120_000, { start: 150_000, every: 50_000, ceiling: 600_000 }, ['haiku'])).toEqual({ level: 0, withheld: 'below-start' });
@@ -142,12 +142,12 @@ describe('noticeFor', () => {
     const parties = new Parties();
     expect(noticeFor(parties, 'agent:a1', 160_000, MARKS, ['haiku'], DEV_TOOL)).toEqual({
       level: 1,
-      sent: { row: { event: 'nudge', party: 'agent:a1', level: 1, notice: 1, last: false, tokens: 160_000, start: 150_000, every: 50_000 }, text: `forward-compaction: context 160k and increasing. A compaction drops what you have read, so reading done just before one is done twice: once the step in hand has its result saved and checked, and before you read for the next step, call ${DEV_TOOL} ${ARGS}. Skip it if all your work ends within a few calls. Only if ${DEV_TOOL} is missing from your tools, carry on without it.` },
+      sent: { row: { event: 'nudge', party: 'agent:a1', level: 1, notice: 1, last: false, tokens: 160_000, start: 150_000, every: 50_000 }, text: `handoff-compaction: context 160k and increasing. A compaction drops what you have read, so reading done just before one is done twice: once the step in hand has its result saved and checked, and before you read for the next step, call ${DEV_TOOL} ${ARGS}. Skip it if all your work ends within a few calls. Only if ${DEV_TOOL} is missing from your tools, carry on without it.` },
     });
     expect(noticeFor(parties, 'agent:a1', 170_000, MARKS, ['haiku'])).toEqual({ level: 1, withheld: 'not-due' });
     expect(noticeFor(parties, 'agent:a1', 550_000, MARKS, ['haiku'])).toEqual({
       level: 9,
-      sent: { row: { event: 'nudge', party: 'agent:a1', level: 9, notice: 2, last: true, tokens: 550_000, start: 150_000, every: 50_000 }, text: `forward-compaction: ${lastText('550k', ARGS, '600k')} ${END}` },
+      sent: { row: { event: 'nudge', party: 'agent:a1', level: 9, notice: 2, last: true, tokens: 550_000, start: 150_000, every: 50_000 }, text: `handoff-compaction: ${lastText('550k', ARGS, '600k')} ${END}` },
     });
   });
 
@@ -159,7 +159,7 @@ describe('noticeFor', () => {
     expect([at(42_000), at(101_999)]).toEqual([{ level: 0, withheld: 'below-start' }, { level: 0, withheld: 'below-start' }]);
     expect(at(102_000)).toEqual({
       level: 1,
-      sent: { row: { event: 'nudge', party: 'agent:a1', level: 1, notice: 1, last: false, tokens: 102_000, start: 102_000, every: 15_000 }, text: `forward-compaction: context 102k and increasing. A compaction drops what you have read, so reading done just before one is done twice: once the step in hand has its result saved and checked, and before you read for the next step, call ${TOOL} ${ARGS}. Skip it if all your work ends within a few calls. ${END}` },
+      sent: { row: { event: 'nudge', party: 'agent:a1', level: 1, notice: 1, last: false, tokens: 102_000, start: 102_000, every: 15_000 }, text: `handoff-compaction: context 102k and increasing. A compaction drops what you have read, so reading done just before one is done twice: once the step in hand has its result saved and checked, and before you read for the next step, call ${TOOL} ${ARGS}. Skip it if all your work ends within a few calls. ${END}` },
     });
     parties.installed('agent:a1');
     expect([at(45_000), at(52_000), at(111_999)]).toEqual([{ level: 0, withheld: 'below-start' }, { level: 0, withheld: 'below-start' }, { level: 0, withheld: 'below-start' }]);
@@ -175,8 +175,8 @@ describe('noticeFor', () => {
     held.objective = 'Fix the parser';
     held.lists.orders.items.push({ id: 1, text: 'no new dependencies' });
     parties.get('main').held = held;
-    expect(noticeFor(parties, 'main', 160_000, MARKS, ['haiku'])?.sent?.text).toBe(`forward-compaction: context 160k and increasing. A compaction drops what you have read, so reading done just before one is done twice: once the step in hand has its result saved and checked, and before you read for the next step, call ${TOOL} ${CHANGED}. ${FINISH} ${END}`);
-    expect(noticeFor(parties, 'main', 210_000, MARKS, ['haiku'])?.sent?.text).toBe(`forward-compaction: context 210k, and every request re-sends all of it. As soon as the step in hand has its result saved and checked, and before any reading for the next step, call ${TOOL} ${CHANGED}. ${FINISH} ${END}`);
+    expect(noticeFor(parties, 'main', 160_000, MARKS, ['haiku'])?.sent?.text).toBe(`handoff-compaction: context 160k and increasing. A compaction drops what you have read, so reading done just before one is done twice: once the step in hand has its result saved and checked, and before you read for the next step, call ${TOOL} ${CHANGED}. ${FINISH} ${END}`);
+    expect(noticeFor(parties, 'main', 210_000, MARKS, ['haiku'])?.sent?.text).toBe(`handoff-compaction: context 210k, and every request re-sends all of it. As soon as the step in hand has its result saved and checked, and before any reading for the next step, call ${TOOL} ${CHANGED}. ${FINISH} ${END}`);
   });
 });
 

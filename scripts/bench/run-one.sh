@@ -58,7 +58,7 @@ node -e '
   const settings = {
     autoCompactEnabled: true, autoMemoryEnabled: false, autoContinueAtUsageLimit: false,
     env: { DISABLE_AUTOUPDATER: "1", CLAUDE_CODE_ENABLE_FUNCTION_HOOKS: "1", CLAUDE_CODE_AUTO_COMPACT_WINDOW: window, PLUGIN_LOG_DIR: logs },
-    permissions: { allow: ["Read", "Write", "Edit", "Glob", "Grep", "Bash", "Skill", "Agent", "mcp__forward-compaction__*"], defaultMode: "dontAsk" },
+    permissions: { allow: ["Read", "Write", "Edit", "Glob", "Grep", "Bash", "Skill", "Agent", "mcp__handoff-compaction__*"], defaultMode: "dontAsk" },
     hooks: { Stop: [{ hooks: [{ type: "command", command: `date +%s%3N >> ${JSON.stringify(stops)}` }] }] },
   };
   require("fs").writeFileSync(out, JSON.stringify(settings, null, 2) + "\n");
@@ -73,7 +73,7 @@ for _ in $(seq 1 50); do [ -s "$dir/otel.port" ] && break; sleep 0.2; done
 [ -s "$dir/otel.port" ] || { echo "run-one: the OTLP receiver never wrote its port" >&2; kill "$otlp_pid"; exit 1; }
 kill_chat() { tmux -L "$sock" kill-server 2>/dev/null || true; kill "$otlp_pid" 2>/dev/null || true; }
 trap kill_chat EXIT
-# The launch environment is built from nothing: no FORWARD_COMPACTION_* or other variable of the host reaches it.
+# The launch environment is built from nothing: no HANDOFF_COMPACTION_* or other variable of the host reaches it.
 {
   echo '#!/usr/bin/env bash'
   printf 'cd %q\n' "$ws"
@@ -105,7 +105,7 @@ sleep 3
 
 transcript() { find -L "$config/projects/" -name "$sid.jsonl" 2>/dev/null | head -1; }
 # Whether main's decision log holds an installed frontier (a compact row with decision install).
-installed() { cat "$dir"/logs/forward-compaction/decisions/*.jsonl 2>/dev/null | grep '"event":"compact"' | grep '"party":"main"' | grep -q '"decision":"install"'; }
+installed() { cat "$dir"/logs/handoff-compaction/decisions/*.jsonl 2>/dev/null | grep '"event":"compact"' | grep '"party":"main"' | grep -q '"decision":"install"'; }
 # Seconds since main's transcript or any of its agents' transcripts last changed: a background agent still at work
 # keeps the turn open, so its notification's own turn ends before the next prompt is typed.
 quiet_s() {

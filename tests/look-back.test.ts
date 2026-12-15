@@ -7,7 +7,7 @@ import { join } from 'node:path';
 // A missing new module is an assertion red, not a transform/build-error red.
 let back: Record<string, any>;
 beforeAll(async () => {
-  const source = '../plugins/forward-compaction/src/look-back.ts';
+  const source = '../plugins/handoff-compaction/src/look-back.ts';
   try { back = await import(/* @vite-ignore */ source); }
   catch (error) { back = { importError: String(error) }; }
 });
@@ -181,13 +181,13 @@ describe('look_back readable transcript entries (R4)', () => {
     const [e] = entries('4:{"type":"attachment","attachment":{"type":"file","content":{"file":{"content":"needle"}}}}');
     expect(e).toMatchObject({ kind: 'attachment file raw', text: '{"type":"file","content":{"file":{"content":"needle"}}}', warnings: [] });
   });
-  it("ranks the party's own forward_compaction call below every other hit", () => {
+  it("ranks the party's own handoff_compaction call below every other hit", () => {
     const found = entries([
       row(3, [text('the needle as the user said it')]),
-      row(5, [{ type: 'tool_use', id: 'f1', name: 'mcp__forward-compaction__forward_compaction', input: { next: 'needle' } }], 'assistant'),
+      row(5, [{ type: 'tool_use', id: 'f1', name: 'mcp__handoff-compaction__handoff_compaction', input: { next: 'needle' } }], 'assistant'),
       row(6, [{ type: 'tool_result', tool_use_id: 'f1', content: 'Frontier stored: needle' }]),
     ].join('\n'));
-    const out = api('searchResults')(found, ['needle'], 9, api('toolNames')(found), 'mcp__forward-compaction__forward_compaction');
+    const out = api('searchResults')(found, ['needle'], 9, api('toolNames')(found), 'mcp__handoff-compaction__handoff_compaction');
     expect(out.text.split('\n\n').map((hit: string) => hit.split('  ')[0])).toEqual(['#3', '#6', '#5']);
   });
   it('resolves result tool names through ids and explicitly labels an unavailable name', () => {

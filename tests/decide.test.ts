@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { contextTokens, readingTokens, decide, knownTrigger, replyStep, turnEndDoor, type DecideInput } from '../plugins/forward-compaction/src/decide.ts';
+import { contextTokens, readingTokens, decide, knownTrigger, replyStep, turnEndDoor, type DecideInput } from '../plugins/handoff-compaction/src/decide.ts';
 
 const base: DecideInput = { trigger: 'auto', party: 'main', stored: false, tokens: 80_000, ceiling: 100_000, reactive: false, ceilingNative: false, label: 'main' };
 const ask = (patch: Partial<DecideInput>) => decide({ ...base, ...patch });
@@ -24,7 +24,7 @@ describe('decide: manual and precompute (C1, C2, R25)', () => {
     ['option off, main idle, nothing stored', { mainFork: false, idle: true, stored: false }, native],
     ['option on, idle, a sub-agent', { mainFork: true, idle: true, party: 'subagent' as const }, native],
     ['option on, idle, main on an ignored model', { mainFork: true, idle: true, ignored: true }, native],
-  ])('C1 under FORWARD_COMPACTION_MAIN_FORK: %s', (_name, patch, want) => {
+  ])('C1 under HANDOFF_COMPACTION_MAIN_FORK: %s', (_name, patch, want) => {
     expect(ask({ trigger: 'manual', ...patch })).toEqual(want);
   });
 
@@ -35,7 +35,7 @@ describe('decide: manual and precompute (C1, C2, R25)', () => {
   it('C2 skips a precompute for every party', () => {
     for (const party of ['main', 'subagent', 'foreign'] as const) {
       const action = ask({ trigger: 'precompute', party, stored: true });
-      expect(action).toMatchObject({ action: 'skip', decision: 'skip', why: 'precompute', reason: 'forward-compaction: precompute is never used' });
+      expect(action).toMatchObject({ action: 'skip', decision: 'skip', why: 'precompute', reason: 'handoff-compaction: precompute is never used' });
     }
   });
 });
@@ -73,7 +73,7 @@ describe('decide: automatic ask (C6-C10, R26-R28)', () => {
   });
 
   it('C7 holds one automatic ask for a stored call that waits, and installs it at a plugin request or when the request was too long', () => {
-    const held = { action: 'skip', decision: 'skip', why: 'unfinished', reason: "forward-compaction: holding Claude Code's compaction for main for one request: its forward_compaction call arrived broken or without its objective or next, and its next request can send the rest" };
+    const held = { action: 'skip', decision: 'skip', why: 'unfinished', reason: "handoff-compaction: holding Claude Code's compaction for main for one request: its handoff_compaction call arrived broken or without its objective or next, and its next request can send the rest" };
     for (const party of ['main', 'subagent'] as const) expect(ask({ party, stored: true, waits: true, tokens: 201_373 })).toEqual(held);
     expect(ask({ stored: true, waits: true, reactive: true })).toEqual({ action: 'install', decision: 'install', why: 'stored' });
     expect(ask({ trigger: 'plugin', party: 'main', stored: true, waits: true })).toEqual({ action: 'install', decision: 'install', why: 'stored' });
@@ -96,10 +96,10 @@ describe('decide: automatic ask (C6-C10, R26-R28)', () => {
       action: 'skip',
       decision: 'skip',
       why: 'waiting',
-      reason: "forward-compaction: holding Claude Code's compaction for main until its frontier is stored or the ceiling is reached",
+      reason: "handoff-compaction: holding Claude Code's compaction for main until its frontier is stored or the ceiling is reached",
     });
     expect(skip).not.toHaveProperty('nudge');
-    expect(ask({ party: 'subagent', label: 'general-purpose a1b2c3', tokens: 70_000 })).toMatchObject({ reason: "forward-compaction: holding Claude Code's compaction for general-purpose a1b2c3 until its frontier is stored or the ceiling is reached" });
+    expect(ask({ party: 'subagent', label: 'general-purpose a1b2c3', tokens: 70_000 })).toMatchObject({ reason: "handoff-compaction: holding Claude Code's compaction for general-purpose a1b2c3 until its frontier is stored or the ceiling is reached" });
     expect(ask({ tokens: 99_999 }).action).toBe('skip');
   });
 
@@ -118,13 +118,13 @@ describe('decide: automatic ask (C6-C10, R26-R28)', () => {
 
   it('C9 holds a sub-agent whose window is not known past the ceiling, as waiting; a request too long stays mechanical', () => {
     expect(ask({ party: 'subagent', tokens: 189_000, ceiling: 120_000, windowUnknown: true, label: 'code-builder a55986' })).toEqual({
-      action: 'skip', decision: 'skip', why: 'waiting', reason: "forward-compaction: holding Claude Code's compaction for code-builder a55986 until its frontier is stored or the ceiling is reached",
+      action: 'skip', decision: 'skip', why: 'waiting', reason: "handoff-compaction: holding Claude Code's compaction for code-builder a55986 until its frontier is stored or the ceiling is reached",
     });
     expect(ask({ party: 'subagent', tokens: 189_000, ceiling: 120_000, windowUnknown: true, reactive: true })).toMatchObject({ action: 'mechanical', why: 'reactive' });
     expect(ask({ party: 'subagent', tokens: 189_000, ceiling: 120_000, windowUnknown: true, stored: true })).toMatchObject({ action: 'install' });
   });
 
-  it('C10 leaves it to Claude Code at the ceiling when FORWARD_COMPACTION_CEILING_NATIVE is on', () => {
+  it('C10 leaves it to Claude Code at the ceiling when HANDOFF_COMPACTION_CEILING_NATIVE is on', () => {
     expect(ask({ tokens: 100_000, ceilingNative: true })).toMatchObject({ action: 'next', decision: 'native', why: 'ceiling' });
   });
 
@@ -197,7 +197,7 @@ describe('decide: ignored model (Ignored models)', () => {
   it("holds an ignored party's automatic ask as ignored-model, a Haiku sub-agent asked at 64k included, never passing it to Claude Code", () => {
     for (const party of ['main', 'subagent'] as const) {
       for (const state of [{}, { tokens: 64_000, ceiling: 160_000 }, { tokens: undefined, ceiling: 160_000 }]) {
-        expect(decide({ trigger: 'auto', party, ignored: true, label: 'x', ...state })).toEqual({ action: 'skip', decision: 'skip', why: 'ignored-model', reason: "forward-compaction: holding Claude Code's compaction for x: its model is on the ignore list, so Claude Code's own summary compacts it at its ceiling" });
+        expect(decide({ trigger: 'auto', party, ignored: true, label: 'x', ...state })).toEqual({ action: 'skip', decision: 'skip', why: 'ignored-model', reason: "handoff-compaction: holding Claude Code's compaction for x: its model is on the ignore list, so Claude Code's own summary compacts it at its ceiling" });
       }
     }
   });
@@ -212,7 +212,7 @@ describe('decide: ignored model (Ignored models)', () => {
       ['sub-agent past its ceiling', { trigger: 'auto', party: 'subagent', ignored: true, tokens: 170_000, ceiling: 160_000 }, { action: 'next', decision: 'native', why: 'ceiling' }],
       ['native flag on', { trigger: 'auto', party: 'subagent', ignored: true, tokens: 170_000, ceiling: 160_000, ceilingNative: true }, { action: 'next', decision: 'native', why: 'ceiling' }],
       ['reactive', { trigger: 'auto', party: 'subagent', ignored: true, tokens: 64_000, ceiling: 160_000, reactive: true }, { action: 'next', decision: 'native', why: 'reactive' }],
-      ['one below', { trigger: 'auto', party: 'main', ignored: true, tokens: 249_999, ceiling: 250_000, label: 'x' }, { action: 'skip', decision: 'skip', why: 'ignored-model', reason: "forward-compaction: holding Claude Code's compaction for x: its model is on the ignore list, so Claude Code's own summary compacts it at its ceiling" }],
+      ['one below', { trigger: 'auto', party: 'main', ignored: true, tokens: 249_999, ceiling: 250_000, label: 'x' }, { action: 'skip', decision: 'skip', why: 'ignored-model', reason: "handoff-compaction: holding Claude Code's compaction for x: its model is on the ignore list, so Claude Code's own summary compacts it at its ceiling" }],
       ['managed at its ceiling stays mechanical', { trigger: 'auto', party: 'main', tokens: 250_000, ceiling: 250_000 }, { action: 'mechanical', decision: 'mechanical', why: 'ceiling' }],
     ];
     for (const [name, input, want] of cases) expect([name, decide(input)]).toEqual([name, want]);
@@ -227,7 +227,7 @@ describe('decide: ignored model (Ignored models)', () => {
 describe('decide: no reading', () => {
   it('holds an automatic ask from a party with no reading and nothing stored as no-reading, the next reading deciding', () => {
     for (const party of ['main', 'subagent'] as const) {
-      expect(decide({ trigger: 'auto', party, ceiling: 120_000, label: 'x' })).toEqual({ action: 'skip', decision: 'skip', why: 'no-reading', reason: "forward-compaction: holding Claude Code's compaction for x: it has no reading yet, and its next reading decides" });
+      expect(decide({ trigger: 'auto', party, ceiling: 120_000, label: 'x' })).toEqual({ action: 'skip', decision: 'skip', why: 'no-reading', reason: "handoff-compaction: holding Claude Code's compaction for x: it has no reading yet, and its next reading decides" });
     }
   });
 

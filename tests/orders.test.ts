@@ -3,9 +3,9 @@ import { tmpdir } from 'node:os';
 import { basename, join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { fakeEngine, typePrompt, usage, type FileEntry, type Script } from './fakes/engine.ts';
-import { keptOrders, ORDERS_HEADING, ordersSection } from '../plugins/forward-compaction/src/orders.ts';
-import type { BuiltMessage, WakeMessage } from '../plugins/forward-compaction/src/kept.ts';
-import { buildWake, mechanicalWake, type WakeFacts } from '../plugins/forward-compaction/src/wake.ts';
+import { keptOrders, ORDERS_HEADING, ordersSection } from '../plugins/handoff-compaction/src/orders.ts';
+import type { BuiltMessage, WakeMessage } from '../plugins/handoff-compaction/src/kept.ts';
+import { buildWake, mechanicalWake, type WakeFacts } from '../plugins/handoff-compaction/src/wake.ts';
 
 // Standing orders: a numbered list the model adds to and removes from by number, shown above everything else in every
 // wake. An order stays until a call removes it: a call that leaves orders out changes nothing.
@@ -29,7 +29,7 @@ describe('keptOrders: what the previous build kept in $.state', () => {
 
 describe('the wake renders the standing orders above everything', () => {
   type Msg = WakeMessage & { handle: string };
-  const call: Msg = { role: 'assistant', text: 'compacting', toolUses: [{ tool_use_id: 't9', tool: 'mcp__forward-compaction__forward_compaction', input: {} }], handle: 'h1' };
+  const call: Msg = { role: 'assistant', text: 'compacting', toolUses: [{ tool_use_id: 't9', tool: 'mcp__handoff-compaction__handoff_compaction', input: {} }], handle: 'h1' };
   const answer: Msg = { role: 'user', text: '', toolUses: [], toolResults: [{ tool_use_id: 't9', text: 'Frontier stored' }], handle: 'h2' };
   const facts: WakeFacts = { user: [{ at: Date.UTC(2026, 9, 27, 14, 53), text: 'Alright, do not spawn more' }], notices: [], received: [], skills: [], unattributedSkills: [] };
   const shared = { messages: [call, answer], party: 'main' as const, tokens: 41_000, askPoint: 63_000, now: 0, charsPerToken: 3.5, facts: () => facts };
@@ -41,11 +41,11 @@ describe('the wake renders the standing orders above everything', () => {
     const sections = f.split('\n\n').filter((s) => s.startsWith('## '));
     expect(sections[0]).toBe(`## Standing orders — each binds until the user lifts it or the objective it was given for is reached\n[1] ${ORDER}\n[3] never force-push`);
     expect(f.indexOf(ORDERS_HEADING)).toBeLessThan(f.indexOf("## The user's messages"));
-    expect((wake.messages[1] as BuiltMessage).text.split('\n')[0]).toBe('[forward-compaction: frontier] Below is your frontier as forward-compaction holds it: continue from its ## Next, within the standing orders above. When a notice next asks for a forward_compaction call, send only changes, by item number; whatever you leave out stays.');
+    expect((wake.messages[1] as BuiltMessage).text.split('\n')[0]).toBe('[handoff-compaction: frontier] Below is your frontier as handoff-compaction holds it: continue from its ## Next, within the standing orders above. When a notice next asks for a handoff_compaction call, send only changes, by item number; whatever you leave out stays.');
     expect(wake.sizes[0]).toEqual({ section: ORDERS_HEADING, chars: sections[0]!.length });
     const aged = buildWake({ ...shared, toolUseId: 't9', frontier: '## Next\nround 2', rounds: 2, orders: [orders[0]!, { ...orders[1]!, round: 2 }] });
     expect(sectionOf((aged.messages[0] as BuiltMessage).text, ORDERS_HEADING)).toBe(`${ORDERS_HEADING}\n[1] ${ORDER} [2 rounds unchanged]\n[3] never force-push`);
-    expect((aged.messages[1] as BuiltMessage).text.split('\n')[0]).toBe('[forward-compaction: frontier] Below is your frontier as forward-compaction holds it: continue from its ## Next, within the standing orders above. When a notice next asks for a forward_compaction call, send only changes, by item number; whatever you leave out stays. An item tagged [N rounds unchanged] has passed N compactions with no change: keep it only while it is still true and still needed, and a standing order while it binds.');
+    expect((aged.messages[1] as BuiltMessage).text.split('\n')[0]).toBe('[handoff-compaction: frontier] Below is your frontier as handoff-compaction holds it: continue from its ## Next, within the standing orders above. When a notice next asks for a handoff_compaction call, send only changes, by item number; whatever you leave out stays. An item tagged [N rounds unchanged] has passed N compactions with no change: keep it only while it is still true and still needed, and a standing order while it binds.');
   });
 
   it('carries them whole whatever the budget, and the mechanical wake carries them the same way', () => {
@@ -60,9 +60,9 @@ describe('the wake renders the standing orders above everything', () => {
   it('has no section and no clause with no orders', () => {
     expect(ordersSection([])).toBeUndefined();
     const wake = buildWake({ ...shared, toolUseId: 't9', frontier: 'h', orders: [] });
-    expect((wake.messages[0] as BuiltMessage).text.split('\n\n')[0]).toMatch(/^\[forward-compaction: facts\]/);
+    expect((wake.messages[0] as BuiltMessage).text.split('\n\n')[0]).toMatch(/^\[handoff-compaction: facts\]/);
     expect(sectionOf((wake.messages[0] as BuiltMessage).text, '## Standing orders')).toBeUndefined();
-    expect((wake.messages[1] as BuiltMessage).text.split('\n')[0]).toBe('[forward-compaction: frontier] Below is your frontier as forward-compaction holds it: continue from its ## Next. When a notice next asks for a forward_compaction call, send only changes, by item number; whatever you leave out stays.');
+    expect((wake.messages[1] as BuiltMessage).text.split('\n')[0]).toBe('[handoff-compaction: frontier] Below is your frontier as handoff-compaction holds it: continue from its ## Next. When a notice next asks for a handoff_compaction call, send only changes, by item number; whatever you leave out stays.');
   });
 });
 
@@ -77,12 +77,12 @@ afterEach(() => {
   }
 });
 
-const FORWARD = 'mcp__forward-compaction__forward_compaction';
+const FORWARD = 'mcp__handoff-compaction__handoff_compaction';
 const FIRST = { objective: 'finish the round', next: 'wait for the chats', done: { add: ['round 1'] }, remaining: { add: ['round 2'] } };
 /** The fake clock's time at every call (`begin`), as an item's `added` stores it. */
 const ADDED = '2026-10-27T14:53:00.000Z';
 async function begin(script: Script = {}): Promise<Fake> {
-  const env = { CLAUDE_CODE_AUTO_COMPACT_WINDOW: '100000', FORWARD_COMPACTION_MAIN_CEILING: '120000', FORWARD_COMPACTION_MAIN_NUDGE_START: '30000', FORWARD_COMPACTION_MAIN_NUDGE_EVERY: '10000', ...script.env };
+  const env = { CLAUDE_CODE_AUTO_COMPACT_WINDOW: '100000', HANDOFF_COMPACTION_MAIN_CEILING: '120000', HANDOFF_COMPACTION_MAIN_NUDGE_START: '30000', HANDOFF_COMPACTION_MAIN_NUDGE_EVERY: '10000', ...script.env };
   const f = fakeEngine({ window: 1_000_000, now: Date.UTC(2026, 9, 27, 14, 53), ...script, env });
   fakes.push(f);
   await f.dispatch('session.start', { reason: 'startup' }, async () => ({}));
@@ -104,7 +104,7 @@ const ask = (f: Fake, messages: unknown[], trigger = 'auto') => f.dispatch('sess
 const ordersIn = async (f: Fake, id: string): Promise<string | undefined> => sectionOf((await ask(f, transcript(id))).messages[0].text, ORDERS_HEADING);
 async function rows(f: Fake): Promise<Record<string, unknown>[]> {
   await f.dispatch('session.end', { reason: 'other' }, async () => ({}));
-  const dir = join(f.home, '.local/state/forward-compaction/logs/decisions');
+  const dir = join(f.home, '.local/state/handoff-compaction/logs/decisions');
   return readdirSync(dir).filter((n) => n.endsWith('.jsonl')).flatMap((n) => readFileSync(join(dir, n), 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l)));
 }
 
@@ -141,14 +141,14 @@ describe('the standing orders and the other lists, through the hooks and their f
     expect(await ask(f, transcript('tu-a'), 'manual')).toEqual({ skip: 'native ran' });
     await step(f, 125_000);
     const mech = await ask(f, transcript('tu-x'));
-    expect(mech.messages[1].text).toMatch(/^\[forward-compaction: no frontier written by the model\]/);
+    expect(mech.messages[1].text).toMatch(/^\[handoff-compaction: no frontier written by the model\]/);
     expect(sectionOf(mech.messages[0].text, ORDERS_HEADING)).toBe(`${ORDERS_HEADING}\n[1] ${ORDER}`);
   });
 
   it('keeps every number and stored file across a restart, read back from its files, with each value that left in its history', async () => {
     const home = mkdtempSync(join(tmpdir(), 'fc-orders-'));
     const files: Record<string, FileEntry> = {};
-    const root = join(home, '.local/state/forward-compaction', basename(home), 'session-1');
+    const root = join(home, '.local/state/handoff-compaction', basename(home), 'session-1');
     const before = await begin({ home, files });
     expect((await call(before, 'tu-a', { ...FIRST, orders: { add: [ORDER] }, remaining: { add: ['round 2', 'round 3', 'round 4'] } })).slice(0, 5)).toEqual(['objective set', 'Added to orders: [1]', 'Added to done: [1]', 'Added to remaining: [1], [2], [3]', 'next set']);
     expect((await call(before, 'tu-b', { done: { add: ['round 2'] }, remaining: { remove: [1], edit: [{ id: 2, text: 'round 3, twice' }], add: ['round 5'] }, storage: { add: [{ name: 'API Survey', description: 'the API survey', value: '# s' }] } })).slice(0, 6)).toEqual(['Added to done: [2]', 'Added to remaining: [4]', 'Removed from remaining: [1] round 2', 'Edited in remaining: [2], was: round 3', `next kept: ${FIRST.next}`, 'Stored api-survey.md (3 characters)']);
@@ -171,7 +171,7 @@ describe('the standing orders and the other lists, through the hooks and their f
     let failing = true;
     const files: Record<string, FileEntry> = {};
     const f = await begin({ files, writeError: (path) => (failing && path.includes('/frontier.json') ? 'EACCES: permission denied' : undefined) });
-    const root = join(f.home, '.local/state/forward-compaction', basename(f.home), 'session-1');
+    const root = join(f.home, '.local/state/handoff-compaction', basename(f.home), 'session-1');
     expect((await call(f, 'tu-a', FIRST)).slice(4, 5)).toEqual(['Not saved to disk yet: your frontier (EACCES: permission denied); it is held and saved again at your next call.']);
     expect(Object.keys(files).filter((path) => path.includes('/frontier.json'))).toEqual([]);
     expect(f.texts()).toEqual([`writing ${root}/frontier.json failed: EACCES: permission denied; the change is held in memory and written again at the next call`]);
@@ -184,7 +184,7 @@ describe('the standing orders and the other lists, through the hooks and their f
   it('applies two calls sent in one response one after the other, the second on the first', async () => {
     const files: Record<string, FileEntry> = {};
     const f = await begin({ files });
-    const root = join(f.home, '.local/state/forward-compaction', basename(f.home), 'session-1');
+    const root = join(f.home, '.local/state/handoff-compaction', basename(f.home), 'session-1');
     const [a, b] = await Promise.all([call(f, 'tu-a', { ...FIRST, storage: { add: [{ name: 'survey', description: 'the survey', value: 'v' }] } }), call(f, 'tu-b', { done: { add: ['round 2'] } })]);
     expect([a.slice(0, 5), b.slice(0, 2)]).toEqual([['objective set', 'Added to done: [1]', 'Added to remaining: [1]', 'next set', 'Stored survey.md (1 characters)'], ['Added to done: [2]', `next kept: ${FIRST.next}`]]);
     expect(JSON.parse(files[`${root}/frontier.json`]?.content ?? 'null').done).toEqual({ next_id: 3, items: [{ id: 1, text: 'round 1', added: ADDED }, { id: 2, text: 'round 2', added: ADDED }] });
@@ -192,8 +192,8 @@ describe('the standing orders and the other lists, through the hooks and their f
 
   it('splits done past its cap: the newest items in the wake, the earlier ones whole in done-earlier.md named there and in the result, each edited or removed by number, none leaving the file before the party has read a wake that shows it, and every added time on disk alone', async () => {
     const files: Record<string, FileEntry> = {};
-    const f = await begin({ files, env: { FORWARD_COMPACTION_DONE_MAX_CHARS: '20' } });
-    const root = join(f.home, '.local/state/forward-compaction', basename(f.home), 'session-1'), path = `${root}/done-earlier.md`, record = `${root}/done-earlier.json`;
+    const f = await begin({ files, env: { HANDOFF_COMPACTION_DONE_MAX_CHARS: '20' } });
+    const root = join(f.home, '.local/state/handoff-compaction', basename(f.home), 'session-1'), path = `${root}/done-earlier.md`, record = `${root}/done-earlier.json`;
     const rest = 'finished work like the items below, edited or removed by number like them. Read the file when a step or the final report may rest on one.';
     f.advance(90_000); // the items' time, apart from the session's start a wake's facts name
     const at = '2026-10-27T14:54:30.000Z';
@@ -235,8 +235,8 @@ describe('the standing orders and the other lists, through the hooks and their f
   it('shows the whole done list, says nothing to the model and logs the failure when done-earlier.md cannot be written, and writes it at the next call', async () => {
     let failing = true;
     const files: Record<string, FileEntry> = {};
-    const f = await begin({ files, env: { FORWARD_COMPACTION_DONE_MAX_CHARS: '20' }, writeError: (path) => (failing && path.endsWith('/done-earlier.md') ? `ENOSPC: no space left on device, open '${path}'` : undefined) });
-    const root = join(f.home, '.local/state/forward-compaction', basename(f.home), 'session-1'), path = `${root}/done-earlier.md`;
+    const f = await begin({ files, env: { HANDOFF_COMPACTION_DONE_MAX_CHARS: '20' }, writeError: (path) => (failing && path.endsWith('/done-earlier.md') ? `ENOSPC: no space left on device, open '${path}'` : undefined) });
+    const root = join(f.home, '.local/state/handoff-compaction', basename(f.home), 'session-1'), path = `${root}/done-earlier.md`;
     const first = await call(f, 'tu-a', { ...FIRST, done: { add: ['round 1 merged', 'round 2 merged', 'round 3 merged'] } });
     expect(first.slice(0, -2)).toEqual(['objective set', 'Added to done: [1], [2], [3]', 'Added to remaining: [1]', 'next set', 'Frontier: 83 characters in 4 items (done 3, remaining 1)', 'Storage: none']);
     expect(sectionOf((await ask(f, transcript('tu-a'))).messages[1].text, '## Done')).toBe('## Done\n[1] round 1 merged\n[2] round 2 merged\n[3] round 3 merged');
@@ -250,7 +250,7 @@ describe('the standing orders and the other lists, through the hooks and their f
 
   it("loads the frontier from its files and applies the call though the session state cannot be read", async () => {
     const home = mkdtempSync(join(tmpdir(), 'fc-orders-'));
-    const root = join(home, '.local/state/forward-compaction', basename(home), 'session-1');
+    const root = join(home, '.local/state/handoff-compaction', basename(home), 'session-1');
     const files: Record<string, FileEntry> = { [`${root}/orders.json`]: { content: JSON.stringify({ next_id: 2, items: [{ id: 1, text: ORDER }] }) } };
     class Down extends Map<string, { value: unknown; version: number }> {
       override get(key: string) {
@@ -265,7 +265,7 @@ describe('the standing orders and the other lists, through the hooks and their f
   });
 
   it("numbers the previous build's remembered orders as the party's first, when it has no orders file", async () => {
-    const state = new Map([[JSON.stringify({ plugin: 'forward-compaction', key: 'orders', id: 'session-1/main' }), { value: [{ order: ORDER, at: '2026-10-27T14:53:00.000Z' }], version: 1 }]]);
+    const state = new Map([[JSON.stringify({ plugin: 'handoff-compaction', key: 'orders', id: 'session-1/main' }), { value: [{ order: ORDER, at: '2026-10-27T14:53:00.000Z' }], version: 1 }]]);
     const f = await begin({ state });
     expect((await call(f, 'tu-a', FIRST)).slice(0, 4)).toEqual(['objective set', 'Added to done: [1]', 'Added to remaining: [1]', 'next set']);
     expect(await ordersIn(f, 'tu-a')).toBe(`${ORDERS_HEADING}\n[1] ${ORDER}`);

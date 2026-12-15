@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from 'vitest';
-import { briefFiles, readBriefFiles } from '../plugins/forward-compaction/src/brief-files.ts';
+import { briefFiles, readBriefFiles } from '../plugins/handoff-compaction/src/brief-files.ts';
 import { A1, begin, cleanup, spawn, step, store, transcript } from './fakes/session.ts';
 
 afterEach(cleanup);

@@ -3,7 +3,7 @@ import { mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from
 import { tmpdir } from 'node:os';
 import { basename, join } from 'node:path';
 import { fakeEngine, typePrompt, usage, type Script } from './fakes/engine.ts';
-import { PROMPT_WORDS_KEPT } from '../plugins/forward-compaction/src/ledger.ts';
+import { PROMPT_WORDS_KEPT } from '../plugins/handoff-compaction/src/ledger.ts';
 import { fromFacts, store, transcript } from './fakes/session.ts';
 
 // The adapter's wiring of session-lifetime facts: a new turn ends the request-too-long inference (D8), the user's
@@ -20,7 +20,7 @@ afterEach(() => {
 });
 
 async function begin(script: Script = {}, reason = 'startup'): Promise<Fake> {
-  const env = { CLAUDE_CODE_AUTO_COMPACT_WINDOW: '100000', FORWARD_COMPACTION_MAIN_CEILING: '120000', FORWARD_COMPACTION_MAIN_NUDGE_START: '30000', FORWARD_COMPACTION_MAIN_NUDGE_EVERY: '10000' };
+  const env = { CLAUDE_CODE_AUTO_COMPACT_WINDOW: '100000', HANDOFF_COMPACTION_MAIN_CEILING: '120000', HANDOFF_COMPACTION_MAIN_NUDGE_START: '30000', HANDOFF_COMPACTION_MAIN_NUDGE_EVERY: '10000' };
   const f = fakeEngine({ window: 1_000_000, ...script, env: { ...env, ...script.env } });
   fakes.push(f);
   await f.dispatch('session.start', { reason }, async () => ({}));
@@ -34,7 +34,7 @@ const messages = [
   { role: 'assistant', text: 'working', toolUses: [], handle: 'h1' },
 ];
 const ask = (f: Fake) => f.dispatch('session.compact', { trigger: 'auto', messages }, async () => ({ skip: 'native ran' }));
-const WAITING = { skip: "forward-compaction: holding Claude Code's compaction for main until its frontier is stored or the ceiling is reached" };
+const WAITING = { skip: "handoff-compaction: holding Claude Code's compaction for main until its frontier is stored or the ceiling is reached" };
 
 describe('a request too long (D8)', () => {
   it('reads a second held ask with no step between as too long inside a turn, but not across a new turn', async () => {
@@ -44,7 +44,7 @@ describe('a request too long (D8)', () => {
     await f.dispatch('turn.start', { text: '', turnId: 't2' }, async () => ({}));
     expect(await ask(f)).toEqual(WAITING);
     const r = await ask(f); // the same turn, no step between: too long, so the mechanical wake
-    expect(r.messages[1].text).toMatch(/^\[forward-compaction: no frontier written by the model\].*Claude Code reported your request too long/);
+    expect(r.messages[1].text).toMatch(/^\[handoff-compaction: no frontier written by the model\].*Claude Code reported your request too long/);
   });
 });
 
@@ -117,7 +117,7 @@ describe('a session across a restart', () => {
     ];
     mkdirSync(join(home, '.claude/projects/p'), { recursive: true });
     writeFileSync(join(home, '.claude/projects/p/session-1.jsonl'), rows.map((r) => JSON.stringify({ parentUuid: null, ...r })).join('\n') + '\n');
-    const files = { [join(home, '.local/state/forward-compaction', basename(home), 'session-1/floor.json')]: { content: '{"floor": 42000, "settled": true}' } }; // the folder the earlier build wrote
+    const files = { [join(home, '.local/state/handoff-compaction', basename(home), 'session-1/floor.json')]: { content: '{"floor": 42000, "settled": true}' } }; // the folder the earlier build wrote
     const f = await begin({ home, files }, 'resume');
     await typePrompt(f, 'typed after the resume');
     await step(f, 125_000);
@@ -150,7 +150,7 @@ describe('a sub-agent across a restart', () => {
 describe('the compaction card across a plugin reload', () => {
   it("measures the card's context after at the first request after a reload that came between the install and that request", async () => {
     const state = new Map<string, { value: unknown; version: number }>();
-    const cards = () => Object.values((state.get(JSON.stringify({ plugin: 'forward-compaction', key: 'cards' }))?.value ?? {}) as Record<string, { before?: number; after?: number; party?: string }>).map((c) => [c.before, c.after, c.party]);
+    const cards = () => Object.values((state.get(JSON.stringify({ plugin: 'handoff-compaction', key: 'cards' }))?.value ?? {}) as Record<string, { before?: number; after?: number; party?: string }>).map((c) => [c.before, c.after, c.party]);
     const before = await begin({ state });
     await step(before, 64_000);
     await store(before);
@@ -162,9 +162,9 @@ describe('the compaction card across a plugin reload', () => {
 });
 
 describe('the skills across a restart', () => {
-  it.each(restarts)("carries main's skills loaded before %s into the wake after it, one loaded since winning, every one pinned by FORWARD_COMPACTION_KEEP_SKILLS=* set at the restart", async (_name, kept, reason) => {
+  it.each(restarts)("carries main's skills loaded before %s into the wake after it, one loaded since winning, every one pinned by HANDOFF_COMPACTION_KEEP_SKILLS=* set at the restart", async (_name, kept, reason) => {
     const state: Held = new Map(), files = {};
-    const env = { FORWARD_COMPACTION_KEEP_SKILLS: '*' };
+    const env = { HANDOFF_COMPACTION_KEEP_SKILLS: '*' };
     const before = await begin({ state, files });
     for (const [skill, text] of [['god-speed', 'GOD SPEED BODY'], ['ponytail', 'OLD PONYTAIL']]) {
       await before.dispatch('tool.call', { tool: 'Skill', tool_use_id: `tu-${skill}`, skill }, async () => {
@@ -205,7 +205,7 @@ describe('a sub-agent far past its nudges', () => {
   const write = (f: Fake) => f.dispatch('tool.call', { tool: 'Write', tool_use_id: 'w', file_path: '/w/a.ts', content: 'x', agentId: A }, async () => ({ result: {}, text: 'body' }));
 
   it('has every call run, below its ceiling, and no nudge says any call waits', async () => {
-    const f = await begin({ env: { FORWARD_COMPACTION_SUBAGENT_NUDGE_START: '80k', FORWARD_COMPACTION_SUBAGENT_NUDGE_EVERY: '20k' } });
+    const f = await begin({ env: { HANDOFF_COMPACTION_SUBAGENT_NUDGE_START: '80k', HANDOFF_COMPACTION_SUBAGENT_NUDGE_EVERY: '20k' } });
     await f.dispatch('agent.spawn', { tool_use_id: 'tu-spawn', prompt: 'Brief', description: 'one', subagentType: 'general-purpose', provider: { kind: 'local' } }, async () => ({ model: 'sonnet', agentId: A }));
     const nudges: string[] = [];
     for (const tokens of [85_000, 105_000, 125_000, 150_000]) {

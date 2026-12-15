@@ -5,7 +5,7 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { basename, join } from 'node:path';
 import { setImmediate as macrotask } from 'node:timers/promises';
-import { register } from '../../plugins/forward-compaction/hooks/forward-compaction.ts';
+import { register } from '../../plugins/handoff-compaction/hooks/handoff-compaction.ts';
 
 type Fn = (...args: any[]) => any;
 export type ScreenCall = { text: string; opts?: unknown };
@@ -55,6 +55,10 @@ export type Script = {
   fork?: ((request: { prompt: string; effort?: string }) => unknown) | null;
   /** What `$.model.complete` answers each request (a ModelCompleteResult), or throws, as Claude Code rejects a request it refuses to send; unscripted, a call fails the test. */
   complete?: (request: TrialRequest) => unknown;
+  /** The `/config` rows `$.config.list()` answers (none by default); null, a Claude Code without `$.config`. */
+  configRows?: Record<string, unknown>[] | null;
+  /** What `$.config.set` answers (`{ value }` by default), or throws. */
+  configSet?: (args: { key: string; value: unknown }) => unknown;
 };
 
 /** The Models API's `max_input_tokens` per model id as it answered live on 2026-11-12; `claude-sonnet-4-5`, the suite's stand-in model, is scripted at 200k. */
@@ -83,6 +87,7 @@ export function fakeEngine(script: Script = {}) {
   const vars: Record<string, string> = { HOME: home, CLAUDE_CONFIG_DIR: join(home, '.claude'), ...script.env };
   const screen: ScreenCall[] = [];
   const unscripted: string[] = [];
+  const configSets: { key: string; value: unknown }[] = [];
   const invalidated: string[] = [];
   const compactCalls: unknown[][] = [];
   const forkCalls: { prompt: string; effort?: string }[] = [];
@@ -98,7 +103,7 @@ export function fakeEngine(script: Script = {}) {
   const hangs = (call: 'session.id' | 'tool.register') => script.hang?.includes(call) === true;
   const state = script.state ?? new Map<string, { value: unknown; version: number; lasts?: string }>();
 
-  const enoent = (path: string) => new Error(`forward-compaction: $.fs.read(${path}) failed: ENOENT`);
+  const enoent = (path: string) => new Error(`handoff-compaction: $.fs.read(${path}) failed: ENOENT`);
   let writes = Math.max(0, ...Object.values(script.files ?? {}).map((f) => f.mtimeMs ?? 0)); // each write a step of the files' own clock: `$.fs.stat`'s mtimeMs
   const base = {
     session: {
@@ -187,7 +192,7 @@ export function fakeEngine(script: Script = {}) {
     clock: { now: async () => (await script.beforeNow?.(), now), after: (ms: number, fn: () => void) => { const t = setTimeout(fn, ms); return { cancel: () => clearTimeout(t) }; } },
     ui: { log: (text: string, opts?: unknown) => void screen.push(opts === undefined ? { text } : { text, opts }), invalidate: (event: string, loop?: { agentId?: string }) => void invalidated.push(loop?.agentId === undefined ? event : `${event} ${loop.agentId}`) },
     agent: { list: async () => (script.agents ? script.agents() : []) },
-    prompt: { submit: async (request: { text: string }) => (submitCalls.push(request), { text: request.text, origin: { kind: 'plugin', name: 'forward-compaction' } }) },
+    prompt: { submit: async (request: { text: string }) => (submitCalls.push(request), { text: request.text, origin: { kind: 'plugin', name: 'handoff-compaction' } }) },
     state: {
       get: async (ref: { key: string; id?: string }) => (await script.stateGet?.(ref)) ?? state.get(JSON.stringify(ref)) ?? { value: undefined, version: 0 },
       set: async (ref: unknown, value: unknown, options?: { lasts?: string }) => { // `lasts` as written: a test resumes with only the values kept with the conversation
@@ -196,6 +201,7 @@ export function fakeEngine(script: Script = {}) {
         return { isSet: true, version };
       },
     },
+    config: script.configRows === null ? undefined : { list: async () => script.configRows ?? [], set: async (args: { key: string; value: unknown }) => (configSets.push(args), script.configSet?.(args) ?? { value: args.value }) },
     model: {
       fork: script.fork === null ? undefined : async (request: { prompt: string; effort?: string }) => { // a member set to undefined is one this Claude Code lacks
         forkCalls.push(request);
@@ -208,7 +214,7 @@ export function fakeEngine(script: Script = {}) {
         return script.complete(request);
       },
     },
-    tool: { register: (spec: { name: string }) => (hangs('tool.register') ? never : registerFailure() !== undefined ? Promise.reject(new Error(registerFailure())) : Promise.resolve({ tool: `mcp__forward-compaction__${spec.name}` })) },
+    tool: { register: (spec: { name: string }) => (hangs('tool.register') ? never : registerFailure() !== undefined ? Promise.reject(new Error(registerFailure())) : Promise.resolve({ tool: `mcp__handoff-compaction__${spec.name}` })) },
   };
 
   const proxy = (target: Record<string, unknown>, path: string): any =>
@@ -251,7 +257,7 @@ export function fakeEngine(script: Script = {}) {
   }
 
   return {
-    $, home, vars, screen, unscripted, invalidated, compactCalls, forkCalls, completeCalls, submitCalls, yielded, fetches, hooks, dispatch,
+    $, home, vars, screen, configSets, unscripted, invalidated, compactCalls, forkCalls, completeCalls, submitCalls, yielded, fetches, hooks, dispatch,
     advance: (ms: number) => void (now += ms),
     texts: () => screen.map((c) => c.text),
     cleanup: () => rmSync(home, { recursive: true, force: true }),
@@ -262,4 +268,4 @@ export function fakeEngine(script: Script = {}) {
 export const usage = (input: number, output?: number) => ({ usage: { input_tokens: input, cache_read_input_tokens: 0, cache_creation_input_tokens: 0, ...(output !== undefined ? { output_tokens: output } : {}) } });
 
 /** A nudge's call words for a fake's main party while it holds no frontier: its storage folder under the fake's `home`, the session `session-1` in the session root `home`. */
-export const nudgeArgs = (f: { home: string }): string => `with objective, next and what the rest of the work needs added to orders, decisions, done, remaining and findings; what only a later step reads goes in storage, and so does every brief you sent an agent, whole, and any command recipe or result table you may need again word for word (write it as a .md file in ${join(f.home, '.local/state/forward-compaction', basename(f.home), 'session-1', 'storage')}/, then storage.add its name and description); load_files only what the next step reads, a long file by its line range`;
+export const nudgeArgs = (f: { home: string }): string => `with objective, next and what the rest of the work needs added to orders, decisions, done, remaining and findings; what only a later step reads goes in storage, and so does every brief you sent an agent, whole, and any command recipe or result table you may need again word for word (write it as a .md file in ${join(f.home, '.local/state/handoff-compaction', basename(f.home), 'session-1', 'storage')}/, then storage.add its name and description); load_files only what the next step reads, a long file by its line range`;

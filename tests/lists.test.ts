@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { doneFiled, doneLines, doneSizes, doneSplit, emptyHeld, emptyList, frontierSize, listApply, renderFrontier, roundPassed, sizeLines, textApply, unchangedNote, type Item, type List } from '../plugins/forward-compaction/src/lists.ts';
+import { doneFiled, doneLines, doneSizes, doneSplit, emptyHeld, emptyList, frontierSize, listApply, renderFrontier, roundPassed, sizeLines, textApply, unchangedNote, type Item, type List } from '../plugins/handoff-compaction/src/lists.ts';
 
 const list = (...texts: string[]): List => ({ next_id: texts.length + 1, items: texts.map((text, i) => ({ id: i + 1, text })) });
 const shown = (l: List): string[] => l.items.map((item) => `[${item.id}] ${item.text}`);
@@ -101,7 +101,7 @@ describe('doneSplit: the done items a wake shows, newest first while their texts
 
   const held = { ...emptyHeld(), rounds: 2, objective: 'ship it' };
   held.lists.done = { next_id: 10, items: [{ id: 2, text: 'old' }, { id: 5, text: 'mid', round: 1 }, { id: 9, text: 'new', round: 2 }] };
-  const PATH = '/h/.local/state/forward-compaction/proj/s1/done-earlier.md';
+  const PATH = '/h/.local/state/handoff-compaction/proj/s1/done-earlier.md';
   const rest = 'finished work like the items below, edited or removed by number like them. Read the file when a step or the final report may rest on one.';
 
   it('renders done with the line naming the file, then the shown items with their numbers and rounds tags; one earlier item in the singular', () => {
@@ -171,7 +171,7 @@ describe('the frontier rendered from the lists, and its size', () => {
     expect(sizeLines(texts, 20)).toEqual(['Frontier: 20 characters in 0 items']);
     expect(sizeLines(texts, 19)).toEqual([
       'Frontier: 20 characters in 0 items',
-      'Frontier is 20 characters, over 19: in your next forward_compaction call send a shorter objective and next.',
+      'Frontier is 20 characters, over 19: in your next handoff_compaction call send a shorter objective and next.',
     ]);
     expect(sizeLines(frontierSize(held), 37)).toEqual(['Frontier: 38 characters in 4 items (orders 1, decisions 2, findings 1)']);
   });

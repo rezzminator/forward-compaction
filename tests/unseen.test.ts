@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from 'vitest';
-import { UNSEEN_DROP, unseenCompaction } from '../plugins/forward-compaction/src/unseen.ts';
+import { UNSEEN_DROP, unseenCompaction } from '../plugins/handoff-compaction/src/unseen.ts';
 import { begin, cleanup, logged, spawn, step, transcript, A1 } from './fakes/session.ts';
 
 // Claude Code can compact the main chat without dispatching session.compact to user plugins (2.1.299 on a machine

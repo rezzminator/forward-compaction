@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // What each compaction of one run handed the model: the text main saw first after each boundary (native: the
-// summary, re-attached files and kept messages; forward-compaction: the wake), scored against the truth for every
+// summary, re-attached files and kept messages; handoff-compaction: the wake), scored against the truth for every
 // crate read before it: item, shelf, weight (a corrected crate: its new weight, or only its old one, stale), and the
 // lines that state something about the job's own history or rules ("left out", "not needed", "as before") for review.
 // Usage: node audit-compactions.mjs <run-dir>   -> JSON on stdout

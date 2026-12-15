@@ -70,11 +70,11 @@ describe('hooks return once their dispatch is aborted', () => {
 // hook's own budget runs on while it waits, so its abort must end the wait, whoever's restore it is.
 describe('a hook waiting on a restore another hook began returns once its dispatch is aborted', () => {
   const A = 'a5f844a014cdd3a21';
-  const FORWARD = 'mcp__forward-compaction__forward_compaction';
+  const FORWARD = 'mcp__handoff-compaction__handoff_compaction';
   const brief = [{ role: 'user', text: 'Brief', toolUses: [], handle: 'h0' }];
   const aborted = "the hook's dispatch was aborted while it waited";
   const rows: [string, string, unknown, (signal: AbortSignal, f: Fake) => Promise<unknown>, unknown][] = [
-    ['session.compact', 'kept restore', { skip: `forward-compaction: the compaction ask for agent:${A} was abandoned while it waited; nothing was installed` },
+    ['session.compact', 'kept restore', { skip: `handoff-compaction: the compaction ask for agent:${A} was abandoned while it waited; nothing was installed` },
       (signal, f) => f.dispatch('session.compact', { trigger: 'auto', agentId: A, messages: brief }, async () => ({ skip: 'native ran' }), signal), undefined],
     ['turn.step', 'turn.step', { turnId: 't1', index: 0, answer: '', toolUses: [], stopReason: 'tool_use', ...usage(60_000) },
       (signal, f) => f.dispatch('turn.step', { turnId: 't1', index: 0, model: 'claude-haiku-4-5', messageCount: 4, agentId: A }, async () => ({ turnId: 't1', index: 0, answer: '', toolUses: [], stopReason: 'tool_use', ...usage(60_000) }), signal), undefined],
@@ -82,7 +82,7 @@ describe('a hook waiting on a restore another hook began returns once its dispat
       (signal, f) => f.dispatch('agent.spawn', { tool_use_id: 'tu-spawn', prompt: 'Brief', description: 'one', subagentType: 'office-lander', provider: { kind: 'local' } }, async () => ({ model: 'haiku', agentId: A }), signal), undefined],
     ['session.append', 'session.append', { door: 'delivery', origin: { kind: 'task-notification' }, uuid: 'u-1', agentId: A, message: { type: 'attachment', name: 'queued_command', role: 'user', content: [{ type: 'text', text: 'child done' }] } },
       (signal, f) => f.dispatch('session.append', { door: 'delivery', origin: { kind: 'task-notification' }, uuid: 'u-1', agentId: A, message: { type: 'attachment', name: 'queued_command', role: 'user', content: [{ type: 'text', text: 'child done' }] } }, async (e) => e, signal), undefined],
-    ['tool.call forward_compaction', 'answerForward', `forward_compaction failed, nothing stored: agent:${A}'s forward_compaction call: ${aborted}`,
+    ['tool.call handoff_compaction', 'answerForward', `handoff_compaction failed, nothing stored: agent:${A}'s handoff_compaction call: ${aborted}`,
       (signal, f) => f.dispatch('tool.call', { tool: FORWARD, tool_use_id: 'tu-fc', agentId: A, objective: 'o', next: 'n' }, async () => ({ result: 'not ours' }), signal), (out: { result: string }) => out.result.split('\n')[0]],
   ];
 
@@ -101,7 +101,7 @@ describe('a hook waiting on a restore another hook began returns once its dispat
   });
 });
 
-const decisionDir = (f: Fake) => join(f.home, '.local/state/forward-compaction/logs/decisions');
+const decisionDir = (f: Fake) => join(f.home, '.local/state/handoff-compaction/logs/decisions');
 /** Every decision row the session wrote. */
 function decisions(f: Fake): Record<string, unknown>[] {
   const dir = decisionDir(f);
@@ -116,7 +116,7 @@ describe('look_back returns once its dispatch is aborted', () => {
   it('a session id that never settles ends in its failure text, with nothing on screen', async () => {
     const cc = engine(['session.id']);
     await afterAbort((signal) => cc.dispatch('session.start', { reason: 'startup' }, async () => ({ started: true }), signal));
-    const out = await afterAbort((signal) => cc.dispatch('tool.call', { tool: 'mcp__forward-compaction__look_back', tool_use_id: 'tu-lb', query: 'gate' }, async () => ({ result: 'not ours' }), signal));
+    const out = await afterAbort((signal) => cc.dispatch('tool.call', { tool: 'mcp__handoff-compaction__look_back', tool_use_id: 'tu-lb', query: 'gate' }, async () => ({ result: 'not ours' }), signal));
     expect(out).toEqual({ result: "Look back failed: reading the session id: the hook's dispatch was aborted while it waited" });
     expect(cc.texts()).toEqual([]);
   });
@@ -124,8 +124,8 @@ describe('look_back returns once its dispatch is aborted', () => {
 
 // The abort ends the hook's wait, never the call itself unseen: one caught before its apply began stops there, one caught
 // applying goes on, and the answer says which (decide.ts `forwardAborted`).
-describe("an aborted forward_compaction call's answer holds", () => {
-  const call = { tool: 'mcp__forward-compaction__forward_compaction', tool_use_id: 'tu-fc', objective: 'Ship it.', next: 'Run the gate.' };
+describe("an aborted handoff_compaction call's answer holds", () => {
+  const call = { tool: 'mcp__handoff-compaction__handoff_compaction', tool_use_id: 'tu-fc', objective: 'Ship it.', next: 'Run the gate.' };
   const NONE = { input_tokens: 0, output_tokens: 0, cache_read_input_tokens: 0, cache_creation_input_tokens: 0 };
   const ANSWERED = { isAnswered: true, text: 'OK', usage: { ...NONE, input_tokens: 18, output_tokens: 4 } };
   const outcome = (f: Fake) => decisions(f).filter((r) => r.event === 'stored' || r.event === 'hook-aborted').map((r) => (r.event === 'stored' ? { event: r.event, party: r.party } : { event: r.event, where: r.where, applying: r.applying }));
@@ -143,7 +143,7 @@ describe("an aborted forward_compaction call's answer holds", () => {
     controller.abort();
     const out = await Promise.race([hook, tick(300)]);
     expect(out).not.toBe(HUNG);
-    expect((out as { result: string }).result.split('\n')[0]).toBe("forward_compaction failed, nothing stored: main's forward_compaction call: the hook's dispatch was aborted while it waited");
+    expect((out as { result: string }).result.split('\n')[0]).toBe("handoff_compaction failed, nothing stored: main's handoff_compaction call: the hook's dispatch was aborted while it waited");
     release!(f.home);
     await tick(50);
     expect(outcome(f), `rows of ${decisionDir(f)}`).toEqual([{ event: 'hook-aborted', where: 'answerForward', applying: false }]);
@@ -161,7 +161,7 @@ describe("an aborted forward_compaction call's answer holds", () => {
     controller.abort();
     const out = await Promise.race([hook, tick(300)]);
     expect(out).not.toBe(HUNG);
-    expect((out as { result: string }).result.split('\n')[0]).toBe("forward_compaction: main's forward_compaction call was being applied when the hook's dispatch was aborted; it goes on and is stored once applied, and a failure is said then");
+    expect((out as { result: string }).result.split('\n')[0]).toBe("handoff_compaction: main's handoff_compaction call was being applied when the hook's dispatch was aborted; it goes on and is stored once applied, and a failure is said then");
     answer!(ANSWERED);
     await until(() => outcome(f).length === 2);
     expect(outcome(f), `rows of ${decisionDir(f)}`).toEqual([{ event: 'hook-aborted', where: 'answerForward', applying: true }, { event: 'stored', party: 'main' }]);

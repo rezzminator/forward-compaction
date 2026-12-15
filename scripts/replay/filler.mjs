@@ -20,7 +20,7 @@ export function generator(seed) {
 
 export function filler(n, chars) {
   const next = generator(n * 7919);
-  const lines = [`filler file ${n}: synthetic text for the forward-compaction replay recording.`];
+  const lines = [`filler file ${n}: synthetic text for the handoff-compaction replay recording.`];
   let size = lines[0].length + 1;
   for (let line = 1; size < chars; line++) {
     const words = Array.from({ length: 12 }, () => WORDS[Math.floor(next() * WORDS.length)]);

@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // The benchmark scenario: a ledger-reconciliation job, identical in every arm for one seed and blind (it never names
 // compaction or any plugin). Writes the workspace's records, the planted truth and the turns the driver types.
-// The wording scenarios (keep, storage; `wordingScenario`) measure two fields of the forward_compaction call instead.
+// The wording scenarios (keep, storage; `wordingScenario`) measure two fields of the handoff_compaction call instead.
 // Usage: node scenario.mjs <run-dir> <seed> [reading-turns=9] [ledger|keep|storage]
 //   -> <run-dir>/ws/records/batch-NN.txt, <run-dir>/ws/out/, <run-dir>/truth.json, <run-dir>/turns.json; keep adds
 //      <run-dir>/kit/ (the bench-kit plugin's skills), storage <run-dir>/ws/checks/

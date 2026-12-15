@@ -1,9 +1,9 @@
 import { describe, expect, it, vi } from 'vitest';
-import { DONE_EARLIER_FILE, DONE_EARLIER_RECORD, FRONTIER_FILE, LEGACY_DIR, loadParty, notSaved, PartyFiles, partyRoot, projectName, STATE_FILE, unreadMeans } from '../plugins/forward-compaction/src/disk.ts';
+import { DONE_EARLIER_FILE, DONE_EARLIER_RECORD, FRONTIER_FILE, LEGACY_DIR, loadParty, notSaved, PartyFiles, partyRoot, projectName, STATE_FILE, unreadMeans } from '../plugins/handoff-compaction/src/disk.ts';
 import { memFs } from './fakes/fs.ts';
-import { emptyHeld, listApply, type Held } from '../plugins/forward-compaction/src/lists.ts';
+import { emptyHeld, listApply, type Held } from '../plugins/handoff-compaction/src/lists.ts';
 
-const R = '/h/.local/state/forward-compaction/proj/s1';
+const R = '/h/.local/state/handoff-compaction/proj/s1';
 const EMPTY = { next_id: 1, items: [] };
 /** A party's `frontier.json` and `state.json` as parsed, `{}` for one not written. */
 const frontierOf = (fs: { files: Record<string, string> }): Record<string, unknown> => JSON.parse(fs.files[`${R}/${FRONTIER_FILE}`] ?? '{}');
@@ -12,7 +12,7 @@ const stateOf = (fs: { files: Record<string, string> }): Record<string, unknown>
 describe('where a party\'s files live', () => {
   it.each([
     ['/work/proj', 'main', R],
-    ['/work/.professor/', 'main', '/h/.local/state/forward-compaction/professor/s1'],
+    ['/work/.professor/', 'main', '/h/.local/state/handoff-compaction/professor/s1'],
     ['/work/proj', 'agent:a1b2', `${R}/agents/a1b2`],
   ])('%s, %s → %s', (dir, party, root) => {
     expect(partyRoot('/h/', dir, 's1', party)).toBe(root);

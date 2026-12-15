@@ -1,6 +1,6 @@
 // Main's prompt-cache length (cache-ttl.ts): what a call's cache_1h asks, when main's compaction sets it, and the line said once set.
 import { describe, expect, it } from 'vitest';
-import { cacheAsk, cacheCompacts, cacheForced, cachePassed, cacheSetLine, type CacheCall, type CacheTtl } from '../plugins/forward-compaction/src/cache-ttl.ts';
+import { cacheAsk, cacheCompacts, cacheForced, cachePassed, cacheSetLine, type CacheCall, type CacheTtl } from '../plugins/handoff-compaction/src/cache-ttl.ts';
 
 const row = (party: string, phase: string, detail: Record<string, unknown>) => ({ event: 'cache-ttl', party, phase, ...detail });
 

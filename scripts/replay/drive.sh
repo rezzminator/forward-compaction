@@ -18,7 +18,7 @@ if [ "${1:-}" = "--dry-run" ]; then
 fi
 
 target=${1:?usage: drive.sh <tmux-target> [record-root]}
-root=${2:-${FC_RECORD_ROOT:-${TMPDIR:-/tmp}/forward-compaction/record}}
+root=${2:-${FC_RECORD_ROOT:-${TMPDIR:-/tmp}/handoff-compaction/record}}
 rows="$root/rows"
 
 # Rows whose start is of hook $1, for main only (no agentId key; an escaped one inside a text does not count), whose text holds $2.
@@ -38,9 +38,9 @@ turns_after() ( set +o pipefail; grep -l '"phase":"start","hook":"turn.complete"
 newest() { ls "$rows" | grep -E '^[0-9]+\.json' | sort | tail -1 | sed "s#^#$rows/#"; }
 newest_after() ( set +o pipefail; grep -l "\"phase\":\"start\",\"hook\":\"$1\"" "$rows"/*.json 2>/dev/null | xargs -r grep -L '"agentId":"' | xargs -r grep -lF -- "$3" | awk -v mark="$2" '$0 > mark' | sort | tail -1 )
 typed_after() { newest_after prompt.submit "$2" "$1"; }
-# Whether a main Bash call started after row file $1; whether main called forward_compaction after it; whether a main request started after it.
+# Whether a main Bash call started after row file $1; whether main called handoff_compaction after it; whether a main request started after it.
 bash_after() { [ -n "$(newest_after tool.call "$1" '"tool":"Bash"')" ]; }
-called_after() { [ -n "$(newest_after tool.call "$1" '__forward_compaction')" ]; }
+called_after() { [ -n "$(newest_after tool.call "$1" '__handoff_compaction')" ]; }
 request_after() { [ -n "$(newest_after turn.step "$1" '"turnId"')" ]; }
 
 wait_for() { # $1 label, $2 command that succeeds when the condition holds, $3 seconds (default STEP_LIMIT_S), $4 seconds between looks (default 5)
@@ -113,8 +113,8 @@ steps | while IFS=$'\t' read -r id wait prompt; do
       typed=$(typed_after "$key" "$before")
       wait_for "$id busy turn.complete" "[ \$(turns_after $typed) -gt 0 ]" ;;
     essay)
-      wait_for "$id forward_compaction call" "called_after $before"
-      call=$(newest_after tool.call "$before" '__forward_compaction')
+      wait_for "$id handoff_compaction call" "called_after $before"
+      call=$(newest_after tool.call "$before" '__handoff_compaction')
       wait_for "$id request after the call" "request_after $call" 300 0.5
       sleep 2 ;;
     waiting)
@@ -123,10 +123,10 @@ steps | while IFS=$'\t' read -r id wait prompt; do
       entry=$(newest_after session.append "$before" "$key")
       wait_for "$id turn.complete" "[ \$(turns_after $entry) -gt 0 ]" ;;
     interrupt)
-      # Escape while the Bash call the forward_compaction call came with sleeps: the turn ends unanswered, the frontier stays stored.
-      wait_for "$id forward_compaction call" "called_after $before"
+      # Escape while the Bash call the handoff_compaction call came with sleeps: the turn ends unanswered, the frontier stays stored.
+      wait_for "$id handoff_compaction call" "called_after $before"
       wait_for "$id Bash call" "bash_after $before" 120 0.5
-      call=$(newest_after tool.call "$before" '__forward_compaction')
+      call=$(newest_after tool.call "$before" '__handoff_compaction')
       sleep 3
       tmux send-keys -t "$target" Escape
       (wait_for "$id interrupted turn.complete" "[ \$(turns_after $call) -gt 0 ]" 120) || echo "drive: $id saw no main turn.complete after Escape" >&2 ;;

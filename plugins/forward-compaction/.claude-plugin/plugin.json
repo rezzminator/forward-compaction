@@ -1,24 +1,9 @@
 {
   "name": "forward-compaction",
-  "version": "2.14.0",
-  "description": "The model writes its own frontier through one tool and the plugin installs it at Claude Code's compaction, with facts recorded from typed events and every later message kept verbatim.",
-  "license": "MIT",
-  "types": "./contract.d.ts",
-  "author": {
-    "name": "Reza · Professor",
-    "url": "https://github.com/rezzminator/professor"
-  },
-  "repository": "https://github.com/rezzminator/forward-compaction",
-  "homepage": "https://github.com/rezzminator/forward-compaction",
-  "keywords": [
-    "claude-code",
-    "claude-code-plugin",
-    "compaction",
-    "context-window",
-    "frontier",
-    "function-hooks",
-    "claude-mods",
-    "multi-agent",
-    "professor"
-  ]
+  "version": "3.0.0",
+  "description": "forward-compaction is now handoff-compaction: at session start this shim installs handoff-compaction@professor at its own scope and uninstalls itself.",
+  "author": { "name": "rezzminator · Professor", "url": "https://github.com/rezzminator/professor" },
+  "repository": "https://github.com/rezzminator/handoff-compaction",
+  "homepage": "https://github.com/rezzminator/handoff-compaction",
+  "license": "MIT"
 }

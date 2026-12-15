@@ -14,7 +14,7 @@ const norm = (s) => String(s ?? '').replace(/\s+/g, ' ').trim();
 
 /** Main's decision-log rows, each with its time in ms; the folder holds one file a session. */
 export function decisions(dir) {
-  const folder = join(dir, 'logs', 'forward-compaction', 'decisions');
+  const folder = join(dir, 'logs', 'handoff-compaction', 'decisions');
   if (!existsSync(folder)) throw new Error(`score-wording: ${folder} missing: the plugin wrote no decision log`);
   const rows = [];
   for (const f of readdirSync(folder).filter((n) => n.endsWith('.jsonl'))) for (const l of readFileSync(join(folder, f), 'utf8').split('\n').filter((x) => x.trim())) rows.push(JSON.parse(l));

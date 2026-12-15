@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# The compaction benchmark: Claude Code's native compaction against forward-compaction, main chats on Sonnet, one
+# The compaction benchmark: Claude Code's native compaction against handoff-compaction, main chats on Sonnet, one
 # blind scripted scenario per seed, identical in every arm. Paid and live; never in CI.
 #
 # Files:
@@ -52,15 +52,15 @@ run() {
   if [ -n "$base" ]; then
     local from=${BENCH_BASE_CHECKOUT:?arm $arm runs a snapshot at $base: set BENCH_BASE_CHECKOUT to a checkout of the plugin at that commit}
     case $(git -C "$from" rev-parse HEAD) in "$base"*) ;; *) echo "bench run: $from is at $(git -C "$from" rev-parse HEAD), not $base" >&2; exit 1 ;; esac
-    [ -z "$(git -C "$from" status --short -- plugins/forward-compaction)" ] || { echo "bench run: $from/plugins/forward-compaction has uncommitted changes" >&2; exit 1; }
+    [ -z "$(git -C "$from" status --short -- plugins/handoff-compaction)" ] || { echo "bench run: $from/plugins/handoff-compaction has uncommitted changes" >&2; exit 1; }
     wording=$(node -e 'console.log(require(process.argv[1]).arms.find((x) => x.name === process.argv[2]).wording)' "$here/arms.json" "$arm")
     local snap=$out/$arm/snapshot
-    if [ ! -f "$snap/plugins/forward-compaction/.claude-plugin/plugin.json" ]; then
+    if [ ! -f "$snap/plugins/handoff-compaction/.claude-plugin/plugin.json" ]; then
       mkdir -p "$snap/plugins"
-      cp -r "$from/plugins/forward-compaction" "$snap/plugins/"
-      node "$here/wording.mjs" "$snap/plugins/forward-compaction" "$wording"
+      cp -r "$from/plugins/handoff-compaction" "$snap/plugins/"
+      node "$here/wording.mjs" "$snap/plugins/handoff-compaction" "$wording"
     fi
-    export BENCH_PLUGIN_DIR=$snap/plugins/forward-compaction
+    export BENCH_PLUGIN_DIR=$snap/plugins/handoff-compaction
   fi
   local seed failed=0
   for seed in $(seq "$first" $((first + runs - 1))); do

@@ -3,10 +3,10 @@ import { basename, join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { fakeEngine, nudgeArgs, usage, type Script } from './fakes/engine.ts';
 import { fromFacts, level, logged, rows } from './fakes/session.ts';
-import { START_END } from '../plugins/forward-compaction/src/kept.ts';
-import { wakeRow } from '../plugins/forward-compaction/src/wake-row.ts';
+import { START_END } from '../plugins/handoff-compaction/src/kept.ts';
+import { wakeRow } from '../plugins/handoff-compaction/src/wake-row.ts';
 
-const FORWARD = 'mcp__forward-compaction__forward_compaction';
+const FORWARD = 'mcp__handoff-compaction__handoff_compaction';
 const SECTIONS = { objective: 'Ship U5.', next: 'Wire session.compact.', done: { add: ['The fake.'] }, remaining: { add: ['The adapter.'] } };
 /** The frontier the plugin assembles from SECTIONS. */
 const FRONTIER = '## Objective\nShip U5.\n\n## Done\n[1] The fake.\n\n## Remaining\n[1] The adapter.\n\n## Next\nWire session.compact.';
@@ -23,8 +23,8 @@ afterEach(() => {
 
 /** A session on a 1M main window and a 1M sub-agent max context, every party's sizes held where 60%, 15% and 5% of 200k fall; Claude Code asks at 63k. */
 async function begin(script: Script = {}, reason = 'startup'): Promise<Fake> {
-  const sizes = (party: string) => ({ [`FORWARD_COMPACTION_${party}_CEILING`]: '120000', [`FORWARD_COMPACTION_${party}_NUDGE_START`]: '30000', [`FORWARD_COMPACTION_${party}_NUDGE_EVERY`]: '10000' });
-  const env = { CLAUDE_CODE_AUTO_COMPACT_WINDOW: '100000', FORWARD_COMPACTION_SUBAGENT_MAX_CONTEXT: '1m', ...sizes('MAIN'), ...sizes('SUBAGENT') };
+  const sizes = (party: string) => ({ [`HANDOFF_COMPACTION_${party}_CEILING`]: '120000', [`HANDOFF_COMPACTION_${party}_NUDGE_START`]: '30000', [`HANDOFF_COMPACTION_${party}_NUDGE_EVERY`]: '10000' });
+  const env = { CLAUDE_CODE_AUTO_COMPACT_WINDOW: '100000', HANDOFF_COMPACTION_SUBAGENT_MAX_CONTEXT: '1m', ...sizes('MAIN'), ...sizes('SUBAGENT') };
   const f = fakeEngine({ window: 1_000_000, ...script, env: { ...env, ...script.env } });
   fakes.push(f);
   await f.dispatch('session.start', { reason }, async () => ({}));
@@ -43,7 +43,7 @@ const store = (f: Fake, agentId?: string, id = 'tu-h') =>
 /** Characters a test transcript carries before its call, of a real transcript's order. */
 const PAD = 'p'.repeat(200_000);
 
-/** A transcript holding the forward_compaction call `id`, its result, and two messages after it. */
+/** A transcript holding the handoff_compaction call `id`, its result, and two messages after it. */
 function transcript(id = 'tu-h') {
   return [
     { role: 'user', text: 'Brief for agent one', toolUses: [], handle: 'h0' },
@@ -54,7 +54,7 @@ function transcript(id = 'tu-h') {
   ];
 }
 
-describe('forward_compaction tool answers (R31)', () => {
+describe('handoff_compaction tool answers (R31)', () => {
   it('stores a sub-agent frontier below its ask point with the sub-agent receipt and a stored row', async () => {
     const f = await begin();
     await spawn(f);
@@ -74,7 +74,7 @@ describe('forward_compaction tool answers (R31)', () => {
 
   it('ends every answer, a receipt with changes included, with the experimental line naming the issues file', async () => {
     const f = await begin();
-    const line = `forward-compaction is experimental. If it gave you any trouble, append a short note of what happened to ${f.home}/.local/state/forward-compaction/logs/issues.md; it will be taken care of later.`;
+    const line = `handoff-compaction is experimental. If it gave you any trouble, append a short note of what happened to ${f.home}/.local/state/handoff-compaction/logs/issues.md; it will be taken care of later.`;
     const stored = await store(f);
     expect(stored.result.split('\n').at(-1)).toBe(line);
     const changed = await f.dispatch('tool.call', { tool: FORWARD, tool_use_id: 'tu-x', objective: 'x' }, async () => ({ result: 'not ours' }));
@@ -90,7 +90,7 @@ describe('forward_compaction tool answers (R31)', () => {
   });
 
   it('skips a bad or absent load file (stat ENOENT) and keeps the good ones, a storage file the same call adds among them, each note naming the entry the model sent', async () => {
-    const f = await begin({ files: { '/work/b.ts': { content: 'b' } } }), map = join(f.home, '.local/state/forward-compaction', basename(f.home), 'session-1', 'storage', 'map.md');
+    const f = await begin({ files: { '/work/b.ts': { content: 'b' } } }), map = join(f.home, '.local/state/handoff-compaction', basename(f.home), 'session-1', 'storage', 'map.md');
     const r = await f.dispatch('tool.call', { tool: FORWARD, tool_use_id: 'tu-x', ...SECTIONS, storage: { add: [{ name: 'map', description: 'the schema map', value: 'm' }] }, load_files: [{ path: 'rel.ts', why: 'x' }, { path: '/work/b.ts', why: 'x' }, { path: '/work/gone.ts', why: 'x' }, { path: map, why: 'x' }] }, async () => ({ result: 'not ours' }));
     expect(r.result).toContain('\nFrontier stored with 2 files to load. ');
     expect(r.result.split('\n').filter((line: string) => line.startsWith('load_files'))).toEqual([`load_files[0].path "rel.ts" is relative: carried as ${f.home}/rel.ts, in the session's directory.`, `load_files[0] ${f.home}/rel.ts: no such file: skipped.`, 'load_files[2] /work/gone.ts: no such file: skipped.']);
@@ -150,8 +150,8 @@ describe('the compaction window warning (R33)', () => {
     fakes.push(none, off);
     for (const f of [none, off]) await f.dispatch('session.start', { reason: 'startup' }, async () => ({}));
     const warned = async (f: Fake) => (await rows(f)).filter((r) => r.event === 'ask-point-missing').map((r) => r.line);
-    expect(await warned(none)).toContain("forward-compaction: $.session.usage reported no context breakdown; Claude Code's ask point is taken as its window 1M");
-    expect(await warned(off)).toContain("forward-compaction: $.session.usage reported no autoCompactThreshold (auto-compaction is off); Claude Code's ask point is taken as its rawMaxTokens 400k");
+    expect(await warned(none)).toContain("handoff-compaction: $.session.usage reported no context breakdown; Claude Code's ask point is taken as its window 1M");
+    expect(await warned(off)).toContain("handoff-compaction: $.session.usage reported no autoCompactThreshold (auto-compaction is off); Claude Code's ask point is taken as its rawMaxTokens 400k");
   });
 
   it('says nothing at 100000', async () => {
@@ -171,7 +171,7 @@ describe('session.compact', () => {
     expect(r.messages).toHaveLength(6);
     expect(r.messages[0]).toBe(messages[0]); // the brief, by handle
     expect(r.messages[1]).toEqual({ role: 'assistant', text: START_END, toolUses: [] });
-    expect(r.messages[2].text).toMatch(/^\[forward-compaction: facts\]/);
+    expect(r.messages[2].text).toMatch(/^\[handoff-compaction: facts\]/);
     expect(r.messages[2].text).toContain('Your brief is the first message above, kept verbatim.');
     expect(r.messages[2].text).not.toContain('## Your brief');
     expect(r.messages[3].text).toContain(`=== frontier ===\n${FRONTIER}\n=== end of frontier ===`);
@@ -190,7 +190,7 @@ describe('session.compact', () => {
     const f = await begin();
     await step(f, 64_000);
     const held = await f.dispatch('session.compact', { trigger: 'auto', messages: transcript() }, async () => ({ skip: 'native ran' }));
-    expect(held).toEqual({ skip: "forward-compaction: holding Claude Code's compaction for main until its frontier is stored or the ceiling is reached" });
+    expect(held).toEqual({ skip: "handoff-compaction: holding Claude Code's compaction for main until its frontier is stored or the ceiling is reached" });
     await store(f);
     const manual = await f.dispatch('session.compact', { trigger: 'manual', messages: transcript() }, async () => ({ skip: 'native ran' }));
     expect(manual).toEqual({ skip: 'native ran' });
@@ -203,8 +203,8 @@ describe('session.compact', () => {
     await store(f, undefined, 'tu-old');
     const r = await f.dispatch('session.compact', { trigger: 'auto', messages: transcript('tu-other') }, async () => ({ skip: 'native ran' }));
     expect(r.messages[1].text).toContain('=== frontier ===\n## Objective\nShip U5.');
-    expect(r.messages[1].text).toContain('Your forward_compaction call is not in the transcript, so which transcript entries came after it is unknown');
-    expect((await rows(f)).filter((row) => row.event === 'said').map((row) => row.line)).toContain("main's forward_compaction call tu-old is not in its transcript: its frontier installed with the newest messages that fit instead of every message after the call.");
+    expect(r.messages[1].text).toContain('Your handoff_compaction call is not in the transcript, so which transcript entries came after it is unknown');
+    expect((await rows(f)).filter((row) => row.event === 'said').map((row) => row.line)).toContain("main's handoff_compaction call tu-old is not in its transcript: its frontier installed with the newest messages that fit instead of every message after the call.");
   });
 
   it.each([[false, 'had no frontier'], [true, 'had not compacted its frontier']])('installs a mechanical wake at the ceiling with no compacted frontier (C10), one held %s: main %s', async (held, says) => {
@@ -212,7 +212,7 @@ describe('session.compact', () => {
     if (held) expect((await step(f, 5_000), await store(f)).result).not.toContain('It installs');
     await step(f, 125_000);
     const r = await f.dispatch('session.compact', { trigger: 'auto', messages: transcript() }, async () => ({ skip: 'native ran' }));
-    expect(r.messages[1].text).toMatch(/^\[forward-compaction: no frontier written by the model\]/);
+    expect(r.messages[1].text).toMatch(/^\[handoff-compaction: no frontier written by the model\]/);
     await step(f, 30_000);
     expect(f.texts().filter((t) => t.includes('mechanical wake installed'))).toEqual([]);
     expect(await logged(f, 'info', 'landed')).toEqual([`main ${says} at 125k (ceiling 120k) — mechanical wake installed, 125k → 30k context, measured.`]);
@@ -220,7 +220,7 @@ describe('session.compact', () => {
 
   it("re-reads main's window after /model: the ceiling follows the new model's window", async () => {
     let window = 1_000_000;
-    const f = await begin({ window: () => window, env: { FORWARD_COMPACTION_MAIN_CEILING: '' } });
+    const f = await begin({ window: () => window, env: { HANDOFF_COMPACTION_MAIN_CEILING: '' } });
     const mainStep = (tokens: number, model: string) =>
       f.dispatch('turn.step', { turnId: 't1', index: 0, model, messageCount: 4 }, async () => ({ turnId: 't1', index: 0, answer: '', toolUses: [], stopReason: 'tool_use', ...usage(tokens) }));
     await mainStep(40_000, 'claude-opus-5[1m]');
@@ -245,7 +245,7 @@ describe('session.compact', () => {
     await store(f, A1);
     const r = await f.dispatch('session.compact', { trigger: 'auto', agentId: A1, messages: transcript() }, async () => ({ skip: 'native ran' }));
     expect(r).toHaveProperty('messages');
-    expect(fromFacts(r)[1]!.text).toMatch(/^\[forward-compaction: no frontier written by the model\]/);
+    expect(fromFacts(r)[1]!.text).toMatch(/^\[handoff-compaction: no frontier written by the model\]/);
     expect(f.texts().some((t) => /^error in session\.compact for general-purpose a1b2c3: .+; a mechanical wake was installed\.$/.test(t))).toBe(true);
     expect([r.tokensBefore, (await rows(f)).filter((row) => row.where === 'compactFailed').map((row) => [row.skills, row.storage])]).toEqual([64_000, [[{ carried: 0, listed: 0 }, 0]]]); // the same reading C1-C10 decides on, and the wake's counts
   });
@@ -265,7 +265,7 @@ describe('nudges (R37)', () => {
     const f = await begin();
     await step(f, 51_000);
     const first = await f.dispatch('tool.call', { tool: 'Read', tool_use_id: 'tu-1', file_path: '/x' }, async () => ({ result: 'file', context: ['other'] }));
-    expect(first.context.at(-1)).toMatch(/^forward-compaction: context 51k and increasing\. A compaction drops what you have read, so reading done just before one is done twice: once the step in hand has its result saved and checked, and before you read for the next step, call /);
+    expect(first.context.at(-1)).toMatch(/^handoff-compaction: context 51k and increasing\. A compaction drops what you have read, so reading done just before one is done twice: once the step in hand has its result saved and checked, and before you read for the next step, call /);
     expect(first.context[0]).toBe('other');
     await step(f, 52_000);
     const second = await f.dispatch('tool.call', { tool: 'Read', tool_use_id: 'tu-2', file_path: '/x' }, async () => ({ result: 'file' }));
@@ -273,7 +273,7 @@ describe('nudges (R37)', () => {
   });
 
   it('starts at 15% of the window and steps every 5%: 60k, then 80k on a 400k window, the second notice in its own words', async () => {
-    const f = await begin({ window: 400_000, env: { FORWARD_COMPACTION_MAIN_CEILING: '', FORWARD_COMPACTION_MAIN_NUDGE_START: '', FORWARD_COMPACTION_MAIN_NUDGE_EVERY: '' } });
+    const f = await begin({ window: 400_000, env: { HANDOFF_COMPACTION_MAIN_CEILING: '', HANDOFF_COMPACTION_MAIN_NUDGE_START: '', HANDOFF_COMPACTION_MAIN_NUDGE_EVERY: '' } });
     const read = (id: string) => f.dispatch('tool.call', { tool: 'Read', tool_use_id: id, file_path: '/x' }, async () => ({ result: 'file' }));
     await step(f, 59_999);
     expect((await read('tu-1')).context ?? []).toEqual([]);
@@ -282,7 +282,7 @@ describe('nudges (R37)', () => {
     await step(f, 79_999);
     expect((await read('tu-3')).context ?? []).toEqual([]);
     await step(f, 80_000);
-    expect((await read('tu-4')).context?.at(-1)).toBe('forward-compaction: context 80k, and every request re-sends all of it. As soon as the step in hand has its result saved and checked, and before any reading for the next step, call mcp__forward-compaction__forward_compaction ' + nudgeArgs(f) + '. If the whole work finishes first, call it with the final report passed as reply, the finished steps removed from remaining, what the next turn needs added to done and findings, and next naming what follows the report: the call delivers the report as your final message and ends the turn. Only if mcp__forward-compaction__forward_compaction is missing from your tools, carry on without it.');
+    expect((await read('tu-4')).context?.at(-1)).toBe('handoff-compaction: context 80k, and every request re-sends all of it. As soon as the step in hand has its result saved and checked, and before any reading for the next step, call mcp__handoff-compaction__handoff_compaction ' + nudgeArgs(f) + '. If the whole work finishes first, call it with the final report passed as reply, the finished steps removed from remaining, what the next turn needs added to done and findings, and next naming what follows the report: the call delivers the report as your final message and ends the turn. Only if mcp__handoff-compaction__handoff_compaction is missing from your tools, carry on without it.');
   });
 
   it('a held ask adds no nudge of its own: the level already delivered is not repeated', async () => {
@@ -376,18 +376,18 @@ describe('the log rows the hook writes reach their folds and levels', () => {
   });
 });
 
-describe('ignored models: FORWARD_COMPACTION_IGNORE_MODELS, Haiku by default', () => {
+describe('ignored models: HANDOFF_COMPACTION_IGNORE_MODELS, Haiku by default', () => {
   const read = (f: Fake, id: string, agentId?: string) => f.dispatch('tool.call', { tool: 'Read', tool_use_id: id, file_path: '/x', ...(agentId ? { agentId } : {}) }, async () => ({ result: 'file' }));
   const haikuStep = (f: Fake, tokens: number, agentId = A1) =>
     f.dispatch('turn.step', { turnId: 't1', index: 0, model: 'claude-haiku-4-5-20251001', messageCount: 4, ...(agentId ? { agentId } : {}) }, async () => ({ turnId: 't1', index: 0, answer: '', toolUses: [], stopReason: 'tool_use', ...usage(tokens) }));
   /** The shipped sub-agent sizes: a 200k max context, the ceiling at 80%, nudges from 165k every 65k, so past the 160k ceiling. */
-  const defaults = { FORWARD_COMPACTION_SUBAGENT_MAX_CONTEXT: '', FORWARD_COMPACTION_SUBAGENT_CEILING: '', FORWARD_COMPACTION_SUBAGENT_NUDGE_START: '', FORWARD_COMPACTION_SUBAGENT_NUDGE_EVERY: '' };
+  const defaults = { HANDOFF_COMPACTION_SUBAGENT_MAX_CONTEXT: '', HANDOFF_COMPACTION_SUBAGENT_CEILING: '', HANDOFF_COMPACTION_SUBAGENT_NUDGE_START: '', HANDOFF_COMPACTION_SUBAGENT_NUDGE_EVERY: '' };
 
   it("holds a Haiku sub-agent Claude Code asks at 64k, never compacting it there, and passes its ask to Claude Code's own summary at the 160k sub-agent ceiling, lower than the 250k ignore ceiling", async () => {
-    const f = await begin({ env: { ...defaults, FORWARD_COMPACTION_SUBAGENT_NUDGE_START: '80k', FORWARD_COMPACTION_SUBAGENT_NUDGE_EVERY: '20k' } });
+    const f = await begin({ env: { ...defaults, HANDOFF_COMPACTION_SUBAGENT_NUDGE_START: '80k', HANDOFF_COMPACTION_SUBAGENT_NUDGE_EVERY: '20k' } });
     await spawn(f);
     await haikuStep(f, 64_000);
-    expect(await f.dispatch('session.compact', { trigger: 'auto', agentId: A1, messages: transcript() }, async () => ({ skip: 'native ran' }))).toEqual({ skip: "forward-compaction: holding Claude Code's compaction for general-purpose a1b2c3: its model is on the ignore list, so Claude Code's own summary compacts it at its ceiling" });
+    expect(await f.dispatch('session.compact', { trigger: 'auto', agentId: A1, messages: transcript() }, async () => ({ skip: 'native ran' }))).toEqual({ skip: "handoff-compaction: holding Claude Code's compaction for general-purpose a1b2c3: its model is on the ignore list, so Claude Code's own summary compacts it at its ceiling" });
     await haikuStep(f, 120_000);
     expect((await read(f, 'tu-1', A1)).context ?? []).toEqual([]); // past 80k, 100k and 120k: no nudge for an ignored model
     await haikuStep(f, 160_000);
@@ -398,7 +398,7 @@ describe('ignored models: FORWARD_COMPACTION_IGNORE_MODELS, Haiku by default', (
   });
 
   it("with a working room of 60k and a step of 15k set, nudges a managed sub-agent on a 200k max context once it grew by that room, held two steps below its 160k ceiling (130k after a first reading of 79k), a step later as the last notice, and gives it the mechanical wake at 160k, its nudges then starting the room above the floor the wake's first two readings settle (101k after 40k and 41k)", async () => {
-    const f = await begin({ env: { ...defaults, FORWARD_COMPACTION_SUBAGENT_NUDGE_ROOM: '60k', FORWARD_COMPACTION_SUBAGENT_NUDGE_EVERY: '15k' } });
+    const f = await begin({ env: { ...defaults, HANDOFF_COMPACTION_SUBAGENT_NUDGE_ROOM: '60k', HANDOFF_COMPACTION_SUBAGENT_NUDGE_EVERY: '15k' } });
     await spawn(f);
     const nudged: number[] = [];
     for (const tokens of [79_000, 100_000, 129_999, 130_000, 144_999, 145_000]) {
@@ -416,11 +416,11 @@ describe('ignored models: FORWARD_COMPACTION_IGNORE_MODELS, Haiku by default', (
 
   it("writes a managed sub-agent's floor at its first reading, and a restarted plugin reads it back: with a working room of 60k set, its nudges still start that room above it", async () => {
     const files: NonNullable<Script['files']> = {};
-    const roomy = { ...defaults, FORWARD_COMPACTION_SUBAGENT_NUDGE_ROOM: '60k', FORWARD_COMPACTION_SUBAGENT_NUDGE_EVERY: '15k' };
+    const roomy = { ...defaults, HANDOFF_COMPACTION_SUBAGENT_NUDGE_ROOM: '60k', HANDOFF_COMPACTION_SUBAGENT_NUDGE_EVERY: '15k' };
     const before = await begin({ env: roomy, files });
     await spawn(before);
     await step(before, 40_000, A1);
-    const kept = JSON.parse(files[join(before.home, '.local/state/forward-compaction', basename(before.home), 'session-1', 'agents', A1, 'state.json')]?.content ?? 'null');
+    const kept = JSON.parse(files[join(before.home, '.local/state/handoff-compaction', basename(before.home), 'session-1', 'agents', A1, 'state.json')]?.content ?? 'null');
     expect([kept?.floor, kept?.settled]).toEqual([40_000, true]);
     const after = await begin({ env: roomy, files, home: before.home });
     await spawn(after);
@@ -431,8 +431,8 @@ describe('ignored models: FORWARD_COMPACTION_IGNORE_MODELS, Haiku by default', (
     expect((await rows(after)).filter((r) => r.event === 'nudge').map((r) => [r.party, r.tokens, r.start])).toEqual([[`agent:${A1}`, 100_000, 100_000]]);
   });
 
-  it("answers an ignored party's forward_compaction call with a fixed text, stores nothing, and leaves its next ask to Claude Code's own summary", async () => {
-    const TEXT = 'Nothing stored: on this model Claude Code compacts your context by itself, and forward_compaction does nothing. Do not call it again. Continue your work.';
+  it("answers an ignored party's handoff_compaction call with a fixed text, stores nothing, and leaves its next ask to Claude Code's own summary", async () => {
+    const TEXT = 'Nothing stored: on this model Claude Code compacts your context by itself, and handoff_compaction does nothing. Do not call it again. Continue your work.';
     const f = await begin({ env: defaults });
     await spawn(f);
     await haikuStep(f, 30_000);
@@ -446,13 +446,13 @@ describe('ignored models: FORWARD_COMPACTION_IGNORE_MODELS, Haiku by default', (
     expect([(await store(f, A1, 'tu-s')).result.split('\n')[6], (await rows(f)).filter((row) => row.event === 'stored').length]).toEqual([expect.stringMatching(/^Frontier updated\. /), 1]); // a managed party's call still stores
   });
 
-  it("gives main no nudge and no ceiling until its window is read, and manages it against FORWARD_COMPACTION_MAIN_MAX_CONTEXT when that is set", async () => {
+  it("gives main no nudge and no ceiling until its window is read, and manages it against HANDOFF_COMPACTION_MAIN_MAX_CONTEXT when that is set", async () => {
     const unread = await begin({ window: () => { throw new Error('usage unavailable'); } });
     await step(unread, 51_000);
     expect((await read(unread, 'tu-1')).context ?? []).toEqual([]);
     await step(unread, 900_000);
     expect(await unread.dispatch('session.compact', { trigger: 'auto', messages: transcript() }, async () => ({ skip: 'native ran' }))).toMatchObject({ skip: expect.stringContaining('holding') });
-    const set = await begin({ window: () => { throw new Error('usage unavailable'); }, env: { FORWARD_COMPACTION_MAIN_MAX_CONTEXT: '400k' } });
+    const set = await begin({ window: () => { throw new Error('usage unavailable'); }, env: { HANDOFF_COMPACTION_MAIN_MAX_CONTEXT: '400k' } });
     await step(set, 51_000);
     expect((await read(set, 'tu-1')).context?.at(-1)).toContain('context 51k and increasing.');
   });
@@ -460,10 +460,10 @@ describe('ignored models: FORWARD_COMPACTION_IGNORE_MODELS, Haiku by default', (
 
 describe('a resumed sub-agent with no reading yet', () => {
   it('is held as no-reading at its first ask, gets no nudge, then is managed against its max context once its step reads', async () => {
-    const f = await begin({ agents: () => [{ id: A1, type: 'code-builder', status: 'running', description: 'one' }], env: { FORWARD_COMPACTION_SUBAGENT_CEILING: '60%', FORWARD_COMPACTION_SUBAGENT_NUDGE_START: '15%', FORWARD_COMPACTION_SUBAGENT_NUDGE_EVERY: '5%' } });
+    const f = await begin({ agents: () => [{ id: A1, type: 'code-builder', status: 'running', description: 'one' }], env: { HANDOFF_COMPACTION_SUBAGENT_CEILING: '60%', HANDOFF_COMPACTION_SUBAGENT_NUDGE_START: '15%', HANDOFF_COMPACTION_SUBAGENT_NUDGE_EVERY: '5%' } });
     const read = (id: string) => f.dispatch('tool.call', { tool: 'Read', tool_use_id: id, agentId: A1, file_path: '/x' }, async () => ({ result: 'file' }));
     const big = [...transcript('tu-none'), { role: 'user', text: 'z'.repeat(660_000), toolUses: [], handle: 'h5' }];
-    expect(await f.dispatch('session.compact', { trigger: 'auto', agentId: A1, messages: big }, async () => ({ skip: 'native ran' }))).toEqual({ skip: "forward-compaction: holding Claude Code's compaction for code-builder a1b2c3: it has no reading yet, and its next reading decides" });
+    expect(await f.dispatch('session.compact', { trigger: 'auto', agentId: A1, messages: big }, async () => ({ skip: 'native ran' }))).toEqual({ skip: "handoff-compaction: holding Claude Code's compaction for code-builder a1b2c3: it has no reading yet, and its next reading decides" });
     expect((await read('tu-1')).context ?? []).toEqual([]);
     await f.dispatch('turn.step', { turnId: 't1', index: 0, model: 'claude-sonnet-5-5', messageCount: 4, agentId: A1 }, async () => ({ turnId: 't1', index: 0, answer: '', toolUses: [], stopReason: 'tool_use', ...usage(189_000) }));
     expect((await read('tu-2')).context?.at(-1)).toContain('context 189k and increasing.');
@@ -477,7 +477,7 @@ describe('a resumed sub-agent with no reading yet', () => {
 
 describe("a reading includes the response's own output (H1)", () => {
   it('nudges, stores and asks on 147.0K input + 12,878 output: the 159.9K the next request carries', async () => {
-    const f = await begin({ env: { FORWARD_COMPACTION_MAIN_NUDGE_START: '150000', FORWARD_COMPACTION_MAIN_NUDGE_EVERY: '50000', FORWARD_COMPACTION_MAIN_CEILING: '600000' } });
+    const f = await begin({ env: { HANDOFF_COMPACTION_MAIN_NUDGE_START: '150000', HANDOFF_COMPACTION_MAIN_NUDGE_EVERY: '50000', HANDOFF_COMPACTION_MAIN_CEILING: '600000' } });
     await step(f, 147_000, undefined, 12_878);
     const nudged = await f.dispatch('tool.call', { tool: 'Read', tool_use_id: 'tu-1', file_path: '/x' }, async () => ({ result: 'ok' }));
     expect(nudged.context?.at(-1)).toContain('context 160k and increasing.');
@@ -511,7 +511,7 @@ describe('an ignore row records each judgement once (H3)', () => {
   it('reaches the debug log, never info.jsonl, and every decision row the debug log too', async () => {
     const f = await begin();
     await rows(f);
-    const dir = join(f.home, '.local/state/forward-compaction/logs');
+    const dir = join(f.home, '.local/state/handoff-compaction/logs');
     for (let i = 0; i < 50 && !existsSync(join(dir, 'debug.jsonl')); i++) await new Promise((resolve) => setTimeout(resolve, 10));
     const level = (file: string) => readFileSync(join(dir, file), 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l));
     const debug = level('debug.jsonl');
@@ -523,11 +523,11 @@ describe('an ignore row records each judgement once (H3)', () => {
     expect(debug.find((r) => r.event === 'hook')).toMatchObject({ detail: { hook: 'session.start', party: 'main' } });
   });
 
-  it('writes no debug row with FORWARD_COMPACTION_DEBUG=0', async () => {
-    const f = await begin({ env: { FORWARD_COMPACTION_DEBUG: '0' } });
+  it('writes no debug row with HANDOFF_COMPACTION_DEBUG=0', async () => {
+    const f = await begin({ env: { HANDOFF_COMPACTION_DEBUG: '0' } });
     await step(f, 20_000);
     expect((await rows(f)).filter((r) => r.event === 'ignore').map((r) => r.judged)).toEqual(['unknown', 'managed']); // the decision log ran
-    expect(existsSync(join(f.home, '.local/state/forward-compaction/logs/debug.jsonl'))).toBe(false);
+    expect(existsSync(join(f.home, '.local/state/handoff-compaction/logs/debug.jsonl'))).toBe(false);
   });
 });
 
@@ -544,7 +544,7 @@ describe('a folded skips row is stamped once (H2)', () => {
         await f.dispatch('session.compact', { trigger: 'auto', messages: transcript() }, async () => ({ skip: 'native ran' }));
       }
       const decisions = (await rows(f)).filter((r) => r.event === 'skips');
-      const path = join(f.home, '.local/state/forward-compaction/logs/info.jsonl');
+      const path = join(f.home, '.local/state/handoff-compaction/logs/info.jsonl');
       for (let i = 0; i < 50 && !existsSync(path); i++) await new Promise((resolve) => setTimeout(resolve, 10));
       const info = readFileSync(path, 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l)).filter((r) => r.event === 'skips');
       expect(decisions).toHaveLength(1);
@@ -571,13 +571,13 @@ describe('audit r4: readings only, measured landed lines, the milestone nudge, l
   };
 
   it('M1 nudges on the last reading alone: results delivered since it add nothing until the next reading, and main past its finish start, one nudge step above its floor, reads the finish notice once', async () => {
-    const f = await begin({ env: { FORWARD_COMPACTION_MAIN_NUDGE_START: '150000', FORWARD_COMPACTION_MAIN_NUDGE_EVERY: '50000', FORWARD_COMPACTION_MAIN_CEILING: '600000' } });
+    const f = await begin({ env: { HANDOFF_COMPACTION_MAIN_NUDGE_START: '150000', HANDOFF_COMPACTION_MAIN_NUDGE_EVERY: '50000', HANDOFF_COMPACTION_MAIN_CEILING: '600000' } });
     await step(f, 76_800); // main's floor: its finish notice waits one nudge step, 50k, above it
     expect((await read(f, 'tu-floor')).context ?? []).toEqual([]);
     await step(f, 126_799);
     expect((await read(f, 'tu-below')).context ?? []).toEqual([]);
     await step(f, 126_800);
-    expect((await read(f, 'tu-1', 70_000)).context).toEqual(['forward-compaction: context 127k. Nothing to do yet. When the whole work is finished, call mcp__forward-compaction__forward_compaction with your final report passed as reply, so the user\'s reply meets a small context: the finished steps removed from remaining, what the next turn needs added to done and findings, and next naming what follows the report. The call delivers the report as your final message and ends the turn. Only if mcp__forward-compaction__forward_compaction is missing from your tools, carry on without it.']);
+    expect((await read(f, 'tu-1', 70_000)).context).toEqual(['handoff-compaction: context 127k. Nothing to do yet. When the whole work is finished, call mcp__handoff-compaction__handoff_compaction with your final report passed as reply, so the user\'s reply meets a small context: the finished steps removed from remaining, what the next turn needs added to done and findings, and next naming what follows the report. The call delivers the report as your final message and ends the turn. Only if mcp__handoff-compaction__handoff_compaction is missing from your tools, carry on without it.']);
     expect((await read(f, 'tu-2', 77_000)).context ?? []).toEqual([]);
     await step(f, 173_100);
     expect((await read(f, 'tu-3')).context?.at(-1)).toContain('context 173k and increasing.');
@@ -593,7 +593,7 @@ describe('audit r4: readings only, measured landed lines, the milestone nudge, l
     expect(r.result).toContain("it installs at Claude Code's next ask, from about 63k context. The newest messages after this call that fit are kept verbatim behind it");
     expect(r.result).not.toContain('you are at');
     const wake = await ask(f, transcript(), A1);
-    expect(fromFacts(wake)[1]!.text.startsWith('[forward-compaction: frontier] Below is your frontier as forward-compaction holds it: continue from its ## Next.')).toBe(true);
+    expect(fromFacts(wake)[1]!.text.startsWith('[handoff-compaction: frontier] Below is your frontier as handoff-compaction holds it: continue from its ## Next.')).toBe(true);
     expect((await rows(f)).filter((row) => row.event === 'stored')).toEqual([expect.objectContaining({ tokens: 41_200 })]);
   });
 
@@ -602,7 +602,7 @@ describe('audit r4: readings only, measured landed lines, the milestone nudge, l
     await step(f, 110_000);
     const jumped = [...transcript(), { role: 'assistant', text: 'reading', toolUses: [{ tool_use_id: 'r1', tool: 'Read', input: {} }], handle: 'h5' },
       { role: 'user', text: '', toolUses: [], toolResults: [{ tool_use_id: 'r1', text: 'z'.repeat(175_000) }], handle: 'h6' }];
-    expect(await ask(f, jumped)).toEqual({ skip: "forward-compaction: holding Claude Code's compaction for main until its frontier is stored or the ceiling is reached" });
+    expect(await ask(f, jumped)).toEqual({ skip: "handoff-compaction: holding Claude Code's compaction for main until its frontier is stored or the ceiling is reached" });
     await spawn(f);
     expect(await ask(f, jumped, A1)).toMatchObject({ skip: expect.stringContaining('it has no reading yet') });
     const compacts = (await rows(f)).filter((r) => r.event === 'compact');
@@ -610,8 +610,8 @@ describe('audit r4: readings only, measured landed lines, the milestone nudge, l
   });
 
   it('M2 writes the landed line at the first reading after the install, measured, beside a landed row, and its card draws the same after a plugin reload and a resume', async () => {
-    const state = new Map<string, { value: unknown; version: number; lasts?: string }>(), f = await begin({ state }), cardsKey = JSON.stringify({ plugin: 'forward-compaction', key: 'cards' });
-    const head: string = (await installAgent(f)).messages.find((m: { text: string }) => m.text.startsWith('[forward-compaction: frontier]')).text, props = { text: head, origin: { kind: 'coordinator' }, isExpanded: false }, draw = (g: Fake) => g.dispatch('ui.render', { surface: 'terminal', component: 'UserMessage', requestId: 'm1', props }, async () => 'the engine');
+    const state = new Map<string, { value: unknown; version: number; lasts?: string }>(), f = await begin({ state }), cardsKey = JSON.stringify({ plugin: 'handoff-compaction', key: 'cards' });
+    const head: string = (await installAgent(f)).messages.find((m: { text: string }) => m.text.startsWith('[handoff-compaction: frontier]')).text, props = { text: head, origin: { kind: 'coordinator' }, isExpanded: false }, draw = (g: Fake) => g.dispatch('ui.render', { surface: 'terminal', component: 'UserMessage', requestId: 'm1', props }, async () => 'the engine');
     const pending = { before: 64_000, estimate: 64_326, window: 1_000_000, items: 2, chars: 50, facts: 0, storage: 0, skills: [] }; expect([await draw(f), await draw(await begin({ state }))]).toEqual([wakeRow(props, pending), wakeRow(props, pending)]); // until a request measures it, the card draws the size estimated at the install, the same after a plugin reload
     // The first request after the install: 41k of context, 30k of it read from the prompt cache and 10,998 written; one landed line at that reading, never at the second.
     await f.dispatch('turn.step', { turnId: 't1', index: 0, model: 'claude-sonnet-4-5', messageCount: 4, agentId: A1 }, async () => ({ turnId: 't1', index: 0, answer: '', toolUses: [], stopReason: 'tool_use', usage: { input_tokens: 2, cache_read_input_tokens: 30_000, cache_creation_input_tokens: 10_998 } }));
@@ -653,7 +653,7 @@ describe('audit r4: readings only, measured landed lines, the milestone nudge, l
   it('M3 nudges with the milestone wording, asking a party that holds nothing for a first frontier, verbatim', async () => {
     const f = await begin();
     await step(f, 51_000);
-    expect((await read(f, 'tu-1')).context?.at(-1)).toBe('forward-compaction: context 51k and increasing. A compaction drops what you have read, so reading done just before one is done twice: once the step in hand has its result saved and checked, and before you read for the next step, call mcp__forward-compaction__forward_compaction ' + nudgeArgs(f) + '. If the whole work finishes first, call it with the final report passed as reply, the finished steps removed from remaining, what the next turn needs added to done and findings, and next naming what follows the report: the call delivers the report as your final message and ends the turn. Only if mcp__forward-compaction__forward_compaction is missing from your tools, carry on without it.');
+    expect((await read(f, 'tu-1')).context?.at(-1)).toBe('handoff-compaction: context 51k and increasing. A compaction drops what you have read, so reading done just before one is done twice: once the step in hand has its result saved and checked, and before you read for the next step, call mcp__handoff-compaction__handoff_compaction ' + nudgeArgs(f) + '. If the whole work finishes first, call it with the final report passed as reply, the finished steps removed from remaining, what the next turn needs added to done and findings, and next naming what follows the report: the call delivers the report as your final message and ends the turn. Only if mcp__handoff-compaction__handoff_compaction is missing from your tools, carry on without it.');
   });
 
   it("L6 stores and carries every load file, with no room and no count cap, each up to 250 lines with where to Read the rest", async () => {
@@ -694,7 +694,7 @@ describe('audit r4: readings only, measured landed lines, the milestone nudge, l
 describe('the ratio is measured on the growth since the base, so the fixed overhead cancels', () => {
   const ask = (f: Fake, messages: unknown[], agentId?: string) => f.dispatch('session.compact', { trigger: 'auto', messages, ...(agentId ? { agentId } : {}) }, async () => ({ skip: 'native ran' }));
   const BRIEF = 'b'.repeat(12_000);
-  /** A sub-agent transcript in row form (`e.messages`): its brief, `grown` characters of work before its forward_compaction call `id`, the result and two messages after. */
+  /** A sub-agent transcript in row form (`e.messages`): its brief, `grown` characters of work before its handoff_compaction call `id`, the result and two messages after. */
   const work = (grown: number, id = 'tu-h') => [
     { role: 'user', text: BRIEF, toolUses: [], handle: 'h0' },
     { role: 'assistant', text: 'w'.repeat(grown), toolUses: [{ tool_use_id: id, tool: FORWARD, input: SECTIONS }], handle: 'h1' },
@@ -709,7 +709,7 @@ describe('the ratio is measured on the growth since the base, so the fixed overh
   /** The debug rows of `event`, read once session.end has flushed them. */
   async function debugRows(f: Fake, event: string): Promise<Record<string, unknown>[]> {
     await rows(f);
-    const file = join(f.home, '.local/state/forward-compaction/logs/debug.jsonl');
+    const file = join(f.home, '.local/state/handoff-compaction/logs/debug.jsonl');
     for (let i = 0; i < 50 && !existsSync(file); i++) await new Promise((resolve) => setTimeout(resolve, 10));
     return readFileSync(file, 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l)).filter((r) => r.event === event).map((r) => r.detail);
   }

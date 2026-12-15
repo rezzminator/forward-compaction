@@ -1,7 +1,7 @@
 name: publish
 
 # Merging the develop -> main pull request is the release: `publish` tags the
-# merge commit forward-compaction--v{version} and creates the GitHub release from the
+# merge commit handoff-compaction--v{version} and creates the GitHub release from the
 # version's CHANGELOG section. ci.yml gates the pull request before the merge;
 # this re-runs no test. No tag is pushed by hand.
 on:
@@ -30,9 +30,9 @@ jobs:
       - name: The tag is new
         id: tag
         run: |
-          v="$(node -p 'require("./plugins/forward-compaction/.claude-plugin/plugin.json").version')"
+          v="$(node -p 'require("./plugins/handoff-compaction/.claude-plugin/plugin.json").version')"
           case "$v" in *-*) echo "::error::$v is a pre-release; a merge into main publishes only a release version"; exit 1 ;; esac
-          tag="forward-compaction--v$v"
+          tag="handoff-compaction--v$v"
           rc=0
           git ls-remote --exit-code --tags origin "refs/tags/$tag" >/dev/null || rc=$?
           if [ "$rc" -eq 0 ]; then echo "::error::$tag already exists"; exit 1; fi
@@ -45,7 +45,7 @@ jobs:
         run: |
           awk -v v="$v" '$0 ~ "^## \\[" v "\\]" {f=1; next} /^## \[/ || /^\[/ {f=0} f' CHANGELOG.md > notes.md
           test -s notes.md
-      - run: gh release create "$tag" --target "${{ github.event.pull_request.merge_commit_sha }}" --title "forward-compaction $v" --notes-file notes.md
+      - run: gh release create "$tag" --target "${{ github.event.pull_request.merge_commit_sha }}" --title "handoff-compaction $v" --notes-file notes.md
         env:
           GH_TOKEN: ${{ github.token }}
           tag: ${{ steps.tag.outputs.tag }}

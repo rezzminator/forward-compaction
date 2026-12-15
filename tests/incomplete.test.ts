@@ -6,7 +6,7 @@ import { typePrompt } from './fakes/engine.ts';
 afterEach(cleanup);
 
 describe('an unfinished call is stored, and its install waits one request for the rest', () => {
-  const HELD = "forward-compaction: holding Claude Code's compaction for main for one request: its forward_compaction call arrived broken or without its objective or next, and its next request can send the rest";
+  const HELD = "handoff-compaction: holding Claude Code's compaction for main for one request: its handoff_compaction call arrived broken or without its objective or next, and its next request can send the rest";
   const INSIDE = 'inside this turn: what you have read is gone then, and the rest of the turn, your reply to the user included, is written from the frontier. The newest messages after this call that fit are kept verbatim behind it, the rest named as not carried.';
   const cutOff = (f: Fake, id = 'tu-h') => f.dispatch('tool.call', { tool: FORWARD, tool_use_id: id, objective: 'Ship U5, cut off mid-wo' }, async () => ({ result: 'not ours' }));
   const answer = (f: Fake, turnId: string) => f.dispatch('turn.complete', { reason: 'answer', answer: 'done', durationMs: 1, isAborted: false, turnId }, async () => ({ text: 'done' }));
@@ -26,7 +26,7 @@ describe('an unfinished call is stored, and its install waits one request for th
     expect(await ask(f)).toEqual({ skip: HELD });
     await step(f, 64_500);
     const wake = await ask(f);
-    expect(wake.messages[1].text.split('\n\n').slice(1, 3)).toEqual(['=== frontier ===\n## Objective\nShip U5, cut off mid-wo\n=== end of frontier ===', "Your frontier has no next: re-establish it from the user's messages and the messages below, and send it in your next forward_compaction call."]);
+    expect(wake.messages[1].text.split('\n\n').slice(1, 3)).toEqual(['=== frontier ===\n## Objective\nShip U5, cut off mid-wo\n=== end of frontier ===', "Your frontier has no next: re-establish it from the user's messages and the messages below, and send it in your next handoff_compaction call."]);
     const r2 = await rows(f);
     expect(r2.filter((row) => row.event === 'stored').map((row) => [row.waits ?? null, row.incomplete ?? null])).toEqual([[true, ['next']]]);
     expect(await asks(f)).toEqual([['skip', 'unfinished', null], ['install', 'stored', ['next']]]);
@@ -112,7 +112,7 @@ describe("a call with reply ends the turn: the plugin answers the party's next r
   const FINAL = 'All three parsers ship.\n\nThe gate is green.';
   const MAIN_LINE = 'Your reply is delivered word for word as your final message to the user, and your turn ends with it: write nothing after this call.';
   const SUB_LINE = 'Your message is delivered word for word as your final message to your parent, and your run ends with it: write nothing after this call.';
-  const RAISE = '[forward-compaction: a message arrived] A message above came during your last reply and is not acted on yet.';
+  const RAISE = '[handoff-compaction: a message arrived] A message above came during your last reply and is not acted on yet.';
   const replying = (f: Fake, args: Record<string, unknown> = { reply: FINAL }, agentId?: string) => f.dispatch('tool.call', { tool: FORWARD, tool_use_id: 'tu-h', ...(agentId ? { agentId } : {}), ...SECTIONS, ...args }, async () => ({ result: 'not ours' }));
   const ask = (f: Fake, trigger = 'auto', agentId?: string) => f.dispatch('session.compact', { trigger, messages: transcript().slice(0, 4), ...(agentId ? { agentId } : {}) }, async () => ({ skip: 'native ran' }));
   const ended = (f: Fake, agentId?: string, reason = 'answer') => f.dispatch('turn.complete', { reason, answer: FINAL, durationMs: 1, isAborted: reason === 'aborted', turnId: 't1', ...(agentId ? { agentId } : {}) }, async () => ({ text: FINAL }));
@@ -187,7 +187,7 @@ describe("a call with reply ends the turn: the plugin answers the party's next r
     expect(f.submitCalls).toEqual([{ text: RAISE }]);
     // Claude Code draws a plugin's prompt under its own label, expanded when the body fits the label's cap (seen live on 2.1.336): the raise folds either way.
     const drawn = (kind: string, isExpanded = false) => f.dispatch('ui.render', { surface: 'terminal', component: 'UserMessage', requestId: 'u-raise', props: { text: RAISE, origin: { kind }, isExpanded } }, async () => ENGINE);
-    const folded = { type: 'Box', props: { marginTop: 1 }, children: [{ type: 'Text', props: { dimColor: true }, children: ['forward-compaction raised a message that arrived while the reply was being written: answered next'] }] };
+    const folded = { type: 'Box', props: { marginTop: 1 }, children: [{ type: 'Text', props: { dimColor: true }, children: ['handoff-compaction raised a message that arrived while the reply was being written: answered next'] }] };
     expect([await drawn('plugin'), await drawn('plugin', true), await drawn('composer')]).toEqual([folded, folded, ENGINE]);
     expect(await replyRows(f)).toEqual([{ event: 'reply-delivered', party: 'main', chars: FINAL.length, joined: 1, raise: true }, { event: 'raised', party: 'main' }]);
   });
@@ -271,7 +271,7 @@ describe("a call with reply ends the turn: the plugin answers the party's next r
     live = 300_000;
     await step(f, 125_000);
     const wake = await f.dispatch('session.compact', { trigger: 'auto', messages: [...transcript().slice(0, 4), { role: 'user', text: NEXT, toolUses: [], handle: 'h5' }] }, async () => ({ skip: 'native ran' }));
-    expect([wake.messages[1].text.startsWith('[forward-compaction: no frontier written by the model]'), wake.messages.at(-1).text]).toEqual([true, NEXT]);
+    expect([wake.messages[1].text.startsWith('[handoff-compaction: no frontier written by the model]'), wake.messages.at(-1).text]).toEqual([true, NEXT]);
     await f.dispatch('session.append', { door: 'prompt', origin: { kind: 'composer' }, uuid: 'u-copy', message: { type: 'user', role: 'user', content: [{ type: 'text', text: NEXT }] } }, async (e) => e);
     expect([await drawUser(`u-${NEXT}`), await drawUser('u-copy')]).toEqual([ENGINE, NOTHING]);
     for (const tokens of [20_000, 21_000, 64_000]) await step(f, tokens);
