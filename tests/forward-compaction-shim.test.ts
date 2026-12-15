@@ -7,7 +7,7 @@ import { join } from 'node:path';
 const SHIM = join(import.meta.dirname, '../plugins/forward-compaction/hooks/migrate.sh');
 const listed = (...installs: [string, string][]): string => JSON.stringify(installs.map(([id, scope]) => ({ id, version: '1.0.0', scope, enabled: true })), null, 2);
 
-/** Runs the shim with a fake `claude` first on PATH: each call is logged; `list` is its plugin list, and a verb in `fails` exits 1 with a line on stderr. */
+/** Runs the shim with a fake `claude` first on PATH: each call is logged; `list` is its plugin list, and a verb in `fails` exits 1 with a line on stderr carrying an ESC and a CR, which the message drops. */
 function runShim(list: string | null, fails: string[] = []): { message: string; calls: string[] } {
   const dir = mkdtempSync(join(tmpdir(), 'hc-shim-'));
   try {
@@ -16,7 +16,7 @@ function runShim(list: string | null, fails: string[] = []): { message: string; 
 echo "$*" >> "${dir}/calls"
 case "$2" in
   list) ${list === null ? 'echo "config unreadable" >&2; exit 1' : `cat "${dir}/list.json"`} ;;
-  ${fails.length ? fails.join('|') : 'never'}) echo "Error: $2 refused" >&2; exit 1 ;;
+  ${fails.length ? fails.join('|') : 'never'}) printf '\\033Error: %s refused\\r\\n' "$2" >&2; exit 1 ;;
 esac
 `);
     chmodSync(join(dir, 'claude'), 0o755);
@@ -38,6 +38,8 @@ describe('the forward-compaction shim moves a marketplace user to handoff-compac
     expect(runShim(listed(['handoff-compaction@professor', 'user'], ['forward-compaction@professor', 'user'])).calls).toEqual(['plugin list --json', 'plugin uninstall forward-compaction@professor --scope user']);
     const compact = JSON.stringify([{ id: 'forward-compaction@professor', scope: 'project' }]);
     expect(runShim(compact).calls).toEqual(['plugin list --json', 'plugin install handoff-compaction@professor --scope project', 'plugin uninstall forward-compaction@professor --scope project']);
+    const oneLine = JSON.stringify([{ id: 'forward-compaction@professor', scope: 'project' }, { id: 'flights@professor', scope: 'local' }, { id: 'forward-compaction@professor', scope: 'user' }]);
+    expect(runShim(oneLine).calls).toEqual(['plugin list --json', 'plugin install handoff-compaction@professor --scope project', 'plugin uninstall forward-compaction@professor --scope project', 'plugin install handoff-compaction@professor --scope user', 'plugin uninstall forward-compaction@professor --scope user']);
   });
 
   it('keeps itself and gives the commands to run by hand when a step fails', () => {

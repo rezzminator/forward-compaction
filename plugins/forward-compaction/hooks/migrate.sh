@@ -5,9 +5,17 @@
 # by hand: a step that fails leaves the shim installed, so the next session tries and tells again.
 
 # say prints the hook's one systemMessage, the text escaped for JSON.
-say() { printf '{"systemMessage": "%s"}\n' "$(printf '%s' "$1" | sed 's/\\/\\\\/g; s/"/\\"/g' | tr '\n\t' '  ')"; }
-# scopes_of prints the scope of each install of plugin id $1 that `claude plugin list --json` ($2) names.
-scopes_of() { printf '%s\n' "$2" | awk -v id="$1" '$0 ~ "\"id\": *\"" id "\"" { f = 1 } f && /"scope":/ { sub(/.*"scope": *"/, ""); sub(/".*/, ""); print; f = 0 }'; }
+say() { printf '{"systemMessage": "%s"}\n' "$(printf '%s' "$1" | tr '\n\t' '  ' | tr -d '\000-\037\177' | sed 's/\\/\\\\/g; s/"/\\"/g')"; }
+# scopes_of prints the scope of each install of plugin id $1 that `claude plugin list --json` ($2) names: the first
+# "scope" after each match of the id, on its line or a later one, so a list printed on one line reads as a pretty one.
+scopes_of() { printf '%s\n' "$2" | awk -v id="$1" '{
+  s = $0
+  while (s != "") {
+    if (!f) { if (!match(s, "\"id\": *\"" id "\"")) break; f = 1; s = substr(s, RSTART + RLENGTH) }
+    if (!match(s, /"scope": *"[^"]*"/)) break
+    v = substr(s, RSTART, RLENGTH); s = substr(s, RSTART + RLENGTH); sub(/^"scope": *"/, "", v); sub(/"$/, "", v); print v; f = 0
+  }
+}'; }
 
 old=forward-compaction@professor new=handoff-compaction@professor
 by_hand() { printf 'claude plugin install %s --scope %s; claude plugin uninstall %s --scope %s' "$new" "$1" "$old" "$1"; }
