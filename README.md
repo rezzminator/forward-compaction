@@ -128,6 +128,15 @@ claude plugin update handoff-compaction@professor
 
 Coming from this repository's earlier plugin? The [CHANGELOG](./CHANGELOG.md) entry for 1.0.0, "Migrating from 0.8.0", maps every old setting.
 
+### Renamed from forward-compaction
+
+This plugin was called forward-compaction. What moves over by itself:
+
+- **Installed from the professor marketplace:** the `forward-compaction` entry is now a shim. At the next session start it installs `handoff-compaction@professor` at the scope it was installed at, uninstalls itself and tells you to run `/reload-plugins`. A step that fails is shown at every session start with the commands to run by hand.
+- **Folders:** at load the plugin moves `~/.local/state/forward-compaction`, and `$PLUGIN_LOG_DIR/forward-compaction` when that variable is set, into its own. Where both exist, files it lacks move in, logs are joined old lines first and its own newer files stay.
+- **Variables:** a `FORWARD_COMPACTION_*` variable is still read while its `HANDOFF_COMPACTION_*` name is unset, and every session start shows an error naming it until you rename it.
+- **pfm users:** `pfm install` does all of the above, renames the plugin and variables in `pfm.config.json` (keeping a backup), and `pfm doctor` warns of anything left.
+
 ## How it works
 
 ```mermaid

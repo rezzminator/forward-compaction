@@ -220,6 +220,19 @@ describe('resolveOptions', () => {
     expect(env).toEqual({ vars: { A: '60%' }, readErrors: ['handoff-compaction: reading C failed: boom; using the default', 'handoff-compaction: reading D failed: not a literal name; using the default'] });
   });
 
+  it('reads an unset variable under its forward-compaction name, honoured and named for renaming; the new name wins when both are set', async () => {
+    const env = { vars: {} as Record<string, string>, readErrors: [] as string[], renamed: [] as string[] };
+    await readOptionVarInto(env, 'HANDOFF_COMPACTION_DEBUG', async () => undefined, async () => '1');
+    await readOptionVarInto(env, 'HANDOFF_COMPACTION_MAIN_CEILING', async () => '60%', async () => '50%');
+    await readOptionVarInto(env, 'HANDOFF_COMPACTION_MAIN_FORK', async () => undefined, async () => undefined);
+    await readOptionVarInto(env, 'HANDOFF_COMPACTION_KEEP_SKILLS', async () => undefined, async () => { throw new Error('boom'); });
+    expect(env).toEqual({
+      vars: { HANDOFF_COMPACTION_DEBUG: '1', HANDOFF_COMPACTION_MAIN_CEILING: '60%' },
+      readErrors: ['handoff-compaction: reading FORWARD_COMPACTION_KEEP_SKILLS failed: boom; using the default'],
+      renamed: ["handoff-compaction: FORWARD_COMPACTION_DEBUG is forward-compaction's name for HANDOFF_COMPACTION_DEBUG: the plugin was renamed handoff-compaction; the value is used, but rename the variable to HANDOFF_COMPACTION_DEBUG where you set it (settings.json env, or pfm.config.json claude.env, then pfm install)"],
+    });
+  });
+
   it('carries the lines for variables the adapter could not read', () => {
     expect(resolveOptions({ readErrors: ['handoff-compaction: reading X failed: boom; using the default'] }).errors).toEqual(['handoff-compaction: reading X failed: boom; using the default']);
   });

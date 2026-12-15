@@ -172,13 +172,27 @@ export type OptionEnvironment = {
   readErrors?: readonly string[];
 };
 
-/** One option variable, read through the adapter's own getter into `env`: its value when set, and for a read that failed the line naming it, the option then at its default. */
-export async function readOptionVarInto(env: { vars: Record<string, string>; readErrors: string[] }, name: string, get: () => Promise<string | undefined>): Promise<void> {
+/** The name a variable had before the plugin was renamed from forward-compaction: `FORWARD_COMPACTION_` for `HANDOFF_COMPACTION_`. */
+export function renamedFromVar(name: string): string {
+  return name.replace(/^HANDOFF_COMPACTION_/, 'FORWARD_COMPACTION_');
+}
+
+/**
+ * One option variable, read through the adapter's own getter into `env`: its value when set, and for a read that failed the line naming it, the option then at its default.
+ * Unset, the old name's getter (`getRenamedFrom`, reading `renamedFromVar(name)`) supplies it, honoured, and `env.renamed` gets the line telling the user to rename it.
+ */
+export async function readOptionVarInto(env: { vars: Record<string, string>; readErrors: string[]; renamed?: string[] }, name: string, get: () => Promise<string | undefined>, getRenamedFrom?: () => Promise<string | undefined>): Promise<void> {
+  let reading = name;
   try {
-    const value = await get();
+    let value = await get();
+    if (value === undefined && getRenamedFrom !== undefined) {
+      reading = renamedFromVar(name);
+      value = await getRenamedFrom();
+      if (value !== undefined) (env.renamed ??= []).push(`handoff-compaction: ${reading} is forward-compaction's name for ${name}: the plugin was renamed handoff-compaction; the value is used, but rename the variable to ${name} where you set it (settings.json env, or pfm.config.json claude.env, then pfm install)`);
+    }
     if (value !== undefined) env.vars[name] = value;
   } catch (error) {
-    env.readErrors.push(`handoff-compaction: reading ${name} failed: ${error instanceof Error ? error.message : String(error)}; using the default`);
+    env.readErrors.push(`handoff-compaction: reading ${reading} failed: ${error instanceof Error ? error.message : String(error)}; using the default`);
   }
 }
 

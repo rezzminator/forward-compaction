@@ -7,7 +7,8 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { register } from '../plugins/handoff-compaction/hooks/handoff-compaction.ts';
 import { FORWARD_INPUT_SCHEMA, FORWARD_TOOL_DESCRIPTION } from '../plugins/handoff-compaction/src/frontier-schema.ts';
 import { LOOK_BACK_DESCRIPTION, LOOK_BACK_INPUT_SCHEMA } from '../plugins/handoff-compaction/src/look-back.ts';
-import { OPTION_ENV } from '../plugins/handoff-compaction/src/options.ts';
+import { OPTION_ENV, renamedFromVar } from '../plugins/handoff-compaction/src/options.ts';
+import { INSTALL_PING_OFFLINE } from '../plugins/handoff-compaction/src/install-ping.ts';
 import { holdPending, nextTry, PENDING_BEFORE_CONFIG, REGISTER_BACKOFF_MAX_MS, REGISTER_BACKOFF_MS, REGISTER_TRIES, toolsToRegister } from '../plugins/handoff-compaction/src/register.ts';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
@@ -48,8 +49,8 @@ describe('holdPending: the rows held while the environment layer is read', () =>
 describe('the environment reads in the hooks module', () => {
   it('spells each variable of OPTION_ENV as its own string literal, once, the name Claude Code lists', () => {
     const source = readFileSync(join(root, 'plugins/handoff-compaction/hooks/handoff-compaction.ts'), 'utf8');
-    const spelled = [...source.matchAll(/readOptionVar\('([A-Z_]+)', \(\) => \$\.env\.get\('([A-Z_]+)'\)\)/g)].map((match) => [match[1], match[2]]);
-    expect(spelled).toEqual(Object.values(OPTION_ENV).map((name) => [name, name]));
+    const spelled = [...source.matchAll(/readOptionVar\('([A-Z_]+)', \(\) => \$\.env\.get\('([A-Z_]+)'\), \(\) => \$\.env\.get\('([A-Z_]+)'\)\)/g)].map((match) => [match[1], match[2], match[3]]);
+    expect(spelled).toEqual([INSTALL_PING_OFFLINE, ...Object.values(OPTION_ENV)].map((name) => [name, name, renamedFromVar(name)]));
   });
 });
 
@@ -134,6 +135,15 @@ describe('the plugin as loaded', () => {
     await dispatch('session.end', { reason: 'other' });
     const rows = readFileSync(join(home, '.local/state/handoff-compaction/logs/decisions/session-1.jsonl'), 'utf8').trim().split('\n').map((row) => JSON.parse(row));
     expect(rows.map((row) => row.event)).toEqual(expect.arrayContaining(['start', 'tool-registered']));
+  });
+
+  it('honours a variable under its forward-compaction name and tells the user on the screen to rename it', async () => {
+    const { home, screen, dispatch } = load({ FORWARD_COMPACTION_MAIN_CEILING: '50%' });
+    await dispatch('session.start', { reason: 'startup' });
+    await dispatch('session.end', { reason: 'other' });
+    const rows = readFileSync(join(home, '.local/state/handoff-compaction/logs/decisions/session-1.jsonl'), 'utf8').trim().split('\n').map((row) => JSON.parse(row));
+    expect(rows.find((row) => row.event === 'start')?.main.ceiling).toEqual({ percent: 50 });
+    expect(screen).toContain("FORWARD_COMPACTION_MAIN_CEILING is forward-compaction's name for HANDOFF_COMPACTION_MAIN_CEILING: the plugin was renamed handoff-compaction; the value is used, but rename the variable to HANDOFF_COMPACTION_MAIN_CEILING where you set it (settings.json env, or pfm.config.json claude.env, then pfm install)");
   });
 
   it('names an invalid option on the screen, without the plugin name Claude Code already prints', async () => {

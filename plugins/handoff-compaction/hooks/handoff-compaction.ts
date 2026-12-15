@@ -5,7 +5,7 @@ import { bounded, chainsSettled, hookAborted, unlessAborted, untilAborted } from
 import { applyCall, experimental, isAbsolutePath, parseCall, loadFileNote, readLoadFiles, receipt, LOAD_FILE_MAX_CHARS, toolInput, type FileCheck, type LoadFile } from '../src/frontier';
 import { descriptionOf, keepLines, keepOutcome, pinnedBy, skillSplit, skillsNamed } from '../src/carry';
 import { doneLines, doneSizes, emptyHeld, frontierSize, sizeLines, TEXTS } from '../src/lists';
-import { absent, DONE_EARLIER_FILES, loadParty, partyRoot, STATE_DIR, notSaved, NO_FOLDER, unreadMeans, type FileProblem, type Fs } from '../src/disk'; import { stateRetentionArgv, STATE_RETENTION_DAYS } from '../src/state-retention';
+import { absent, DONE_EARLIER_FILES, loadParty, partyRoot, STATE_DIR, notSaved, NO_FOLDER, unreadMeans, type FileProblem, type Fs } from '../src/disk'; import { stateRetentionArgv, STATE_RETENTION_DAYS } from '../src/state-retention'; import { renameFolders } from '../src/rename';
 import { storageApply, storageHeld } from '../src/storage';
 import { keptOrders } from '../src/orders';
 import { answersOf, workOf, type CallAnswer } from '../src/work';
@@ -259,31 +259,31 @@ function warnOnce(st: State, $: EngineInterface, where: string, key: string, lin
   say(st, $, line, level, { event: key.split(':')[0]!, where, key, line });
 }
 
-/** The environment variable of each option, by name. Claude Code reads only a name spelled as a string literal, so each is written out twice here (the key and the call); a test holds them to `OPTION_ENV`. */
-async function readOptionEnv($: EngineInterface): Promise<Pick<OptionEnvironment, 'vars' | 'readErrors'>> {
-  const env = { vars: {} as Record<string, string>, readErrors: [] as string[] }, readOptionVar = (name: string, get: () => Promise<string | undefined>): Promise<void> => readOptionVarInto(env, name, get);
-  await Promise.all([
-    readOptionVar('HANDOFF_COMPACTION_MAIN_MAX_CONTEXT', () => $.env.get('HANDOFF_COMPACTION_MAIN_MAX_CONTEXT')),
-    readOptionVar('HANDOFF_COMPACTION_MAIN_CEILING', () => $.env.get('HANDOFF_COMPACTION_MAIN_CEILING')),
-    readOptionVar('HANDOFF_COMPACTION_MAIN_NUDGE_ROOM', () => $.env.get('HANDOFF_COMPACTION_MAIN_NUDGE_ROOM')),
-    readOptionVar('HANDOFF_COMPACTION_MAIN_NUDGE_START', () => $.env.get('HANDOFF_COMPACTION_MAIN_NUDGE_START')),
-    readOptionVar('HANDOFF_COMPACTION_MAIN_NUDGE_EVERY', () => $.env.get('HANDOFF_COMPACTION_MAIN_NUDGE_EVERY')),
-    readOptionVar('HANDOFF_COMPACTION_MAIN_FINISH_START', () => $.env.get('HANDOFF_COMPACTION_MAIN_FINISH_START')),
-    readOptionVar('HANDOFF_COMPACTION_SUBAGENT_MAX_CONTEXT', () => $.env.get('HANDOFF_COMPACTION_SUBAGENT_MAX_CONTEXT')),
-    readOptionVar('HANDOFF_COMPACTION_SUBAGENT_CEILING', () => $.env.get('HANDOFF_COMPACTION_SUBAGENT_CEILING')),
-    readOptionVar('HANDOFF_COMPACTION_SUBAGENT_NUDGE_ROOM', () => $.env.get('HANDOFF_COMPACTION_SUBAGENT_NUDGE_ROOM')),
-    readOptionVar('HANDOFF_COMPACTION_SUBAGENT_NUDGE_START', () => $.env.get('HANDOFF_COMPACTION_SUBAGENT_NUDGE_START')),
-    readOptionVar('HANDOFF_COMPACTION_SUBAGENT_NUDGE_EVERY', () => $.env.get('HANDOFF_COMPACTION_SUBAGENT_NUDGE_EVERY')),
-    readOptionVar('HANDOFF_COMPACTION_CEILING_NATIVE', () => $.env.get('HANDOFF_COMPACTION_CEILING_NATIVE')),
-    readOptionVar('HANDOFF_COMPACTION_IGNORE_MODELS', () => $.env.get('HANDOFF_COMPACTION_IGNORE_MODELS')),
-    readOptionVar('HANDOFF_COMPACTION_IGNORE_CEILING', () => $.env.get('HANDOFF_COMPACTION_IGNORE_CEILING')),
-    readOptionVar('HANDOFF_COMPACTION_KEEP_SKILLS', () => $.env.get('HANDOFF_COMPACTION_KEEP_SKILLS')),
-    readOptionVar('HANDOFF_COMPACTION_SUBAGENT_CALL_COMPACTS', () => $.env.get('HANDOFF_COMPACTION_SUBAGENT_CALL_COMPACTS')),
-    readOptionVar('HANDOFF_COMPACTION_FRONTIER_WARN_CHARS', () => $.env.get('HANDOFF_COMPACTION_FRONTIER_WARN_CHARS')),
-    readOptionVar('HANDOFF_COMPACTION_DONE_MAX_CHARS', () => $.env.get('HANDOFF_COMPACTION_DONE_MAX_CHARS')),
-    readOptionVar('HANDOFF_COMPACTION_DEBUG', () => $.env.get('HANDOFF_COMPACTION_DEBUG')),
-    readOptionVar('HANDOFF_COMPACTION_MAIN_FORK', () => $.env.get('HANDOFF_COMPACTION_MAIN_FORK')),
-    readOptionVar('HANDOFF_COMPACTION_MAIN_FORK_EFFORT', () => $.env.get('HANDOFF_COMPACTION_MAIN_FORK_EFFORT')),
+/** The environment variable of each option, by name, then its forward-compaction name (`renamedFromVar`) read when it is unset. Claude Code reads only a name spelled as a string literal, so each is written out here (the key and the calls); a test holds them to `OPTION_ENV`. The install count's off switch is read for the rename's notice alone: the install count reads it itself. */
+async function readOptionEnv($: EngineInterface): Promise<Pick<OptionEnvironment, 'vars' | 'readErrors'> & { renamed: string[] }> {
+  const env = { vars: {} as Record<string, string>, readErrors: [] as string[], renamed: [] as string[] }, readOptionVar = (name: string, get: () => Promise<string | undefined>, getRenamedFrom: () => Promise<string | undefined>): Promise<void> => readOptionVarInto(env, name, get, getRenamedFrom);
+  await Promise.all([readOptionVar('HANDOFF_COMPACTION_INSTALL_PING_OFFLINE', () => $.env.get('HANDOFF_COMPACTION_INSTALL_PING_OFFLINE'), () => $.env.get('FORWARD_COMPACTION_INSTALL_PING_OFFLINE')),
+    readOptionVar('HANDOFF_COMPACTION_MAIN_MAX_CONTEXT', () => $.env.get('HANDOFF_COMPACTION_MAIN_MAX_CONTEXT'), () => $.env.get('FORWARD_COMPACTION_MAIN_MAX_CONTEXT')),
+    readOptionVar('HANDOFF_COMPACTION_MAIN_CEILING', () => $.env.get('HANDOFF_COMPACTION_MAIN_CEILING'), () => $.env.get('FORWARD_COMPACTION_MAIN_CEILING')),
+    readOptionVar('HANDOFF_COMPACTION_MAIN_NUDGE_ROOM', () => $.env.get('HANDOFF_COMPACTION_MAIN_NUDGE_ROOM'), () => $.env.get('FORWARD_COMPACTION_MAIN_NUDGE_ROOM')),
+    readOptionVar('HANDOFF_COMPACTION_MAIN_NUDGE_START', () => $.env.get('HANDOFF_COMPACTION_MAIN_NUDGE_START'), () => $.env.get('FORWARD_COMPACTION_MAIN_NUDGE_START')),
+    readOptionVar('HANDOFF_COMPACTION_MAIN_NUDGE_EVERY', () => $.env.get('HANDOFF_COMPACTION_MAIN_NUDGE_EVERY'), () => $.env.get('FORWARD_COMPACTION_MAIN_NUDGE_EVERY')),
+    readOptionVar('HANDOFF_COMPACTION_MAIN_FINISH_START', () => $.env.get('HANDOFF_COMPACTION_MAIN_FINISH_START'), () => $.env.get('FORWARD_COMPACTION_MAIN_FINISH_START')),
+    readOptionVar('HANDOFF_COMPACTION_SUBAGENT_MAX_CONTEXT', () => $.env.get('HANDOFF_COMPACTION_SUBAGENT_MAX_CONTEXT'), () => $.env.get('FORWARD_COMPACTION_SUBAGENT_MAX_CONTEXT')),
+    readOptionVar('HANDOFF_COMPACTION_SUBAGENT_CEILING', () => $.env.get('HANDOFF_COMPACTION_SUBAGENT_CEILING'), () => $.env.get('FORWARD_COMPACTION_SUBAGENT_CEILING')),
+    readOptionVar('HANDOFF_COMPACTION_SUBAGENT_NUDGE_ROOM', () => $.env.get('HANDOFF_COMPACTION_SUBAGENT_NUDGE_ROOM'), () => $.env.get('FORWARD_COMPACTION_SUBAGENT_NUDGE_ROOM')),
+    readOptionVar('HANDOFF_COMPACTION_SUBAGENT_NUDGE_START', () => $.env.get('HANDOFF_COMPACTION_SUBAGENT_NUDGE_START'), () => $.env.get('FORWARD_COMPACTION_SUBAGENT_NUDGE_START')),
+    readOptionVar('HANDOFF_COMPACTION_SUBAGENT_NUDGE_EVERY', () => $.env.get('HANDOFF_COMPACTION_SUBAGENT_NUDGE_EVERY'), () => $.env.get('FORWARD_COMPACTION_SUBAGENT_NUDGE_EVERY')),
+    readOptionVar('HANDOFF_COMPACTION_CEILING_NATIVE', () => $.env.get('HANDOFF_COMPACTION_CEILING_NATIVE'), () => $.env.get('FORWARD_COMPACTION_CEILING_NATIVE')),
+    readOptionVar('HANDOFF_COMPACTION_IGNORE_MODELS', () => $.env.get('HANDOFF_COMPACTION_IGNORE_MODELS'), () => $.env.get('FORWARD_COMPACTION_IGNORE_MODELS')),
+    readOptionVar('HANDOFF_COMPACTION_IGNORE_CEILING', () => $.env.get('HANDOFF_COMPACTION_IGNORE_CEILING'), () => $.env.get('FORWARD_COMPACTION_IGNORE_CEILING')),
+    readOptionVar('HANDOFF_COMPACTION_KEEP_SKILLS', () => $.env.get('HANDOFF_COMPACTION_KEEP_SKILLS'), () => $.env.get('FORWARD_COMPACTION_KEEP_SKILLS')),
+    readOptionVar('HANDOFF_COMPACTION_SUBAGENT_CALL_COMPACTS', () => $.env.get('HANDOFF_COMPACTION_SUBAGENT_CALL_COMPACTS'), () => $.env.get('FORWARD_COMPACTION_SUBAGENT_CALL_COMPACTS')),
+    readOptionVar('HANDOFF_COMPACTION_FRONTIER_WARN_CHARS', () => $.env.get('HANDOFF_COMPACTION_FRONTIER_WARN_CHARS'), () => $.env.get('FORWARD_COMPACTION_FRONTIER_WARN_CHARS')),
+    readOptionVar('HANDOFF_COMPACTION_DONE_MAX_CHARS', () => $.env.get('HANDOFF_COMPACTION_DONE_MAX_CHARS'), () => $.env.get('FORWARD_COMPACTION_DONE_MAX_CHARS')),
+    readOptionVar('HANDOFF_COMPACTION_DEBUG', () => $.env.get('HANDOFF_COMPACTION_DEBUG'), () => $.env.get('FORWARD_COMPACTION_DEBUG')),
+    readOptionVar('HANDOFF_COMPACTION_MAIN_FORK', () => $.env.get('HANDOFF_COMPACTION_MAIN_FORK'), () => $.env.get('FORWARD_COMPACTION_MAIN_FORK')),
+    readOptionVar('HANDOFF_COMPACTION_MAIN_FORK_EFFORT', () => $.env.get('HANDOFF_COMPACTION_MAIN_FORK_EFFORT'), () => $.env.get('FORWARD_COMPACTION_MAIN_FORK_EFFORT')),
   ]);
   return env;
 }
@@ -304,10 +304,10 @@ function start(st: State, $: EngineInterface, signal?: AbortSignal): Promise<voi
     } catch (error) {
       early.push({ line: `handoff-compaction: reading PLUGIN_LOG_DIR failed: ${message(error)}; using HOME fallback`, level: 'warning', event: 'plugin-log-dir-read-failed' });
     }
-    st.pluginInitialized = true;
+    if (home !== undefined) early.push(...await renameFolders((argv) => $.process.run(argv, { cwd: '/', timeoutMs: 15_000 }), home, override, 'handoff-compaction')); st.pluginInitialized = true; // before anything is written there
     st.pluginLogDir = pluginLogDir(override, home, 'handoff-compaction');
     st.pluginLog = new PluginLogQueue(st.pluginLogDir, 'handoff-compaction', PLUGIN_VERSION); // with no directory its first flush says the log is off
-    const env = await readOptionEnv($);
+    const { renamed, ...env } = await readOptionEnv($);
     st.config = resolveOptions({ pluginLogDir: override, home, ...env });
     const earlyRows = st.pluginRows.splice(0); // rows held before the level log had a home: debug ones only while the debug log is on
     for (const fields of earlyRows) if (fields.level !== 'debug' || st.config.debug) plog(st, $, fields);
@@ -316,7 +316,7 @@ function start(st: State, $: EngineInterface, signal?: AbortSignal): Promise<voi
     dbg(st, $, 'options', options);
     settleConfig(st, $);
     for (const { line, level, event } of early) say(st, $, line, level, { event, where: 'start', line });
-    for (const line of st.config.errors) say(st, $, line, 'error', { event: 'option-error', where: 'start', line });
+    for (const line of st.config.errors) say(st, $, line, 'error', { event: 'option-error', where: 'start', line }); for (const line of renamed) say(st, $, line, 'error', { event: 'option-renamed', where: 'start', line });
     if (st.ignoredOptions.length > 0) warnOnce(st, $, 'start', 'options-ignored', `handoff-compaction: options ${st.ignoredOptions.join(', ')} are not read; set HANDOFF_COMPACTION_* environment variables instead (README, Options); their values are not applied`, 'error');
     try {
       st.configDir = (await $.env.get('CLAUDE_CONFIG_DIR')) || (home ? `${home}/.claude` : undefined);
@@ -968,7 +968,7 @@ function installPingIo($: EngineInterface): InstallPingIo {
   return {
     root: () => $.plugin.root,
     env: {
-      offline: () => $.env.get('HANDOFF_COMPACTION_INSTALL_PING_OFFLINE'),
+      offline: async () => (await $.env.get('HANDOFF_COMPACTION_INSTALL_PING_OFFLINE')) ?? $.env.get('FORWARD_COMPACTION_INSTALL_PING_OFFLINE'), // the old name honoured; start() tells the user to rename it
       doNotTrack: () => $.env.get('DO_NOT_TRACK'),
       ci: () => $.env.get('CI'),
       githubActions: () => $.env.get('GITHUB_ACTIONS'),

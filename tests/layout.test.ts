@@ -2,7 +2,7 @@ import { readdirSync, readFileSync, existsSync } from 'node:fs';
 import { join, relative } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { PLUGIN_VERSION } from '../plugins/handoff-compaction/src/wake.ts';
-import { DEFAULT_CEILING_NATIVE, DEFAULT_DEBUG, DEFAULT_DONE_MAX_CHARS, DEFAULT_FRONTIER_WARN_CHARS, DEFAULT_IGNORE_CEILING, DEFAULT_IGNORE_MODELS, DEFAULT_KEEP_SKILLS, DEFAULT_MAIN, DEFAULT_MAIN_FINISH_START, DEFAULT_MAIN_FORK, DEFAULT_SUBAGENT, DEFAULT_SUBAGENT_CALL_COMPACTS, OPTION_ENV, parseEnvFlag, parseSize, type OptionName } from '../plugins/handoff-compaction/src/options.ts';
+import { DEFAULT_CEILING_NATIVE, DEFAULT_DEBUG, DEFAULT_DONE_MAX_CHARS, DEFAULT_FRONTIER_WARN_CHARS, DEFAULT_IGNORE_CEILING, DEFAULT_IGNORE_MODELS, DEFAULT_KEEP_SKILLS, DEFAULT_MAIN, DEFAULT_MAIN_FINISH_START, DEFAULT_MAIN_FORK, DEFAULT_SUBAGENT, DEFAULT_SUBAGENT_CALL_COMPACTS, OPTION_ENV, parseEnvFlag, parseSize, renamedFromVar, type OptionName } from '../plugins/handoff-compaction/src/options.ts';
 import { INSTALL_PING_OFFLINE } from '../plugins/handoff-compaction/src/install-ping.ts';
 
 const ROOT = join(import.meta.dirname, '..');
@@ -125,8 +125,10 @@ describe('layout gates (D22)', () => {
   it('M6: the version the wake names is the manifest\'s', () => {
     expect(PLUGIN_VERSION).toBe(JSON.parse(readFileSync(join(ROOT, PLUGIN, '.claude-plugin/plugin.json'), 'utf8')).version);
   });
-  it('(4) the adapter reads exactly the variables of OPTION_ENV', () => {
-    expect(sameSet(optionLiterals(readFileSync(join(ROOT, ADAPTER), 'utf8')), new Set([...Object.values(OPTION_ENV), INSTALL_PING_OFFLINE]))).toEqual([]);
+  it('(4) the adapter reads exactly the variables of OPTION_ENV, each under its forward-compaction name too', () => {
+    const adapter = readFileSync(join(ROOT, ADAPTER), 'utf8'), names = [...Object.values(OPTION_ENV), INSTALL_PING_OFFLINE];
+    expect(sameSet(optionLiterals(adapter), new Set(names))).toEqual([]);
+    expect(sameSet(new Set(adapter.match(/FORWARD_COMPACTION_[A-Z_]*[A-Z]/g) ?? []), new Set(names.map(renamedFromVar)))).toEqual([]);
   });
   it('(4) names a README option row missing, extra or with a default the code does not have', () => {
     const row = (name: string, def: string): string => `| \`${name}\` | size | \`${def}\` | x |`;
