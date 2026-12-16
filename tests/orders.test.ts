@@ -168,17 +168,21 @@ describe('the standing orders and the other lists, through the hooks and their f
   });
 
   it('holds a change it could not write, names the frontier and the error without the folder, logs it, and writes it at the next call', async () => {
-    let failing = true;
+    let failing: string | undefined = 'EACCES: permission denied';
     const files: Record<string, FileEntry> = {};
-    const f = await begin({ files, writeError: (path) => (failing && path.includes('/frontier.json') ? 'EACCES: permission denied' : undefined) });
+    const f = await begin({ files, writeError: (path) => (path.includes('/frontier.json') ? failing : undefined) });
     const root = join(f.home, '.local/state/handoff-compaction', basename(f.home), 'session-1');
     expect((await call(f, 'tu-a', FIRST)).slice(4, 5)).toEqual(['Not saved to disk yet: your frontier (EACCES: permission denied); it is held and saved again at your next call.']);
     expect(Object.keys(files).filter((path) => path.includes('/frontier.json'))).toEqual([]);
     expect(f.texts()).toEqual([`writing ${root}/frontier.json failed: EACCES: permission denied; the change is held in memory and written again at the next call`]);
-    failing = false;
-    expect((await call(f, 'tu-b', { next: 'merge round 2' })).slice(0, 2)).toEqual(['next replaced', 'Frontier: 43 characters in 2 items (done 1, remaining 1)']);
+    failing = '$.fs.rename: aborted'; // a hook cancelled mid-write: held and retried, a hook-aborted row, nothing shown, no error row
+    expect((await call(f, 'tu-b', { next: 'merge round 2' })).slice(1, 2)).toEqual(['Not saved to disk yet: your frontier ($.fs.rename: aborted); it is held and saved again at your next call.']);
+    expect(f.texts()).toEqual([`writing ${root}/frontier.json failed: EACCES: permission denied; the change is held in memory and written again at the next call`]);
+    expect((await rows(f)).filter((row) => row.event === 'hook-aborted').map((row) => [row.where, row.file, row.error])).toEqual([['answerForward', 'frontier.json', '$.fs.rename: aborted']]);
+    failing = undefined;
+    expect((await call(f, 'tu-c', { next: 'merge round 3' })).slice(0, 2)).toEqual(['next replaced', 'Frontier: 43 characters in 2 items (done 1, remaining 1)']);
     expect(JSON.parse(files[`${root}/frontier.json`]?.content ?? 'null').remaining).toEqual({ next_id: 2, items: [{ id: 1, text: 'round 2', added: ADDED }] });
-    expect((await rows(f)).filter((row) => row.event === 'stored').map((row) => row.writeFailed ?? null)).toEqual([['frontier.json'], null]);
+    expect((await rows(f)).filter((row) => row.event === 'stored').map((row) => row.writeFailed ?? null)).toEqual([['frontier.json'], ['frontier.json'], null]);
   });
 
   it('applies two calls sent in one response one after the other, the second on the first', async () => {

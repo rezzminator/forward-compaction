@@ -61,6 +61,10 @@ export class HookAborted extends Error {
 
 export const hookAborted = (error: unknown): error is HookAborted => error instanceof HookAborted;
 
+/** A `$.fs` call its hook's dispatch aborted: Claude Code went on without the hook, so the write is held and retried like any failed one, but nothing failed.
+ * shortcut: Claude Code says so only in the message, "$.fs.rename: aborted"; match a typed abort once it has one. */
+export const fsAborted = (cause: string): boolean => /\$\.fs\.\w+: aborted$/.test(cause);
+
 /**
  * The work's value, or a `HookAborted` rejection naming `what` once `signal` aborts first (at once when it already has),
  * for a wait on work another dispatch drives (a shared restore, a queued call): the waiting hook's budget runs on through it.

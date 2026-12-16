@@ -5,6 +5,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterEach, describe, expect, it } from 'vitest';
 import { register } from '../plugins/handoff-compaction/hooks/handoff-compaction.ts';
+import { autoUpdateIdle } from '../plugins/handoff-compaction/src/auto-update.ts';
 import { FORWARD_INPUT_SCHEMA, FORWARD_TOOL_DESCRIPTION } from '../plugins/handoff-compaction/src/frontier-schema.ts';
 import { LOOK_BACK_DESCRIPTION, LOOK_BACK_INPUT_SCHEMA } from '../plugins/handoff-compaction/src/look-back.ts';
 import { OPTION_ENV, renamedFromVar } from '../plugins/handoff-compaction/src/options.ts';
@@ -56,7 +57,13 @@ describe('the environment reads in the hooks module', () => {
 
 describe('the plugin as loaded', () => {
   const dirs: string[] = [];
-  afterEach(() => void dirs.splice(0).forEach((dir) => rmSync(dir, { recursive: true, force: true })));
+  const ends: (() => Promise<unknown>)[] = [];
+  // session.end waits for the plugin-log queue, which writes under HOME in the background and would recreate a removed folder.
+  afterEach(async () => {
+    await autoUpdateIdle(); // the start's unawaited auto-update run logs its failure into the queue the end waits on
+    await Promise.all(ends.splice(0).map((end) => end()));
+    dirs.splice(0).forEach((dir) => rmSync(dir, { recursive: true, force: true }));
+  });
 
   // A minimal `$`: tools register under the plugin's server name; processes really run, so look_back's shell protocol is exercised.
   function load(env: Record<string, string> = {}) {
@@ -83,6 +90,7 @@ describe('the plugin as loaded', () => {
     };
     register(((event: string, hook: (...args: any[]) => any) => void hooks.set(event, hook)) as never, {} as never);
     const dispatch = (event: string, e: unknown, impl: (e: any) => any = async () => ({})) => hooks.get(event)!($, e, Object.assign((input: unknown) => impl(input), { signal: new AbortController().signal }));
+    ends.push(() => dispatch('session.end', { reason: 'other' }));
     return { home, registered, screen, dispatch };
   }
 

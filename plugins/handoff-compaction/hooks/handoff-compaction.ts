@@ -1,7 +1,7 @@
 import type { EngineInterface, On, PluginOptions, Register, SessionCompactInput, SessionCompactResult, ToolCallResult, TurnStartInput, TurnStepInput, TurnStepResult, TurnCompleteInput, PromptSubmitInput, SessionAppendInput, SkillPromptInput, AgentSpawnInput, AgentSpawnResult } from 'claude-code';
 import { autoUpdateStart } from '../src/auto-update'; import { precomputeNotice, precomputeOff } from '../src/precompute';
 import { installPingSend, type InstallPingIo } from '../src/install-ping';
-import { bounded, chainsSettled, hookAborted, unlessAborted, untilAborted } from '../src/bounded';
+import { bounded, chainsSettled, fsAborted, hookAborted, unlessAborted, untilAborted } from '../src/bounded';
 import { applyCall, experimental, isAbsolutePath, parseCall, loadFileNote, readLoadFiles, receipt, LOAD_FILE_MAX_CHARS, toolInput, type FileCheck, type LoadFile } from '../src/frontier';
 import { descriptionOf, keepLines, keepOutcome, pinnedBy, skillSplit, skillsNamed } from '../src/carry';
 import { doneLines, doneSizes, emptyHeld, frontierSize, sizeLines, TEXTS } from '../src/lists';
@@ -512,7 +512,7 @@ async function writeDue(st: State, $: EngineInterface, key: PartyKey, where: str
   const party = st.parties.get(key), files = party.files;
   if (files === undefined || party.held === undefined) return [];
   const problems = await files.flush(fsOf($), party.held, st.config.doneMaxChars);
-  for (const p of problems) say(st, $, `handoff-compaction: writing ${files.root}/${p.file} failed: ${p.error}; the change is held in memory and written again at the next call`, 'error', { event: 'frontier-write-failed', where, party: key, file: p.file, error: p.error });
+  for (const p of problems) if (fsAborted(p.error)) record(st, $, { event: 'hook-aborted', where, file: p.file, error: p.error }); else say(st, $, `handoff-compaction: writing ${files.root}/${p.file} failed: ${p.error}; the change is held in memory and written again at the next call`, 'error', { event: 'frontier-write-failed', where, party: key, file: p.file, error: p.error });
   return problems;
 }
 

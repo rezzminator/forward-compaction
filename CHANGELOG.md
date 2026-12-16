@@ -14,7 +14,7 @@ Every release of handoff-compaction, named sub-agent-compact before 1.0.0. Versi
 
 ### Changed
 
-- **The plugin is renamed handoff-compaction.** The tool is `handoff_compaction` (was `forward_compaction`), the environment variables are `HANDOFF_COMPACTION_*`, the state lives in `~/.local/state/handoff-compaction`, and releases are tagged `handoff-compaction--v<version>`. Nothing reads the old names: move old state and rename the variables by hand.
+- **The plugin is renamed handoff-compaction.** The tool is `handoff_compaction` (was `forward_compaction`), the environment variables are `HANDOFF_COMPACTION_*`, the state lives in `~/.local/state/handoff-compaction`, and releases are tagged `handoff-compaction--v<version>`. The first start moves the old state folder over (`src/rename.ts`) and an old `FORWARD_COMPACTION_*` variable is still honoured, with a notice naming its new spelling; rename the variables when convenient.
 
 ### Added
 

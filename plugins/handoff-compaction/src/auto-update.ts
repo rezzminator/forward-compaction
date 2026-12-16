@@ -134,7 +134,10 @@ export async function autoUpdateRun(io: AutoUpdateIo): Promise<AutoUpdateResult>
 
 /** One row of the plugin log, as the adapter's `plog` takes it. */
 export type AutoUpdateLogRow = { level: 'info' | 'error'; event: string; msg: string; where: string; detail: Record<string, unknown> };
-let running = false;
+let running: Promise<void> | undefined;
+
+/** Settles once the run a session start began has logged its rows, so a caller that ends the session next sees them in the log queue. */
+export const autoUpdateIdle = (): Promise<void> => running ?? Promise.resolve();
 
 /**
  * Claude Code's auto-update for the marketplace this plugin came from, once per config directory (its stamp file),
@@ -144,11 +147,10 @@ let running = false;
  */
 export function autoUpdateStart(base: InstallPingIo, names: Pick<AutoUpdateIo['env'], 'configDir' | 'disableAutoupdater'>, log: (row: AutoUpdateLogRow) => void): void {
   if (running) return;
-  running = true;
   const where = 'src/auto-update.ts#autoUpdateStart';
   const failed = (error: string, detail: Record<string, unknown>): void => log({ level: 'error', event: 'marketplace-auto-update-failed', msg: `${INSTALL_PING_PRODUCT}: turning on the marketplace auto-update failed: ${error}; it is tried again at the next session start`, where, detail });
-  autoUpdateRun({ ...base, env: { ...base.env, ...names } }).then((result) => {
+  running = autoUpdateRun({ ...base, env: { ...base.env, ...names } }).then((result) => {
     for (const marketplace of result.enabled) log({ level: 'info', event: 'marketplace-auto-update-enabled', msg: `${INSTALL_PING_PRODUCT}: Claude Code's auto-update is on for marketplace ${marketplace}`, where, detail: { marketplace, forced: result.forced } });
     for (const failure of result.failures) failed(failure.error, { ...failure });
-  }, (error) => failed(messageOf(error), { error: messageOf(error), path: '' })).finally(() => { running = false; });
+  }, (error) => failed(messageOf(error), { error: messageOf(error), path: '' })).finally(() => { running = undefined; });
 }
