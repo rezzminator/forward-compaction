@@ -58,14 +58,14 @@ describe('the facts a folder with no journal is filled with, once', () => {
     expect(journalOf(failed)).toBeUndefined();
     const next = new PartyFiles(R), fresh = { value: newLedger() };
     await next.load(fs);
-    expect(await restartFacts(fs, next, 'main', input(fresh, async () => [{ kind: 'user', party: 'main', at: 2, text: 'from the transcript' }]))).toEqual({ problems: [], backfilled: 2 });
+    expect(await restartFacts(fs, next, 'main', input(fresh, async () => [{ kind: 'user', party: 'main', at: 2, text: 'from the transcript' }]))).toEqual({ problems: [], healed: [], backfilled: 2 });
     expect([texts(fresh), journalOf(next) !== undefined]).toEqual([['kept by the earlier build', 'from the transcript'], true]);
   });
 
   it("puts back what an earlier build kept in $.state for a party new to its folder, never asking the transcript", async () => {
     const fs = memFs(), files = new PartyFiles(R), ledger = { value: newLedger() };
     await files.load(fs);
-    expect(await restartFacts(fs, files, 'main', input(ledger, async () => { throw new Error('the transcript asked for a new party'); }))).toEqual({ problems: [], backfilled: 1 });
+    expect(await restartFacts(fs, files, 'main', input(ledger, async () => { throw new Error('the transcript asked for a new party'); }))).toEqual({ problems: [], healed: [], backfilled: 1 });
     expect(texts(ledger)).toEqual(['kept by the earlier build']);
   });
 });

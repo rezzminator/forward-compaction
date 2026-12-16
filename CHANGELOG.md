@@ -2,6 +2,14 @@
 
 Every release of handoff-compaction, named sub-agent-compact before 1.0.0. Versions follow [semantic versioning](https://semver.org); each release is the `main` commit tagged `handoff-compaction--v<version>` (`forward-compaction--v<version>` through 2.14.0, `sub-agent-compact--v<version>` before 1.0.0), with a GitHub release carrying the section below.
 
+## [3.0.1] — 2026-12-16
+
+### Fixed
+
+- **A switched chat is told the model it switched to.** Claude Code's own identity text, the environment section of the system prompt and the `model` message it adds after a compaction, kept naming the model the chat started on, so a chat switched through `handoff_compaction`'s `model` answered "what model are you" with the old one. While a switch is active, both now name the switched model: the main chat's section and message, a fork's, and a sub-agent's own switch.
+- **The forward-compaction → handoff-compaction state move no longer doubles facts.** When the old plugin was still loaded beside the new one, it rewrote its fact files after the move, and the next move appended them again, so every fact appeared twice in the wake. The move now skips lines the new folder already holds, and a failed move leaves no partial file behind.
+- **A fact file already doubled heals on load.** A fact file holding repeated lines keeps the first of each and is written back once, logged as `facts-healed`, so a chat doubled by the old move repairs itself the first time this version loads it.
+
 ## [3.0.0] — 2026-12-15
 
 ### Changed

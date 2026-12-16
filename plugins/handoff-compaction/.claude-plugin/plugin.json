@@ -1,6 +1,6 @@
 {
   "name": "handoff-compaction",
-  "version": "3.0.0",
+  "version": "3.0.1",
   "description": "The model writes its own frontier through one tool and the plugin installs it at Claude Code's compaction, with facts recorded from typed events and every later message kept verbatim.",
   "license": "MIT",
   "types": "./contract.d.ts",

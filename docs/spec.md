@@ -1051,7 +1051,12 @@ the option off, and sub-agents and ignored models never fork.
   request goes out naming the asked model in place of the one Claude Code
   named. Claude Code's own model is untouched, so its header and `/model` keep
   showing the earlier model; no setting is written, and the saved default of
-  new chats stays. A fork of main (`agent.spawn`'s `fork`) spawned while the
+  new chats stays. Claude Code's identity sentence in main's system-prompt
+  section and in its `model` attachment (a sub-agent's too, a following fork's
+  by its follow) names the model the requests go out on, by id once one
+  answered, its knowledge-cutoff sentence dropped (`switchIdentity`); the
+  section is asked again at each switch change, its answer landing at main's
+  next compaction, never breaking the prompt cache. A fork of main (`agent.spawn`'s `fork`) spawned while the
   switch is active shares main's cached prefix: each of its requests named
   the switch's `from` goes out on the switched model for the fork's whole
   life, and so does each of a fork spawned by such a fork

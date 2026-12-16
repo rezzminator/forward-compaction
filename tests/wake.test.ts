@@ -753,8 +753,8 @@ describe('the plan file and plan mode, when the session has them, ride in every 
 describe("a wake names the model its party's requests go out on while its own switch is armed or active", () => {
   const call = assistant('go', [{ id: 't9', tool: 'fc' }]);
   const messages = [user('switch to sonnet'), call, results(['t9', 'stored'])];
-  const LINE = "## Your model\nYour requests go out on claude-sonnet-5-5. Claude Code's environment text, header and /model still name claude-opus-5-5: that is the session's setting, not the model answering you.";
-  const ARMED = "## Your model\nYour requests go out on sonnet from your next request on, not yet confirmed by an answer. Claude Code's environment text, header and /model still name claude-opus-5-5: that is the session's setting, not the model answering you.";
+  const LINE = "## Your model\nYour requests go out on claude-sonnet-5-5. Claude Code's header, /model and any of its text still naming claude-opus-5-5 name the session's setting, not the model answering you.";
+  const ARMED = "## Your model\nYour requests go out on sonnet from your next request on, not yet confirmed by an answer. Claude Code's header, /model and any of its text still naming claude-opus-5-5 name the session's setting, not the model answering you.";
   const answered = { active: { model: 'sonnet', from: 'claude-opus-5-5', took: true as const, answered: 'claude-sonnet-5-5' } };
   const armed = { pending: { model: 'sonnet', from: 'claude-opus-5-5', armed: true as const } };
   const unarmed = { pending: { model: 'sonnet', from: 'claude-opus-5-5' } };
