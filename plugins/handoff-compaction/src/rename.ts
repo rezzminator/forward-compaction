@@ -9,7 +9,7 @@ export const RENAMED_FROM = 'forward-compaction';
 /**
  * Moves each old folder ($1, $3, …) to its new one ($2, $4, …): renamed when the new one is absent; else each entry the
  * new one lacks moves in, a folder both hold merges the same way, a `*.jsonl` log both hold becomes the old lines then the
- * new, and any other entry both hold stays the new one's (the newer); then the old folder goes. Each folder moved is
+ * new ones not already there (a rewritten journal repeats its lines), and any other entry both hold stays the new one's (the newer); then the old folder goes. Each folder moved is
  * printed; one that fails, or is a link or a file, stays, is named on stderr, and the run exits 1. An entry another session moved meanwhile is no failure.
  */
 export const RENAME_SCRIPT = `merge() {
@@ -19,7 +19,7 @@ export const RENAME_SCRIPT = `merge() {
     t=$2/\${e##*/}
     if [ ! -e "$t" ] && [ ! -L "$t" ]; then mv "$e" "$t" || [ ! -e "$e" ] || return
     elif [ -d "$e" ] && [ ! -L "$e" ] && [ -d "$t" ] && [ ! -L "$t" ]; then ( merge "$e" "$t" ) || return
-    else case $e in *.jsonl) if [ -f "$e" ] && [ ! -L "$e" ] && [ -f "$t" ] && [ ! -L "$t" ]; then cat "$t" >> "$e" && mv "$e" "$t" || return; fi;; esac
+    else case $e in *.jsonl) if [ -f "$e" ] && [ ! -L "$e" ] && [ -f "$t" ] && [ ! -L "$t" ]; then awk '!seen[$0]++' "$e" "$t" > "$e.merged" && mv "$e.merged" "$t" || { rm -f "$e.merged"; return 1; }; fi;; esac
     fi
   done
   rm -rf "$1"

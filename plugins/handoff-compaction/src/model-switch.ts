@@ -289,12 +289,38 @@ export function switchRead(value: unknown): { modelSwitch?: ModelSwitch } | unde
   return modelSwitch === undefined ? {} : { modelSwitch };
 }
 
-/** Main's wake fact naming the model its requests go out on, given main's switch as the compaction that wake installs leaves it (`switchCompacted(held, 'before')`). An armed pending one begins at main's next request (`switchStep`), replacing an active one: its asked name from that request on, not yet confirmed; asking `from` back ends the switch, so none. Else an active switch's `answered` id, else its asked name; none once `from` itself answered (Claude Code's fallback), as Claude Code's own text is then right. Claude Code's own environment text, header and /model keep naming `from`. No switch, a pending one unarmed, or only forks: undefined. */
-export function switchWakeLine(held: ModelSwitch | undefined): string | undefined {
+/** The model a party's switch (`held`) has its next request go out on, as the compaction that installs a wake leaves it: an armed pending one begins at that request (`switchStep`), its asked name not yet confirmed (`armed`); else an active switch's `answered` id (`confirmed`), else its asked name. None when that is `from` itself (an ask-back, Claude Code's fallback), a pending one is unarmed, or there is no switch. */
+function switchAnswering(held: ModelSwitch | undefined): { model: string; from?: string; armed?: true; confirmed?: true } | undefined {
   const armed = held?.pending?.armed === true ? held.pending : undefined, active = held?.active;
-  const said = (on: string, from: string | undefined): string => `Your requests go out on ${on}. Claude Code's environment text, header and /model ${from !== undefined ? `still name ${from}: that is the session's setting` : "name the session's setting"}, not the model answering you.`;
-  if (armed !== undefined) return armed.from !== undefined && sameModel(armed.model, armed.from) ? undefined : said(`${armed.model} from your next request on, not yet confirmed by an answer`, armed.from);
-  if (active === undefined) return undefined;
-  const on = active.answered ?? active.model;
-  return sameModel(on, active.from) ? undefined : said(on, active.from);
+  const on = armed !== undefined ? { model: armed.model, ...(armed.from !== undefined ? { from: armed.from } : {}), armed: true as const } : active === undefined ? undefined : { model: active.answered ?? active.model, from: active.from, ...(active.answered !== undefined ? { confirmed: true as const } : {}) };
+  return on === undefined || (on.from !== undefined && sameModel(on.model, on.from)) ? undefined : on;
+}
+
+/** Main's wake fact naming the model its requests go out on, given main's switch as the compaction that wake installs leaves it (`switchCompacted(held, 'before')`), as `switchAnswering` names it. Claude Code's own header and /model keep naming `from`. No switch, a pending one unarmed, or only forks: undefined. */
+export function switchWakeLine(held: ModelSwitch | undefined): string | undefined {
+  const said = (on: string, from: string | undefined): string => `Your requests go out on ${on}. Claude Code's header, /model and any of its text ${from !== undefined ? `still naming ${from} name` : 'naming another model name'} the session's setting, not the model answering you.`;
+  const on = switchAnswering(held);
+  return on === undefined ? undefined : said(on.armed ? `${on.model} from your next request on, not yet confirmed by an answer` : on.model, on.from);
+}
+
+/** Claude Code's sentences naming the session's model and its knowledge cutoff, as its environment section and the `model` attachment it injects after a compaction carry them (recorded live). shortcut: Claude Code's wording, matched literally; upgrade if a build words it otherwise (the text is then left as it is). */
+const IDENTITY = /You are powered by the model named [^\n]*?\. The exact model ID is (\S+)\.(?=\s|$)/;
+const CUTOFF = /\s*Assistant knowledge cutoff is [^\n]*?\.(?=\s|$)/;
+
+/**
+ * Claude Code's own text naming the party's model (`text`), rewritten to name the model the party's requests go out on:
+ * main's switch (`held`), or for a sub-agent (`agentId`) its own switch (`own`), else the follow of main's it holds as a
+ * fork (`switchStep`'s party). Named by its answering id once one answered, else by its asked name, unconfirmed; no
+ * model-name or cutoff table, so the cutoff sentence, the old model's, is dropped. Everything else stays verbatim.
+ * Undefined, the text left as it is: no switch applies, the text holds no identity sentence, or it names a model other
+ * than the switch's `from` (an agent on a model of its own).
+ */
+export function switchIdentity(held: ModelSwitch | undefined, text: string, agentId?: string, own?: ModelSwitch): string | undefined {
+  const found = IDENTITY.exec(text);
+  if (found === null) return undefined;
+  const follow = agentId === undefined || own?.pending !== undefined || own?.active !== undefined ? undefined : held?.forks?.[agentId];
+  const on = follow !== undefined ? (sameModel(follow.model, follow.from) ? undefined : { model: follow.model, from: follow.from }) : agentId === undefined ? switchAnswering(held) : switchAnswering(own);
+  if (on === undefined || (on.from !== undefined && !sameModel(found[1] ?? '', on.from))) return undefined;
+  const said = 'confirmed' in on && on.confirmed === true ? `You are powered by the model with the exact model ID ${on.model}.` : `You are powered by the model named ${on.model}, as requested; its exact model ID is not confirmed yet.`;
+  return text.replace(IDENTITY, () => said).replace(CUTOFF, '');
 }

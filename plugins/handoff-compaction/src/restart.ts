@@ -6,7 +6,7 @@
 
 import type { CacheTtl } from './cache-ttl';
 import { STATE_FILE, type FileProblem, type Fs, type PartyFiles } from './disk';
-import { FactsJournal, journalPending } from './ledger-journal';
+import { FactsJournal, journalPending, type Healed } from './ledger-journal';
 import { addEntry, putBack, restorePrompts, restoreSkills, type EntryInput, type Ledger, type PartyKey } from './ledger';
 import { ledgerRestore, promptReplies, replyFinder, seqAfter, transcriptEntries, transcriptFacts, transcriptOf, type PromptReply, type TranscriptRun } from './ledger-rebuild';
 import type { Parties } from './parties';
@@ -57,18 +57,18 @@ export type RestoreInput = { ledger: { get: () => Ledger; set: (ledger: Ledger) 
  * `putBack`); the seqs read back join `sent`. A party with no journal yet is filled once from what the earlier build kept in
  * `$.state` and, in a folder an earlier build wrote, from its transcript (facts the ledger already holds win), all of it then
  * due in the new journal; a fill that fails leaves the journal unset, so the next process fills it again. The journal takes
- * facts (`journalOf`) only once read, so none is written over a file not yet read. Returns the problems met and how many
- * facts the fill put back.
+ * facts (`journalOf`) only once read, so none is written over a file not yet read. Returns the problems met, how many
+ * facts the fill put back, and the doubled chunks the read healed (ledger-journal.ts `load`).
  */
-export async function restartFacts(fs: Fs, files: PartyFiles, party: PartyKey, input: RestoreInput): Promise<{ problems: FileProblem[]; backfilled: number }> {
-  if (journals.has(files)) return { problems: [], backfilled: 0 };
-  const journal = new FactsJournal(files.root), { facts, found, problems } = await journal.load(fs);
+export async function restartFacts(fs: Fs, files: PartyFiles, party: PartyKey, input: RestoreInput): Promise<{ problems: FileProblem[]; backfilled: number; healed: Healed[] }> {
+  if (journals.has(files)) return { problems: [], backfilled: 0, healed: [] };
+  const journal = new FactsJournal(files.root), { facts, found, problems, healed } = await journal.load(fs);
   if (found) {
     const ledger = input.ledger.get(), before = new Set(ledger.entries.map((e) => e.seq)), back = putBack(ledger, facts);
-    if (!input.ledger.set(back)) return { problems, backfilled: 0 };
+    if (!input.ledger.set(back)) return { problems, backfilled: 0, healed };
     for (const e of back.entries) if (!before.has(e.seq)) input.sent.add(e.seq);
     journals.set(files, journal);
-    return { problems, backfilled: 0 };
+    return { problems, backfilled: 0, healed };
   }
   const { prompts, skills } = await input.earlier(), kept = input.ledger.get(); // a failure here or below leaves the journal unset: the next process fills it again
   input.ledger.set(restoreSkills(restorePrompts(kept, party, prompts), party, skills));
@@ -77,7 +77,7 @@ export async function restartFacts(fs: Fs, files: PartyFiles, party: PartyKey, i
     input.ledger.set(ledgerRestore(input.ledger.get(), transcript));
   }
   journals.set(files, journal);
-  return { problems, backfilled: (input.ledger.get().restored ?? 0) - (kept.restored ?? 0) };
+  return { problems, healed, backfilled: (input.ledger.get().restored ?? 0) - (kept.restored ?? 0) };
 }
 
 /** The facts a party's transcript records before `before` (ms), read through look_back's doors (ledger-rebuild.ts); none when it has no transcript yet. */

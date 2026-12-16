@@ -20,6 +20,9 @@ export const factsFile = (n: number): string => `${FACTS_DIR}/${String(n).padSta
 /** A skill's text file, relative to the party's folder. */
 export const skillFile = (skill: string): string => `${SKILLS_DIR}/${encodeURIComponent(skill).replace(/^\./, '%2E') || '%'}.md`; // percent-encoded, so no two names share a file and none leaves the folder
 
+/** A chunk `load` found doubled: the lines it dropped, and why the clean file could not be written back (the clean lines are used regardless). */
+export type Healed = { file: string; dropped: number; error?: string };
+
 const message = (error: unknown): string => (error instanceof Error ? error.message : String(error));
 
 /** A fact's journal line, a skill's text apart in its file. */
@@ -58,8 +61,8 @@ export class FactsJournal {
    * whose text file cannot be read, is left out and named in `problems`. A file that cannot be read is named and skipped,
    * and new facts begin a file past it, so none is written over.
    */
-  async load(fs: Fs): Promise<{ facts: EntryInput[]; found: boolean; problems: FileProblem[] }> {
-    const facts: EntryInput[] = [], kept: string[] = [], problems: FileProblem[] = []; // `kept`: each fact's line, for a drop line to find
+  async load(fs: Fs): Promise<{ facts: EntryInput[]; found: boolean; problems: FileProblem[]; healed: Healed[] }> {
+    const facts: EntryInput[] = [], kept: string[] = [], problems: FileProblem[] = [], healed: Healed[] = []; // `kept`: each fact's line, for a drop line to find
     let found = false;
     for (let n = 1; ; n++) {
       let text: string;
@@ -72,7 +75,12 @@ export class FactsJournal {
         continue;
       }
       found = true;
-      const lines = text.split('\n').filter((l) => l !== '');
+      const all = text.split('\n').filter((l) => l !== ''), lines = [...new Set(all)]; // every fact carries its millisecond `at`: a byte-identical later line is a copy (a merged state folder doubled chunks), first occurrences keep their order
+      if (lines.length < all.length) { // the clean chunk is written back now: only the newest chunk is ever rewritten by `write`, so an older doubled one would never heal otherwise
+        const row: Healed = { file: factsFile(n), dropped: all.length - lines.length };
+        await writeWhole(fs, `${this.root}/${factsFile(n)}`, `${lines.join('\n')}\n`).catch((error: unknown) => { row.error = message(error); });
+        healed.push(row);
+      }
       for (const line of lines) {
         const drop = dropOf(line), at = drop === undefined ? -1 : kept.lastIndexOf(drop);
         if (drop !== undefined) {
@@ -84,7 +92,7 @@ export class FactsJournal {
       }
       [this.chunk, this.lines] = lines.length >= FACTS_PER_CHUNK ? [n + 1, []] : [n, lines];
     }
-    return { facts, found, problems };
+    return { facts, found, problems, healed };
   }
 
   private async factOf(fs: Fs, line: string): Promise<EntryInput> {

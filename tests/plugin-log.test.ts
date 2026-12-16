@@ -199,7 +199,10 @@ describe('plugin log writer', () => {
       for (let n = 0; n < 80; n += 1) queue.add(levelRow({ plugin: 'p', version: '1.2.3', level: 'info', event: `w${w}-${n}`, msg: big, where: 'test' }, Date.parse('2026-12-01T10:00:00.000Z')));
       return queue;
     });
-    const results = await Promise.all(writers.map((queue) => queue.flush(nodeIo())));
+    // Each lock round sleeps 0.2 s, not 0.05: the writer's 200 rounds then span 40 s, so the last of eight writers outwaits
+    // seven holders on a loaded host (a whole run on a busy machine took 18 s), and the test proves the lock, not the clock.
+    const sleep = await fakeSleep('exec /bin/sleep 0.2');
+    const results = await Promise.all(writers.map((queue) => queue.flush(nodeIo({ path: sleep.bin }))));
     expect(results).toEqual(writers.map(() => ({ held: 0, lost: 0 })));
     const written = await lines(join(dir, 'info.jsonl'));
     const expected = writers.flatMap((_, w) => Array.from({ length: 80 }, (__, n) => `w${w}-${n}`));

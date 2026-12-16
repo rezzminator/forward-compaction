@@ -4,7 +4,7 @@
 // Claude Code names another.
 import { basename, join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
-import { switchAnswered, switchAsk, switchCompacted, switchCompacts, switchFollow, switchFollowed, switchForkModel, switchMissed, switchOn, switchPassed, switchPicked, switchRead, switchStep, switchUnrestored, switchWakeLine, type ModelSwitch, type SwitchCall, type SwitchFollow } from '../plugins/handoff-compaction/src/model-switch.ts';
+import { switchAnswered, switchAsk, switchCompacted, switchCompacts, switchFollow, switchFollowed, switchForkModel, switchMissed, switchOn, switchPassed, switchPicked, switchRead, switchStep, switchUnrestored, switchWakeLine, switchIdentity, type ModelSwitch, type SwitchCall, type SwitchFollow } from '../plugins/handoff-compaction/src/model-switch.ts';
 import { IGNORED_CALL } from '../plugins/handoff-compaction/src/decide.ts';
 import { fakeEngine, type Script } from './fakes/engine.ts';
 import { level, rows, transcript } from './fakes/session.ts';
@@ -239,18 +239,43 @@ describe("switchCompacts: main's call compacts at any size while a switch waits 
 
 describe("switchWakeLine: main's wake names the model its requests go out on", () => {
   it.each<[string, ModelSwitch | undefined, string | undefined]>([
-    ['active and answered: the id that answered', { active: { model: 'sonnet', from: OPUS, took: true, answered: SONNET } }, `Your requests go out on ${SONNET}. Claude Code's environment text, header and /model still name ${OPUS}: that is the session's setting, not the model answering you.`],
-    ['active, no answer yet: the asked name', { active: { model: 'sonnet', from: OPUS } }, `Your requests go out on sonnet. Claude Code's environment text, header and /model still name ${OPUS}: that is the session's setting, not the model answering you.`],
-    ['pending and armed: from the next request, not yet confirmed', { pending: { model: 'sonnet', from: OPUS, armed: true } }, `Your requests go out on sonnet from your next request on, not yet confirmed by an answer. Claude Code's environment text, header and /model still name ${OPUS}: that is the session's setting, not the model answering you.`],
-    ['pending and armed with no from', { pending: { model: 'sonnet', armed: true } }, "Your requests go out on sonnet from your next request on, not yet confirmed by an answer. Claude Code's environment text, header and /model name the session's setting, not the model answering you."],
+    ['active and answered: the id that answered', { active: { model: 'sonnet', from: OPUS, took: true, answered: SONNET } }, `Your requests go out on ${SONNET}. Claude Code's header, /model and any of its text still naming ${OPUS} name the session's setting, not the model answering you.`],
+    ['active, no answer yet: the asked name', { active: { model: 'sonnet', from: OPUS } }, `Your requests go out on sonnet. Claude Code's header, /model and any of its text still naming ${OPUS} name the session's setting, not the model answering you.`],
+    ['pending and armed: from the next request, not yet confirmed', { pending: { model: 'sonnet', from: OPUS, armed: true } }, `Your requests go out on sonnet from your next request on, not yet confirmed by an answer. Claude Code's header, /model and any of its text still naming ${OPUS} name the session's setting, not the model answering you.`],
+    ['pending and armed with no from', { pending: { model: 'sonnet', armed: true } }, "Your requests go out on sonnet from your next request on, not yet confirmed by an answer. Claude Code's header, /model and any of its text naming another model name the session's setting, not the model answering you."],
     ['pending, not armed: no line', { pending: { model: 'sonnet', from: OPUS } }, undefined],
     ['active, answered by from itself (a fallback): Claude Code\'s text is right, no line', { active: { model: 'sonnet', from: OPUS, took: true, answered: `${OPUS}-20261001` } }, undefined],
-    ['a second switch armed while one is active: the armed one, which begins at the next request', { active: { model: 'sonnet', from: OPUS, took: true, answered: SONNET }, pending: { model: 'haiku', from: OPUS, armed: true } }, `Your requests go out on haiku from your next request on, not yet confirmed by an answer. Claude Code's environment text, header and /model still name ${OPUS}: that is the session's setting, not the model answering you.`],
+    ['a second switch armed while one is active: the armed one, which begins at the next request', { active: { model: 'sonnet', from: OPUS, took: true, answered: SONNET }, pending: { model: 'haiku', from: OPUS, armed: true } }, `Your requests go out on haiku from your next request on, not yet confirmed by an answer. Claude Code's header, /model and any of its text still naming ${OPUS} name the session's setting, not the model answering you.`],
     ['from asked back and armed while a switch is active: the switch ends at the next request, no line', { active: { model: 'sonnet', from: OPUS, took: true, answered: SONNET }, pending: { model: OPUS, from: OPUS, armed: true } }, undefined],
     ['forks alone, the switch ended: no line', { forks: { f1: { model: 'sonnet', from: OPUS } } }, undefined],
     ['no switch: no line', undefined, undefined],
   ])('%s', (_, held, line) => {
     expect(switchWakeLine(held)).toEqual(line);
+  });
+});
+
+/** Claude Code's identity text as recorded live: its environment section (one line in a sub-agent's prompt, its own paragraph in main's) and the `model` attachment it injects after a compaction. */
+const SAID = `You are powered by the model named Opus 5.5. The exact model ID is ${OPUS}.`, ENV_LINE = `Platform: darwin\n\n${SAID} Assistant knowledge cutoff is June 2026.\n\nToday's date is 2026-12-16.`, ENV_PARAGRAPHS = `<env>\nPlatform: darwin\n</env>\n${SAID}\n\nAssistant knowledge cutoff is June 2026.\n\n<claude_background_info>\nThe most recent frontier Claude model is Opus 5.5.\n</claude_background_info>`, ATTACHMENT = `${SAID} Assistant knowledge cutoff is June 2026.`;
+const FABLE = 'claude-fable-5-2', CONFIRMED = `You are powered by the model with the exact model ID ${FABLE}.`, ASKED = (name: string) => `You are powered by the model named ${name}, as requested; its exact model ID is not confirmed yet.`;
+
+describe("switchIdentity: Claude Code's own text names the model answering, not the session's setting", () => {
+  it.each<[string, ModelSwitch | undefined, string, string | undefined, ModelSwitch | undefined, string | undefined]>([
+    ['no switch: left as it is', undefined, ATTACHMENT, undefined, undefined, undefined],
+    ['pending, not armed: left as it is', { pending: { model: 'fable', from: OPUS } }, ATTACHMENT, undefined, undefined, undefined],
+    ['armed, not begun: the name main\'s next request goes out on, unconfirmed, the cutoff dropped', { pending: { model: 'fable', from: OPUS, armed: true } }, ATTACHMENT, undefined, undefined, ASKED('fable')],
+    ['active and took: the id that answered, the cutoff dropped', { active: { model: 'fable', from: OPUS, took: true, answered: FABLE } }, ATTACHMENT, undefined, undefined, CONFIRMED],
+    ['active, answered by from itself (a fallback): left as it is', { active: { model: 'fable', from: OPUS, took: true, answered: `${OPUS}-20261001` } }, ATTACHMENT, undefined, undefined, undefined],
+    ['active on an alias, no answer yet: the alias, unconfirmed', { active: { model: 'fable', from: OPUS } }, ATTACHMENT, undefined, undefined, ASKED('fable')],
+    ['from asked back and armed over an active switch: left as it is', { active: { model: 'fable', from: OPUS, took: true, answered: FABLE }, pending: { model: OPUS, from: OPUS, armed: true } }, ATTACHMENT, undefined, undefined, undefined],
+    ['the environment line: only the two sentences change', { active: { model: 'fable', from: OPUS, took: true, answered: FABLE } }, ENV_LINE, undefined, undefined, `Platform: darwin\n\n${CONFIRMED}\n\nToday's date is 2026-12-16.`],
+    ['the environment paragraphs: the cutoff paragraph goes, the rest verbatim', { active: { model: 'fable', from: OPUS, took: true, answered: FABLE } }, ENV_PARAGRAPHS, undefined, undefined, `<env>\nPlatform: darwin\n</env>\n${CONFIRMED}\n\n<claude_background_info>\nThe most recent frontier Claude model is Opus 5.5.\n</claude_background_info>`],
+    ['a text without the identity sentence: left as it is', { active: { model: 'fable', from: OPUS, took: true, answered: FABLE } }, 'Assistant knowledge cutoff is June 2026.', undefined, undefined, undefined],
+    ['a text naming a model other than from (an agent on its own model): left as it is', { active: { model: 'fable', from: OPUS, took: true, answered: FABLE } }, `You are powered by the model named Sonnet 5.5. The exact model ID is ${SONNET}.`, undefined, undefined, undefined],
+    ['a fork following main\'s switch: the followed name, unconfirmed', { active: { model: 'fable', from: OPUS, took: true, answered: FABLE }, forks: { f1: { model: 'fable', from: OPUS } } }, ATTACHMENT, 'f1', undefined, ASKED('fable')],
+    ['an agent following nothing, main switched: left as it is', { active: { model: 'fable', from: OPUS, took: true, answered: FABLE } }, ATTACHMENT, 'a1', undefined, undefined],
+    ['an agent\'s own switch that took: its answered id', undefined, ATTACHMENT, 'a1', { active: { model: 'fable', from: OPUS, took: true, answered: FABLE } }, CONFIRMED],
+  ])('%s', (_, held, text, agentId, own, out) => {
+    expect(switchIdentity(held, text, agentId, own)).toEqual(out);
   });
 });
 
@@ -592,9 +617,14 @@ describe("the turn.step hook gives main's requests the asked model", () => {
     await step(f, sent, SONNET, SONNET, undefined, 64_000);
     expect(await askOpus(f)).toEqual(['model opus: you continue on it from the first request after this compaction.']);
     await step(f, sent, SONNET, SONNET, undefined, 66_000);
+    const said = `You are powered by the model named Sonnet 5.5. The exact model ID is ${SONNET}.`, cutoff = ' Assistant knowledge cutoff is June 2026.', identity = async (agentId?: string) => [(await f.dispatch('prompt.section', { name: 'env_info_simple', text: `Platform: darwin\n\n${said}${cutoff}` }, async (e: { text: string }) => ({ text: e.text }))).text, (await f.dispatch('prompt.attachment', { type: 'model', text: `${said}${cutoff}`, origin: { kind: 'engine' }, ...(agentId ? { agentId } : {}) }, async (e: { text: string }) => ({ text: e.text }))).text];
+    expect(await identity()).toEqual([`Platform: darwin\n\n${said}${cutoff}`, `${said}${cutoff}`]);
     await f.dispatch('session.compact', { trigger: 'auto', messages: transcript('tu-m') }, async () => ({ skip: 'native ran' }));
+    expect(f.invalidated).toContain('prompt.section'); expect(await identity()).toEqual(['Platform: darwin\n\nYou are powered by the model named opus, as requested; its exact model ID is not confirmed yet.', 'You are powered by the model named opus, as requested; its exact model ID is not confirmed yet.']);
     await step(f, sent, SONNET, OPUS);
     expect(sent).toEqual([SONNET, SONNET, 'opus']);
+    expect(await identity()).toEqual([`Platform: darwin\n\nYou are powered by the model with the exact model ID ${OPUS}.`, `You are powered by the model with the exact model ID ${OPUS}.`]);
+    expect((await identity('a9'))[1]).toEqual(`${said}${cutoff}`);
     const phases = (await level(f, 'debug')).filter((r) => r.event === 'model-switch').map((r) => r.detail as Record<string, unknown>).map((d) => `${String(d.phase)}@${String(d.where)}`);
     expect(phases).toEqual(['tried@applyForward', 'pending@applyForward', 'armed@compactAsk', 'begin@turn.step', 'step@turn.step', 'took@turn.step']);
   });

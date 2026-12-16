@@ -26,11 +26,16 @@ describe('the rename from forward-compaction moves its folders into this plugin\
       put(state('handoff-compaction', 'install-id'), 'new id');
       put(join(logs, 'forward-compaction', '2026-12-01.jsonl'), '{"old":1}\n');
       put(join(logs, 'handoff-compaction', '2026-12-01.jsonl'), '{"new":1}\n');
+      put(state('forward-compaction', 'facts/0001.jsonl'), 'a\nb\nc\n');
+      put(state('handoff-compaction', 'facts/0001.jsonl'), 'a\nb\nc\nd\n');
+      put(state('forward-compaction', 'facts/0002.jsonl'), 'a\nb');
+      put(state('handoff-compaction', 'facts/0002.jsonl'), 'b\nc\nb\n');
       const out = run(renameArgv(home, logs, 'handoff-compaction'));
       expect([out.status, out.stdout, out.stderr]).toEqual([0, `${state('forward-compaction', '')}\n${join(logs, 'forward-compaction')}\n`.replace(/\/\n/g, '\n'), '']);
       expect([existsSync(state('forward-compaction', '')), existsSync(join(logs, 'forward-compaction'))]).toEqual([false, false]);
       const read = (rel: string): string => readFileSync(state('handoff-compaction', rel), 'utf8');
       expect([read('app/s1/next.md'), read('app/s2/next.md'), read('install-id'), read('.hidden')]).toEqual(['new frontier', 'old only', 'new id', 'dot']);
+      expect([read('facts/0001.jsonl'), read('facts/0002.jsonl')]).toEqual(['a\nb\nc\nd\n', 'a\nb\nc\n']);
       expect(readFileSync(join(logs, 'handoff-compaction', '2026-12-01.jsonl'), 'utf8')).toBe('{"old":1}\n{"new":1}\n');
       expect(run(renameArgv(home, logs, 'handoff-compaction'))).toMatchObject({ status: 0, stdout: '', stderr: '' });
       rmSync(state('handoff-compaction', ''), { recursive: true });
