@@ -101,6 +101,10 @@ export type PartyState = {
   joins: number;
   /** The reply the party's last call passed (frontier.ts `ParsedCall.reply`), until its next request takes it (`takeReply`), and `joins` as it stood at the call. */
   reply?: { text: string; joinsAt: number };
+  /** The party's stored frontier is over HANDOFF_COMPACTION_FRONTIER_MAX_TOKENS (frontier-rewrite.ts `oversized`), evaluated after each stored call and at each install. */
+  oversized?: boolean;
+  /** The file the party's last frontier_rewrite saved the frontier it replaced to, absolute, until the wake that names it installs. */
+  replaced?: string;
   /** Main's delivered reply left a joined message unanswered: it is raised again once the turn completed (decide.ts `replyStep`). */
   raise?: true;
 };
@@ -128,7 +132,7 @@ const isObj = (v: unknown, check: (o: Record<string, unknown>) => boolean): bool
  */
 const KEPT = {
   lasting: {
-    label: isStr, type: isStr, model: isStr, judged: (v: unknown) => v === 'managed' || v === 'ignored' || v === 'unknown', first: isNum, firstRatio: isNum, nudgeLevel: isNum, nudgedAt: isNum, nudges: isNum, finishTold: isBool, absorbNext: isBool, wokeAt: isNum, installs: isNum, windowed: isStr,
+    label: isStr, type: isStr, model: isStr, judged: (v: unknown) => v === 'managed' || v === 'ignored' || v === 'unknown', first: isNum, firstRatio: isNum, nudgeLevel: isNum, nudgedAt: isNum, nudges: isNum, finishTold: isBool, absorbNext: isBool, wokeAt: isNum, installs: isNum, windowed: isStr, oversized: isBool, replaced: isStr,
     base: (v: unknown) => isObj(v, (o) => isNum(o.chars) && isNum(o.tokens)),
     plan: (v: unknown) => isObj(v, (o) => isBool(o.mode)),
     landing: (v: unknown) => isObj(v, (o) => (o.kind === 'frontier' || o.kind === 'mechanical') && isStr(o.label)),
@@ -444,6 +448,7 @@ export class Parties {
       nudgedAt: undefined,
       reading: undefined,
       base: undefined,
+      replaced: undefined,
       landing,
     });
     const state = this.get(key), passed = state.held === undefined ? undefined : roundPassed(state.held);

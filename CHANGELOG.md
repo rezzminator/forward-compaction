@@ -2,6 +2,19 @@
 
 Every release of handoff-compaction, named sub-agent-compact before 1.0.0. Versions follow [semantic versioning](https://semver.org); each release is the `main` commit tagged `handoff-compaction--v<version>` (`forward-compaction--v<version>` through 2.14.0, `sub-agent-compact--v<version>` before 1.0.0), with a GitHub release carrying the section below.
 
+## [Unreleased]
+
+### Added
+
+- **An over-sized frontier is rewritten from scratch.** A stored frontier over `HANDOFF_COMPACTION_FRONTIER_MAX_TOKENS` (default 25000 tokens, `0` turns it off) marks the party over-sized: its wake opens the frontier with an ATTENTION block, and every notice that asked for `handoff_compaction` names the new `frontier_rewrite` tool, whose lists are plain arrays that replace the whole frontier. Before replacing, the old frontier is saved whole to `frontier-replaced.md` in the party's folder, named in the call's result and the next wake; the receipt gives each list's count and tokens before and after. Nothing is refused: a `handoff_compaction` call while over-sized stores and compacts as before, and the state clears once a stored frontier is back at or under the limit.
+
+### Fixed
+
+- **A sub-agent's wake carries each child report without the repeated notice text.** A delivered task notification (recorded origin `task-notification`) is carried as its task id, status, summary, output file and the whole result; the fixed notice, the note, the tool-use id and the usage no longer repeat around every report.
+- **A prompt the user pulled back before delivery no longer arrives in the wake.** The wake's user messages drop a prompt whose words and time match a `popAll` queue operation of the transcript (the pull-back into the prompt bar); `remove` and `dequeue`, which also follow a normal delivery, never drop one.
+- **A `look_back` entry number from another chat now says why it missed.** The "not found" answer says entry numbers are lines of the agent's own transcript, so a number from another chat or a parent's brief does not apply, and suggests a query in words.
+- **The replay fixture refuses `process.run` once the recorded timeline ends.** A log write still queued can then no longer `mkdir -p` a removed `/tmp/fc-replay-*` or `/tmp/fc-sandbox-*` folder. The leftover folders reported on 2026-12-14 were not reproduced on the current suite, so this is a guard, not a confirmed fix.
+
 ## [3.0.1] — 2026-12-16
 
 ### Fixed

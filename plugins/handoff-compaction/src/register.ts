@@ -1,4 +1,5 @@
-import { FORWARD_INPUT_SCHEMA, FORWARD_TOOL, FORWARD_TOOL_DESCRIPTION } from './frontier-schema';
+import { FORWARD_INPUT_SCHEMA, FORWARD_TOOL, FORWARD_TOOL_DESCRIPTION, REWRITE_INPUT_SCHEMA } from './frontier-schema';
+import { REWRITE_TOOL, REWRITE_TOOL_DESCRIPTION } from './frontier-rewrite-text';
 import { LOOK_BACK_DESCRIPTION, LOOK_BACK_INPUT_SCHEMA, LOOK_BACK_TOOL } from './look-back';
 
 /** Registering the tools holds a turn no longer than this: past it the turn goes on and the plugin stops waiting on registration. */
@@ -14,7 +15,7 @@ export const REGISTER_BACKOFF_MAX_MS = 15 * 60_000;
 /** Rows held back while the environment layer is still being read; later ones are counted, and the count is written once it is read. */
 export const PENDING_BEFORE_CONFIG = 500;
 
-export type ToolKind = 'handoff_compaction' | 'look_back';
+export type ToolKind = 'handoff_compaction' | 'look_back' | 'frontier_rewrite';
 
 /** Holds each row while fewer than PENDING_BEFORE_CONFIG wait; returns how many found no room, for the one row that counts them. */
 export function holdPending(pending: string[], rows: readonly string[]): number {
@@ -36,11 +37,12 @@ export function toolsToRegister(
   due: Record<ToolKind, number>,
   now: number,
 ): ToolKind[] {
-  return (['handoff_compaction', 'look_back'] as const).filter((kind) => enabled[kind] && !registered[kind] && due[kind] <= now);
+  return (['handoff_compaction', 'look_back', 'frontier_rewrite'] as const).filter((kind) => enabled[kind] && !registered[kind] && due[kind] <= now);
 }
 
 /** Each tool's registration spec, and what is lost when it cannot be registered. */
 export const TOOLS = {
   handoff_compaction: { name: FORWARD_TOOL, description: FORWARD_TOOL_DESCRIPTION, inputSchema: FORWARD_INPUT_SCHEMA, isDeferred: false, lost: 'no party can compact' },
   look_back: { name: LOOK_BACK_TOOL, description: LOOK_BACK_DESCRIPTION, inputSchema: LOOK_BACK_INPUT_SCHEMA, isDeferred: false, lost: 'transcript recovery is unavailable' },
+  frontier_rewrite: { name: REWRITE_TOOL, description: REWRITE_TOOL_DESCRIPTION, inputSchema: REWRITE_INPUT_SCHEMA, isDeferred: false, lost: 'an over-sized frontier cannot be rewritten whole' },
 } as const;

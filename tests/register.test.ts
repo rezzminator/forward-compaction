@@ -6,27 +6,29 @@ import { fileURLToPath } from 'node:url';
 import { afterEach, describe, expect, it } from 'vitest';
 import { register } from '../plugins/handoff-compaction/hooks/handoff-compaction.ts';
 import { autoUpdateIdle } from '../plugins/handoff-compaction/src/auto-update.ts';
-import { FORWARD_INPUT_SCHEMA, FORWARD_TOOL_DESCRIPTION } from '../plugins/handoff-compaction/src/frontier-schema.ts';
+import { FORWARD_INPUT_SCHEMA, FORWARD_TOOL_DESCRIPTION, REWRITE_INPUT_SCHEMA } from '../plugins/handoff-compaction/src/frontier-schema.ts';
+import { REWRITE_TOOL_DESCRIPTION } from '../plugins/handoff-compaction/src/frontier-rewrite-text.ts';
 import { LOOK_BACK_DESCRIPTION, LOOK_BACK_INPUT_SCHEMA } from '../plugins/handoff-compaction/src/look-back.ts';
 import { OPTION_ENV, renamedFromVar } from '../plugins/handoff-compaction/src/options.ts';
 import { INSTALL_PING_OFFLINE } from '../plugins/handoff-compaction/src/install-ping.ts';
 import { holdPending, nextTry, PENDING_BEFORE_CONFIG, REGISTER_BACKOFF_MAX_MS, REGISTER_BACKOFF_MS, REGISTER_TRIES, toolsToRegister } from '../plugins/handoff-compaction/src/register.ts';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
-const none = { handoff_compaction: false, look_back: false };
-const nothing = { handoff_compaction: 0, look_back: 0 };
+const none = { handoff_compaction: false, look_back: false, frontier_rewrite: false };
+const nothing = { handoff_compaction: 0, look_back: 0, frontier_rewrite: 0 };
 
 describe('toolsToRegister', () => {
-  const both = { handoff_compaction: true, look_back: true };
+  const both = { handoff_compaction: true, look_back: true, frontier_rewrite: false };
   it('names each enabled tool that is not registered yet and whose next try is due, at the boundary and either side', () => {
     expect(toolsToRegister(both, none, nothing, 0)).toEqual(['handoff_compaction', 'look_back']);
     expect(toolsToRegister({ ...none, look_back: true }, none, nothing, 0)).toEqual(['look_back']);
-    const due = { handoff_compaction: 5_000, look_back: 0 };
+    const due = { handoff_compaction: 5_000, look_back: 0, frontier_rewrite: 0 };
     expect([4_999, 5_000, 5_001].map((now) => toolsToRegister(both, none, due, now))).toEqual([['look_back'], ['handoff_compaction', 'look_back'], ['handoff_compaction', 'look_back']]);
   });
 
   it('leaves out a registered tool and a disabled one', () => {
-    expect(toolsToRegister(both, { handoff_compaction: true, look_back: false }, nothing, 0)).toEqual(['look_back']);
+    expect(toolsToRegister(both, { handoff_compaction: true, look_back: false, frontier_rewrite: false }, nothing, 0)).toEqual(['look_back']);
+    expect(toolsToRegister({ ...both, frontier_rewrite: true }, none, nothing, 0)).toEqual(['handoff_compaction', 'look_back', 'frontier_rewrite']);
     expect(toolsToRegister(none, none, nothing, 0)).toEqual([]);
   });
 });
@@ -97,7 +99,8 @@ describe('the plugin as loaded', () => {
   it('registers look_back and handoff_compaction at session.start, the forward tool in the prompt rather than behind ToolSearch (R5)', async () => {
     const { registered, dispatch } = load();
     await dispatch('session.start', { reason: 'startup' });
-    expect(registered.map((spec) => spec.name).sort()).toEqual(['handoff_compaction', 'look_back']);
+    expect(registered.map((spec) => spec.name).sort()).toEqual(['frontier_rewrite', 'handoff_compaction', 'look_back']);
+    expect(registered.find((spec) => spec.name === 'frontier_rewrite')).toMatchObject({ description: REWRITE_TOOL_DESCRIPTION, inputSchema: REWRITE_INPUT_SCHEMA, isDeferred: false });
     expect(registered.find((spec) => spec.name === 'handoff_compaction')).toMatchObject({ description: FORWARD_TOOL_DESCRIPTION, inputSchema: FORWARD_INPUT_SCHEMA, isDeferred: false });
     expect(registered.find((spec) => spec.name === 'look_back')).toMatchObject({ isDeferred: false }); // its schema loads with the prompt, so a woken party can call it at once
     expect(registered.find((spec) => spec.name === 'look_back')).toMatchObject({ description: LOOK_BACK_DESCRIPTION, inputSchema: LOOK_BACK_INPUT_SCHEMA });
@@ -107,7 +110,10 @@ describe('the plugin as loaded', () => {
     const { registered, dispatch } = load();
     await dispatch('session.start', { reason: 'startup' });
     await dispatch('session.start', { reason: 'startup' });
-    expect(registered).toHaveLength(2);
+    expect(registered).toHaveLength(3);
+    const off = load({ HANDOFF_COMPACTION_FRONTIER_MAX_TOKENS: '0' });
+    await off.dispatch('session.start', { reason: 'startup' });
+    expect(off.registered.map((spec) => spec.name)).toEqual(['handoff_compaction', 'look_back']); // the over-sized flow off: frontier_rewrite never registered
   });
 
   it('answers mcp__handoff-compaction__look_back from the transcript before the latest compaction (R5)', async () => {

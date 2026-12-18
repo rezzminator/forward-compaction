@@ -18,7 +18,7 @@ import { INSTALL_PING_OFFLINE } from '../../plugins/handoff-compaction/src/insta
 import { OPTION_ENV, renamedFromVar } from '../../plugins/handoff-compaction/src/options.ts';
 
 /** Options added after the live fixture was recorded: unset in a replay of a recording no row of which reads them. A name leaves the list when `npm run replay:record` records it. */
-export const OPTIONS_SINCE_RECORDING: readonly string[] = [INSTALL_PING_OFFLINE, 'DO_NOT_TRACK', 'CI', 'GITHUB_ACTIONS', 'XDG_STATE_HOME', 'HANDOFF_COMPACTION_IGNORE_CEILING', ...[...Object.values(OPTION_ENV), INSTALL_PING_OFFLINE].map(renamedFromVar)]; // the install count's env reads, the options added since the recordings and every option's forward-compaction name, which no recording holds
+export const OPTIONS_SINCE_RECORDING: readonly string[] = [INSTALL_PING_OFFLINE, 'DO_NOT_TRACK', 'CI', 'GITHUB_ACTIONS', 'XDG_STATE_HOME', 'HANDOFF_COMPACTION_IGNORE_CEILING', 'HANDOFF_COMPACTION_FRONTIER_MAX_TOKENS', ...[...Object.values(OPTION_ENV), INSTALL_PING_OFFLINE].map(renamedFromVar)]; // the install count's env reads, the options added since the recordings and every option's forward-compaction name, which no recording holds
 /** The session's directory a recording made before the plugin read it answers: the plugin only names its own folder after it. */
 export const REPLAY_ROOT = '/replay/project';
 /** The plugin's install folder: no recording holds it, since the install count alone reads it. */
@@ -31,6 +31,7 @@ export type Invocation = {
   id: number; hook: string; seq: number; endSeq: number; input: any; parent?: number;
   calls: Call[]; next?: { seq?: number; input: any }; nextResult?: Outcome; end?: Outcome;
 };
+export const TOOLS_SINCE_RECORDING: readonly string[] = ['frontier_rewrite']; // the tools added since the recordings, which no recording registers
 export type Replay = { replayed: Invocation[]; unrecorded: string[] };
 
 /**
@@ -167,6 +168,8 @@ async function drive(recorded: Invocation[], root: string): Promise<Replay> {
   const logDir = pluginLogDir(world.find((c) => c.path === 'env.get' && c.args[0] === 'PLUGIN_LOG_DIR' && typeof c.result === 'string')?.result as string | undefined, home, 'handoff-compaction');
   /** The seq of the next timeline event: every call recorded before it happened by now. */
   let now = 0;
+  /** Set when the recorded timeline is done: the plugin's log queue may still be writing, and its `mkdir -p` would recreate the sandbox the caller has removed by then. */
+  let ended = false;
 
   /** The plugin's argv run for real, every absolute path in it mapped under the sandbox; a path outside the recorded home is refused. */
   function run(argv: string[], init: { cwd?: string; stdin?: string; timeoutMs?: number } | undefined, refuse: (path: string) => Error): unknown {
@@ -209,10 +212,15 @@ async function drive(recorded: Invocation[], root: string): Promise<Replay> {
             result = time.result;
           } else if (path === 'tool.register') {
             const name = (args[0] as { name?: unknown } | undefined)?.name;
-            const reg = world.find((c) => c.path === 'tool.register' && !c.error && (c.args[0] as { name?: unknown } | undefined)?.name === name);
-            if (!reg) throw missing(` for tool ${String(name)}`);
-            result = reg.result;
+            const named = (c: Call, n: unknown): boolean => c.path === 'tool.register' && !c.error && (c.args[0] as { name?: unknown } | undefined)?.name === n;
+            const reg = world.find((c) => named(c, name)), since = TOOLS_SINCE_RECORDING.includes(String(name)) ? world.find((c) => named(c, 'handoff_compaction')) : undefined;
+            if (!reg && !since) throw missing(` for tool ${String(name)}`);
+            // a tool added since the recording registers as handoff_compaction did, served under its own name
+            const sinceTool = (since?.result as { tool?: unknown } | undefined)?.tool;
+            if (!reg && typeof sinceTool !== 'string') throw missing(` for tool ${String(name)} (the recorded handoff_compaction registration names no tool)`);
+            result = reg ? reg.result : { tool: (sinceTool as string).replace(/handoff_compaction$/, String(name)) };
           } else if (path === 'process.run') {
+            if (ended) throw new Error('replay: process.run after the recording ended');
             result = run(args[0] as string[], args[1] as any, (p) => {
               const line = `process.run outside the replay sandbox: ${p} in ${rec.hook} #${rec.id}`;
               unrecorded.push(line);
@@ -352,18 +360,20 @@ async function drive(recorded: Invocation[], root: string): Promise<Replay> {
     { seq: rec.seq, rec, resume: false },
     ...(rec.nextResult?.seq !== undefined ? [{ seq: rec.nextResult.seq, rec, resume: true }] : []),
   ]).sort((a, b) => a.seq - b.seq);
-  for (const [i, { rec, resume }] of timeline.entries()) {
-    now = timeline[i + 1]?.seq ?? Infinity;
-    if (!resume) {
-      await settle(launch(rec));
-      continue;
+  try {
+    for (const [i, { rec, resume }] of timeline.entries()) {
+      now = timeline[i + 1]?.seq ?? Infinity;
+      if (!resume) {
+        await settle(launch(rec));
+        continue;
+      }
+      const flight = flights.get(rec.id)!;
+      if (flight.state !== 'waiting') continue;
+      flight.resolve!();
+      flight.state = 'running';
+      await settle(flight);
     }
-    const flight = flights.get(rec.id)!;
-    if (flight.state !== 'waiting') continue;
-    flight.resolve!();
-    flight.state = 'running';
-    await settle(flight);
-  }
+  } finally { ended = true; }
   for (const flight of flights.values()) if (flight.state !== 'done') unrecorded.push(`replay: ${flight.rec.hook} #${flight.rec.id} still awaits next at the end of the recording`);
   replayed.sort((a, b) => a.seq - b.seq);
   return { replayed, unrecorded };

@@ -1,6 +1,7 @@
 // The handoff_compaction tool as the model sees it: its name, description and input schema, each field's description
 // the model-facing contract. frontier.ts reads what a call sends against it.
 
+import { REWRITE_LIST_DESCRIPTION, REWRITE_NEXT_DESCRIPTION, REWRITE_OBJECTIVE_DESCRIPTION } from './frontier-rewrite-text';
 import type { ListName } from './lists';
 
 /** The tool's name as registered; the model sees `mcp__handoff-compaction__handoff_compaction`. */
@@ -81,5 +82,22 @@ export const FORWARD_INPUT_SCHEMA = {
     keep_skills: { type: 'array', items: { type: 'string' }, description: 'Every call: the loaded skills and commands the work ahead still follows, by name; [] when none. Each named one is carried whole. One left out is gone from your context, only its name stays, and its rules stop applying unless you load it again: keep a mode the user switched on until they lift it and a manual for a step still ahead, drop a manual whose step is finished.' },
     model: { type: 'string', description: 'The model you continue on, as the user names it (opus, sonnet, haiku or a full id): send it whenever the user asks for another model ("change the model", "jump into opus", "switch to sonnet"), a sub-agent only when its brief asks; this call is the only model switch, never /model or a reload. Never on your own judgment.' },
     cache_1h: { type: 'boolean', description: "True: the main chat's prompt cache lasts 1 hour from the compaction this call feeds; false: 5 minutes. The compaction rewrites the cache anyway, so the change adds only the system-and-tools prefix written once. Omit to leave it as it is." },
+  },
+} as const;
+
+/** The frontier_rewrite tool's input: the same fields as handoff_compaction's, objective, next and each list sent whole (a list a plain array of texts); its words are frontier-rewrite-text.ts's. */
+const rewriteList = (name: ListName) => ({ type: 'array', description: REWRITE_LIST_DESCRIPTION[name], items: { type: 'string' } });
+export const REWRITE_INPUT_SCHEMA = {
+  ...FORWARD_INPUT_SCHEMA,
+  properties: {
+    ...FORWARD_INPUT_SCHEMA.properties,
+    objective: { type: 'string', description: REWRITE_OBJECTIVE_DESCRIPTION },
+    next: { type: 'string', description: REWRITE_NEXT_DESCRIPTION },
+    decisions: rewriteList('decisions'),
+    done: rewriteList('done'),
+    remaining: rewriteList('remaining'),
+    blocked: rewriteList('blocked'),
+    findings: rewriteList('findings'),
+    orders: rewriteList('orders'),
   },
 } as const;

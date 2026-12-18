@@ -7,6 +7,7 @@
 import { SUBAGENT_CACHE } from './cache-ttl';
 import type { SkillNames } from './carry';
 import { FORWARD_TOOL } from './frontier-schema';
+import { REWRITE_TOOL } from './frontier-rewrite-text';
 import { LISTS, num, TEXTS, type ListName, type TextName } from './lists';
 import { k } from './nudge';
 import { rowKey, type RowNode } from './wake-row';
@@ -133,7 +134,7 @@ function skillsLine(skills: SkillNames | undefined): RowNode {
   return line('skills', drops, drops !== undefined && carries !== undefined ? quiet('·') : undefined, carries);
 }
 
-const ours = (row: CallProps): boolean => row.isExpanded !== true && !row.isErrored && row.isInterrupted !== true && row.tool.endsWith(`__${FORWARD_TOOL}`);
+const ours = (row: CallProps): boolean => row.isExpanded !== true && !row.isErrored && row.isInterrupted !== true && (row.tool.endsWith(`__${FORWARD_TOOL}`) || row.tool.endsWith(`__${REWRITE_TOOL}`));
 
 /**
  * What a tool call's row draws in the engine's place, or undefined where the engine draws it: only a handoff_compaction
@@ -146,7 +147,7 @@ export function callRow(row: CallProps, measure?: CallMeasure): RowNode | undefi
   const state = stats === undefined ? [text('  writing the frontier', DIM)]
     : stats.compacts ? [text('  frontier stored', { color: 'success' }), text(` · compacts${stats.when === undefined ? '' : ` ${stats.when}`}`, DIM)]
     : [text('  frontier updated', { color: 'warning' }), text(' · nothing compacts, the context is still small', DIM)];
-  const head: RowNode = { type: 'Text', props: {}, children: [text('● ', stats === undefined ? DIM : { color: 'success' }), text(FORWARD_TOOL, { bold: true }), ...state, ...(stats?.without === undefined ? [] : [text(` · without ${stats.without}`, { color: 'warning' })])] };
+  const head: RowNode = { type: 'Text', props: {}, children: [text('● ', stats === undefined ? DIM : { color: 'success' }), text(row.tool.endsWith(`__${REWRITE_TOOL}`) ? REWRITE_TOOL : FORWARD_TOOL, { bold: true }), ...state, ...(stats?.without === undefined ? [] : [text(` · without ${stats.without}`, { color: 'warning' })])] };
   const block: RowNode[] = stats === undefined ? [] : [{ type: 'Box', props: { flexDirection: 'row' }, children: [text('  ⎿  ', DIM), { type: 'Box', props: { flexDirection: 'column' }, children: statLines(stats, row.input, measure) }] }];
   return { type: 'Box', props: { flexDirection: 'column', marginTop: 1 }, children: [head, ...block] };
 }

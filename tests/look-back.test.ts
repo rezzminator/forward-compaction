@@ -229,7 +229,7 @@ describe('look_back entry fetch (R5)', () => {
     expect(out.error).toMatch(/already in context/);
     expect(out.text).not.toContain('held');
   });
-  it('reports a missing entry rather than treating it as a blank entry, as the caller\'s input', () => expect(api('entryResult')([], 4, 10)).toMatchObject({ error: expect.stringContaining('entry 4'), input: true }));
+  it('reports a missing entry rather than treating it as a blank entry, as the caller\'s input', () => expect(api('entryResult')([], 4, 10)).toMatchObject({ error: "entry 4 was not found in the transcript: entry numbers are lines of this agent's own transcript, so a number taken from another chat or from a parent's brief does not apply here; search with a query in words instead", input: true }));
 });
 
 describe('look_back of a many-word prose query', () => {

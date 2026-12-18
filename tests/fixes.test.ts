@@ -237,11 +237,11 @@ describe('a turn-end install marks only the turn it ends', () => {
 describe('L8 + L9: one row per registration failure, and every error and warning row names its origin', () => {
   it('writes one error row and one screen line per tool that failed to register, each with its raising function and a specific event', async () => {
     const f = await begin({ registerError: 'no tools in this session', breakdown: { rawMaxTokens: 1_000_000, autocompactSource: 'model-default', autoCompactThreshold: 967_000 } });
-    expect(f.texts().filter((line) => line.includes('registering the'))).toHaveLength(2);
+    expect(f.texts().filter((line) => line.includes('registering the'))).toHaveLength(3);
     const errors = await levels(f, 'errors.jsonl');
     const warnings = await levels(f, 'warnings.jsonl');
     expect(errors.filter((r) => String(r.msg).includes('registering the')).map((r) => [r.event, r.where])).toEqual([
-      ['tool-register-failed', 'hooks/handoff-compaction.ts#registerTool'], ['tool-register-failed', 'hooks/handoff-compaction.ts#registerTool'],
+      ['tool-register-failed', 'hooks/handoff-compaction.ts#registerTool'], ['tool-register-failed', 'hooks/handoff-compaction.ts#registerTool'], ['tool-register-failed', 'hooks/handoff-compaction.ts#registerTool'],
     ]);
     expect(warnings.map((r) => [r.event, r.where])).toContainEqual(['compact-window', 'hooks/handoff-compaction.ts#sessionBegins']);
     expect([...errors, ...warnings].filter((r) => r.event === 'error' || r.event === 'warning' || r.where === 'hooks/handoff-compaction.ts#record')).toEqual([]);
@@ -252,7 +252,7 @@ describe('L8 + L9: one row per registration failure, and every error and warning
     ['handoff-compaction: $.tool.register: "look_back" refused: this session has no built-in tools (--tools ""), so it takes none from plugins'],
   ])('takes a registration refused for a mode that takes no plugin tool as no error: %s', async (registerError) => {
     const f = await begin({ registerError });
-    expect((await rows(f)).filter((r) => r.event === 'tool-register-failed').map((r) => r.error)).toEqual([registerError, registerError]); // the decision log keeps each
+    expect((await rows(f)).filter((r) => r.event === 'tool-register-failed').map((r) => r.error)).toEqual([registerError, registerError, registerError]); // the decision log keeps each
     expect(f.texts().filter((line) => line.includes('registering the'))).toEqual([]);
     expect((await levels(f, 'errors.jsonl')).filter((r) => r.event === 'tool-register-failed')).toEqual([]);
   });

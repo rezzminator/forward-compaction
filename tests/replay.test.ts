@@ -6,6 +6,7 @@ import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSy
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
+import { notificationText } from '../plugins/handoff-compaction/src/notification.ts';
 import { ANSWERS, SYNTHETIC_HANDLE, SYNTHETIC_MODEL, loadFixture, invocations, replay, recordSynthetic, type Invocation } from './fakes/replay-engine.ts';
 import { DRAWN, ENV_NAMES, PATHS, PART_CHARS, RECORDED, STATE_KEYS, register as recorder, rowFiles, type Row } from '../scripts/replay/recorder.ts';
 import { contextTokens } from '../plugins/handoff-compaction/src/decide.ts';
@@ -243,7 +244,8 @@ export const INVARIANTS: Record<Name, (view: View, recorded: boolean) => Verdict
       const wake = nextWake(view, party(n.input), n.seq);
       if (!wake) continue;
       subjects++;
-      const times = count(texts(wakeOf(wake)!), n.hook === 'session.append' ? delivered(n) : n.input.text);
+      const said = n.hook === 'session.append' ? delivered(n) : n.input.text, carried = notificationText(said); // the kept tail holds the whole text, the wake's own section the report alone (notification.ts)
+      const times = count(texts(wakeOf(wake)!), said) + (carried === said ? 0 : count(texts(wakeOf(wake)!), carried));
       if (times !== 1) failures.push(`I12 ${at(wake)}: the notification of ${n.hook} #${n.id} appears ${times} times`);
     }
     return { subjects, failures };

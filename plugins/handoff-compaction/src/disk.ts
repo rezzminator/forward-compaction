@@ -91,7 +91,7 @@ export function partyRoot(home: string, dir: string, session: string, party: str
 }
 
 /** `name` as a file name free in `dir`: itself, else with a number before its extension (`survey.2.md`). */
-async function freeName(fs: Fs, dir: string, name: string): Promise<string> {
+export async function freeName(fs: Fs, dir: string, name: string): Promise<string> {
   const dot = name.lastIndexOf('.');
   const [stem, ext] = dot > 0 ? [name.slice(0, dot), name.slice(dot)] : [name, ''];
   for (let n = 1; ; n++) {

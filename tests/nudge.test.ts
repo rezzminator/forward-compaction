@@ -151,6 +151,14 @@ describe('noticeFor', () => {
     });
   });
 
+  it('names frontier_rewrite and asks for the whole frontier while the party is over-sized, in a nudge and the finish notice; a party under its limit is asked by handoff_compaction', () => {
+    const REWRITE = 'mcp__handoff-compaction__frontier_rewrite', parties = new Parties(), whole = `with your whole frontier rewritten from scratch: objective, next and every list as plain arrays of texts, nothing that is still needed left out; ${WHERE}`;
+    parties.get('agent:a1').oversized = true, parties.get('main').oversized = true;
+    expect(noticeFor(parties, 'agent:a1', 160_000, MARKS, ['haiku'], DEV_TOOL, REWRITE).sent?.text).toBe(`handoff-compaction: context 160k and increasing. A compaction drops what you have read, so reading done just before one is done twice: once the step in hand has its result saved and checked, and before you read for the next step, call ${REWRITE} ${whole}. Skip it if all your work ends within a few calls. Only if ${REWRITE} is missing from your tools, carry on without it.`);
+    expect(noticeFor(parties, 'main', 120_000, MARKS, ['haiku'], DEV_TOOL, REWRITE).sent?.text).toBe(finishText({ tokens: 120_000, tool: REWRITE }));
+    expect(noticeFor(new Parties(), 'agent:a1', 160_000, MARKS, ['haiku'], DEV_TOOL, REWRITE).sent?.text).toBe(`handoff-compaction: context 160k and increasing. A compaction drops what you have read, so reading done just before one is done twice: once the step in hand has its result saved and checked, and before you read for the next step, call ${DEV_TOOL} ${ARGS}. Skip it if all your work ends within a few calls. Only if ${DEV_TOOL} is missing from your tools, carry on without it.`);
+  });
+
   it('with a working room set, starts a party\'s nudges that room above its floor, whatever its nudge start, again above the larger of its first two readings after a compaction, and again as the first notice above a reading that fell below its floor; a party with no floor yet is at its floor, and a floor alone is no frontier', () => {
     const marks = { start: 165_000, room: 60_000, every: 15_000, ceiling: 800_000 };
     const parties = new Parties();

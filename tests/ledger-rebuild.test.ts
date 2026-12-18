@@ -7,7 +7,7 @@ import { promisify } from 'node:util';
 import { ledgerRestore, replyFinder, seqAfter, transcriptFacts } from '../plugins/handoff-compaction/src/ledger-rebuild.ts';
 import { restartReplies, restartReplyOf } from '../plugins/handoff-compaction/src/restart.ts';
 import { entryArgv, parseEntries, processOutput } from '../plugins/handoff-compaction/src/look-back.ts';
-import { addEntry, newLedger } from '../plugins/handoff-compaction/src/ledger.ts';
+import { addEntry, factsFor, newLedger } from '../plugins/handoff-compaction/src/ledger.ts';
 import type { LookBackEntry } from '../plugins/handoff-compaction/src/look-back.ts';
 
 // The facts a transcript holds, read back for a process that did not see them happen: the rows the ledger records live, and
@@ -106,6 +106,26 @@ describe("the reply entry of each prompt, read through look_back's own reader", 
       expect([passed?.({ at: Date.parse(at(1)), text: 'first ask' }), passed?.({ at: Date.parse(at(10)), text: 'cut ask' })?.line, errors]).toEqual([undefined, 13, []]);
       const broken = await restartReplyOf(async () => ({ exitCode: 2, stdout: '', stderr: 'find: boom' }), home, 'main', undefined, (error) => errors.push(String(error)));
       expect([broken, errors.length]).toEqual([undefined, 1]);
+    } finally { rmSync(dir, { recursive: true, force: true }); }
+  });
+
+  it("drops a prompt the user pulled back before delivery from the wake's user messages, keeps the one re-sent and one delivered then removed", async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'fc-withdrawn-'));
+    try {
+      const q = (ms: number, operation: string, content: string) => ({ type: 'queue-operation', operation, timestamp: new Date(Date.UTC(2026, 11, 1, 10, 0, 0, ms)).toISOString(), content });
+      const rows = [
+        q(1000, 'enqueue', 'delivered words'), q(1500, 'remove', 'delivered words'), // a normal delivery: `remove` follows it
+        q(3000, 'enqueue', 'pulled words'), q(4000, 'popAll', 'pulled words'), // pulled back into the prompt bar
+        q(9000, 'enqueue', 'pulled words'), q(9400, 'remove', 'pulled words'), // sent again, delivered
+      ];
+      const home = join(dir, 'cfg'), file = join(home, 'projects/p/main.jsonl');
+      mkdirSync(join(home, 'projects/p'), { recursive: true });
+      writeFileSync(file, rows.map((r) => JSON.stringify({ parentUuid: null, ...r })).join('\n') + '\n');
+      const t = (ms: number) => Date.UTC(2026, 11, 1, 10, 0, 0, ms);
+      const ledger = [['delivered words', 900], ['pulled words', 2900], ['pulled words', 8900]].reduce((l, [text, at]) => addEntry(l, { kind: 'user', party: 'main', at: t(at as number), text: text as string }), newLedger());
+      const replyOf = await restartReplyOf(run, home, 'main', undefined, (error) => { throw error; });
+      expect(factsFor(ledger, 'main', { keptTexts: [], replyOf }).user.map((e) => [e.text, e.at - t(0)])).toEqual([['delivered words', 900], ['pulled words', 8900]]);
+      expect(factsFor(ledger, 'main', { keptTexts: [] }).user.map((e) => [e.text, e.at - t(0)])).toEqual([['delivered words', 900], ['pulled words', 2900], ['pulled words', 8900]]);
     } finally { rmSync(dir, { recursive: true, force: true }); }
   });
 

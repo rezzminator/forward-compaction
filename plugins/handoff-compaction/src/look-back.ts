@@ -306,7 +306,7 @@ export function entryResult(entries: readonly LookBackEntry[], n: number, bounda
   const error = n >= boundary ? `entry ${n} is at or after the compaction at line ${boundary}, so already in context` : undefined;
   if (error) return { text: error, error, input: true };
   const e = entries.find((e) => e.line === n);
-  if (!e) { const error = `entry ${n} was not found in the transcript`; return { text: error, error, input: true }; }
+  if (!e) { const error = `entry ${n} was not found in the transcript: entry numbers are lines of this agent's own transcript, so a number taken from another chat or from a parent's brief does not apply here; search with a query in words instead`; return { text: error, error, input: true }; }
   if (e.kind === 'bookkeeping') {
     const error = `entry ${n} is Claude Code bookkeeping (${e.text}), not part of the conversation`;
     return { text: error, error, input: true };
