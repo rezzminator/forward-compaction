@@ -5,6 +5,7 @@ import { assistant, results, user, type Msg } from './fakes/messages.ts';
 import { wakeRow, type RowNode } from '../plugins/handoff-compaction/src/wake-row.ts';
 import { PLUGIN_VERSION } from '../plugins/handoff-compaction/src/wake.ts';
 import { PROMPT_WORDS_KEPT } from '../plugins/handoff-compaction/src/ledger.ts';
+import { ATTENTION_HEAD, attentionBlock, MECHANICAL_REWRITE, replacedWakeLine } from '../plugins/handoff-compaction/src/frontier-rewrite-text.ts';
 
 /** A built message as the transcript draws it folded (wake-row.ts): the engine stamps a hook's message `unclassified`. */
 const folded = (m: BuiltMessage): RowNode | undefined => wakeRow({ text: m.text, origin: { kind: 'unclassified' }, isExpanded: false });
@@ -62,6 +63,12 @@ describe('buildWake (R20)', () => {
     const w = mechanicalWake({ ...mainInput([user('a'), assistant('b')]), reason: { kind: 'ceiling', ceiling: 120_000 } });
     const head = w.messages.find((m) => (m as BuiltMessage).text?.startsWith('[handoff-compaction: no frontier')) as BuiltMessage;
     for (const text of [h.text, head.text]) expect(text).not.toMatch(/costs you nothing|every message after it/);
+  });
+
+  it('over-sized, sets the ATTENTION block directly before the frontier and names the replaced frontier\'s file after it, in every wake', () => {
+    const shown = `${attentionBlock('25k')}\n\n=== frontier ===\n${frontier}\n=== end of frontier ===\n\n${replacedWakeLine('/s/frontier-replaced.md')}`, over = { oversized: 25_000, replaced: '/s/frontier-replaced.md' };
+    const h = buildWake({ ...mainInput([call, res]), toolUseId: 't9', frontier, ...over }).messages[1] as BuiltMessage, m = mechanicalWake({ ...mainInput([user('a')]), frontier, ...over, reason: { kind: 'ceiling', ceiling: 120_000 } }).messages.find((x) => (x as BuiltMessage).text?.includes('=== frontier ===')) as BuiltMessage;
+    expect([h.text.includes(`${ATTENTION_HEAD}\n\n${shown}`), m.text.includes(`at your next milestone ${MECHANICAL_REWRITE}\n\n${shown}`), h.text.includes('send only changes')]).toEqual([true, true, false]);
   });
 
   it('says nothing happened when the call was the last thing', () => {
@@ -377,6 +384,14 @@ describe('F sections', () => {
     const { f } = wakeOf({ f: { brief: { text: 'Review the diff.' }, user: [{ at: T0, text: 'hi' }] } }, 'subagent');
     expect(f).toContain('## Your brief\nReview the diff.');
     expect(f).not.toContain("user's messages");
+  });
+
+  it("carries a child's task notification as its task, status, summary, output file and whole result, without the fixed notice text, and a coordinator's note with the same markup whole", () => {
+    const result = 'line one\n<result>nested</result> tail  \n\nlast';
+    const wrapped = (id: string, status: string, summary: string) => `[SYSTEM NOTIFICATION - NOT USER INPUT]\nThis is an automated background-task event, NOT a message from the user.\n\n<task-notification>\n<task-id>${id}</task-id>\n<tool-use-id>toolu_x${id}</tool-use-id>\n<output-file>/tmp/example/tasks/${id}.output</output-file>\n<status>${status}</status>\n<summary>${summary}</summary>\n<note>A task-notification fires each time this agent stops.</note>\n<result>${result}</result>\n<usage><tool_uses>0</tool_uses></usage>\n</task-notification>`;
+    const received = [{ at: T0, origin: 'task-notification', text: wrapped('t1', 'completed', 'Agent "checker" finished') }, { at: T0 + 1000, origin: 'task-notification', text: '<task-notification>\n<status>running</status>\n</task-notification>' }, { at: T0 + 2000, origin: 'coordinator', text: wrapped('t2', 'failed', 'kept whole') }];
+    const sub = wakeOf({ askPoint: 2000, f: { received } }, 'subagent').f;
+    expect(sub).toContain(`## Messages delivered to you\n### 2026-10-23T10:00:00.000Z (task-notification)\ntask t1 completed: Agent "checker" finished\noutput file: /tmp/example/tasks/t1.output\n${result}\n### 2026-10-23T10:00:01.000Z (task-notification)\n<task-notification>\n<status>running</status>\n</task-notification>\n### 2026-10-23T10:00:02.000Z (coordinator)\n${wrapped('t2', 'failed', 'kept whole')}`);
   });
 
   it('carries a brief whole however much of B it takes, and names one that was never recorded', () => {

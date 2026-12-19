@@ -5,9 +5,9 @@
 **Claude Code compaction without the wait. The model writes its own handoff while it still remembers everything, so your exact words carry through.**
 
 [![Claude Code plugin](https://img.shields.io/badge/Claude%20Code-plugin-D97757)](https://docs.claude.com/en/docs/claude-code/plugins)
-[![Version](https://img.shields.io/badge/version-3.0.1-blue)](./CHANGELOG.md)
+[![Version](https://img.shields.io/badge/version-3.1.0-blue)](./CHANGELOG.md)
 [![License: MIT](https://img.shields.io/badge/license-MIT-green)](./LICENSE)
-[![Tests](https://img.shields.io/badge/tests-1599%20passing-brightgreen)](#development)
+[![Tests](https://img.shields.io/badge/tests-1627%20passing-brightgreen)](#development)
 [![Built with Professor](https://img.shields.io/badge/built%20with-Professor-8A2BE2)](https://github.com/rezzminator/professor)
 
 </div>
@@ -243,6 +243,7 @@ A **size** is a token count (`100000`), a number with a k or m suffix (`100k`, `
 | `HANDOFF_COMPACTION_IGNORE_CEILING` | size | `250000` | The ceiling of every party, main chat and sub-agent, on an ignored model: Claude Code's own summary runs there, whatever `HANDOFF_COMPACTION_CEILING_NATIVE` says, never the automatic compaction; the party's own ceiling applies when it is lower (160k on a 200k sub-agent). Below it, its compaction asks are held. Claude Code must ask past it: with `CLAUDE_CODE_AUTO_COMPACT_WINDOW` at `100000` it asks before every request from about 63k. |
 | `HANDOFF_COMPACTION_KEEP_SKILLS` | name list | `none` | Skills and commands whose text every compaction carries whole, comma-separated, `*` for all of them; a skill file's `handoff-compaction-keep: true` frontmatter does the same. Every other one is listed by name and description. |
 | `HANDOFF_COMPACTION_SUBAGENT_CALL_COMPACTS` | name list | `none` | Agent types, comma-separated (`flights:lander`), whose handoff_compaction call compacts at any context size: for an agent whose definition tells it when to shed its context. A sub-agent of any other type compacts only from its nudge start on; below it, a call only updates its frontier. |
+| `HANDOFF_COMPACTION_FRONTIER_MAX_TOKENS` | token count | `25000` | The size of the frontier the plugin holds (every live item, the objective and next), in tokens at 2 characters a token, past which it is over-sized: each compaction shows an ATTENTION block before the frontier and every notice names `frontier_rewrite`, the tool that rewrites the whole frontier from scratch in place of that compaction's `handoff_compaction` call, saving the frontier it replaced whole to `frontier-replaced.md` beside the handoff's files. Only said, never enforced: a `handoff_compaction` call still stores and compacts. `0` turns the flow off and `frontier_rewrite` is not registered. |
 | `HANDOFF_COMPACTION_FRONTIER_WARN_CHARS` | character count | `12000` | The size of the frontier the plugin holds (every live item, the objective and next) past which a handoff_compaction result asks for a shorter objective and next, when the frontier holds no list item; a frontier whose lists hold items is asked nothing. Nothing is cut and no call is refused. |
 | `HANDOFF_COMPACTION_DONE_MAX_CHARS` | character count | `12000` | The characters of done item texts a compaction shows, newest item first and the newest always; the earlier done items are listed whole in `done-earlier.md` in the session's folder, which the compaction names, and a call's reply says how many stay and how many are in the file. |
 | `HANDOFF_COMPACTION_DEBUG` | flag | `1` | `0`: no `debug.jsonl`, the row the plugin writes at every step. |

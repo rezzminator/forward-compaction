@@ -108,7 +108,7 @@ describe('a decision log that cannot be written, through the adapter', () => {
     await cc.end();
     expect(failures(cc.texts())).toEqual([
       `writing the decision log for ${PATH} failed: EACCES: permission denied; its 1 row is kept and written with the next`,
-      `writing the decision log for ${PATH} failed: ENOSPC: no space left; its 3 rows are kept and written with the next`,
+      `writing the decision log for ${PATH} failed: ENOSPC: no space left; its 4 rows are kept and written with the next`,
       `writing the decision log for ${PATH} failed: EIO: i/o error`,
     ]);
   });

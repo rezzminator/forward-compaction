@@ -48,6 +48,8 @@ export const DEFAULT_KEEP_SKILLS: readonly string[] = [];
 export const DEFAULT_SUBAGENT_CALL_COMPACTS: readonly string[] = [];
 /** The frontier's size, in characters of every live item, the objective and next, past which the result of a call whose lists hold no item asks for a shorter objective and next (lists.ts `sizeLines`): 1.5 times the 8,000 a whole-rewrite frontier stayed near, a design budget to tune, never a measured size. */
 export const DEFAULT_FRONTIER_WARN_CHARS = 12_000;
+/** The frontier's size in tokens past which the wake and the notices ask for a whole rewrite through frontier_rewrite (frontier-rewrite.ts `oversized`): a design budget to tune, never a measured size; 0 turns the flow off. */
+export const DEFAULT_FRONTIER_MAX_TOKENS = 25_000;
 /** The characters of done item texts a wake shows, newest first, before the earlier ones go to done-earlier.md (lists.ts `doneSplit`): replayed on 117 stored done lists it split 4, the long chats only, and keeps about 11 newest items of the average 1,100 characters. */
 export const DEFAULT_DONE_MAX_CHARS = 12_000;
 /** The debug log (`debug.jsonl`): a row at every step. */
@@ -118,6 +120,7 @@ export const OPTION_ENV = {
   keepSkills: 'HANDOFF_COMPACTION_KEEP_SKILLS',
   subagentCallCompacts: 'HANDOFF_COMPACTION_SUBAGENT_CALL_COMPACTS',
   frontierWarnChars: 'HANDOFF_COMPACTION_FRONTIER_WARN_CHARS',
+  frontierMaxTokens: 'HANDOFF_COMPACTION_FRONTIER_MAX_TOKENS',
   doneMaxChars: 'HANDOFF_COMPACTION_DONE_MAX_CHARS',
   debug: 'HANDOFF_COMPACTION_DEBUG',
   mainFork: 'HANDOFF_COMPACTION_MAIN_FORK',
@@ -153,6 +156,8 @@ export type ResolvedOptions = {
   subagentCallCompacts: string[];
   /** The frontier's size in characters past which a call's result warns (lists.ts `sizeLines`). */
   frontierWarnChars: number;
+  /** The frontier's size in tokens past which it is over-sized and the model is told to rewrite it whole with frontier_rewrite (frontier-rewrite.ts `oversized`); 0 turns that flow off. */
+  frontierMaxTokens: number;
   /** The characters of done item texts a wake shows before the earlier items go to done-earlier.md (lists.ts `doneSplit`). */
   doneMaxChars: number;
   debug: boolean;
@@ -266,12 +271,14 @@ export function resolveOptions(env: OptionEnvironment = {}): ResolvedOptions {
   const rawEffort = fromEnv('mainForkEffort')?.toLowerCase(), mainForkEffort = FORK_EFFORTS.find((level) => level === rawEffort);
   if (rawEffort !== undefined && mainForkEffort === undefined) badEnv('mainForkEffort', `not one of ${FORK_EFFORTS.join(', ')}: ${JSON.stringify(fromEnv('mainForkEffort'))}`, "none: the session's level");
   // A count of characters: a percentage has nothing to be of.
-  const chars = (option: OptionName, fallback: number): number => {
+  const chars = (option: OptionName, fallback: number, what = 'a character count'): number => {
     const raw = fromEnv(option), parsed = raw === undefined ? undefined : parseSize(raw);
     if (parsed === undefined) return fallback;
-    return parsed.ok && 'tokens' in parsed.value ? parsed.value.tokens : (badEnv(option, parsed.ok ? `a character count, not a percentage: ${JSON.stringify(raw)}` : parsed.error, String(fallback)), fallback);
+    return parsed.ok && 'tokens' in parsed.value ? parsed.value.tokens : (badEnv(option, parsed.ok ? `${what}, not a percentage: ${JSON.stringify(raw)}` : parsed.error, String(fallback)), fallback);
   };
   const frontierWarnChars = chars('frontierWarnChars', DEFAULT_FRONTIER_WARN_CHARS), doneMaxChars = chars('doneMaxChars', DEFAULT_DONE_MAX_CHARS);
+  // A token count, 0 the flow off: the one size whose 0 is a value.
+  const frontierMaxTokens = /^0+$/.test(fromEnv('frontierMaxTokens') ?? '') ? 0 : chars('frontierMaxTokens', DEFAULT_FRONTIER_MAX_TOKENS, 'a token count');
   /** A comma list's entries as given, trimmed, the empty ones dropped. */
   const list = (raw: string): string[] => raw.split(',').map((entry) => entry.trim()).filter((entry) => entry !== '');
   // Unset is the default; set empty (or only commas) is a list of none: the one option whose empty value is a value.
@@ -283,5 +290,5 @@ export function resolveOptions(env: OptionEnvironment = {}): ResolvedOptions {
   // The decision log lives in the plugin's log directory (PLUGIN_LOG_DIR, else under HOME); with neither, there is none.
   const base = pluginLogDir(env.pluginLogDir, env.home, 'handoff-compaction');
   const logFile = base === undefined ? undefined : `${base}/decisions/.jsonl`;
-  return { main, subagent, ceilingNative, ...(logFile ? { logFile } : {}), ignoreModels, ignoreCeiling, keepSkills, subagentCallCompacts, frontierWarnChars, doneMaxChars, debug, mainFork, ...(mainForkEffort !== undefined ? { mainForkEffort } : {}), errors };
+  return { main, subagent, ceilingNative, ...(logFile ? { logFile } : {}), ignoreModels, ignoreCeiling, keepSkills, subagentCallCompacts, frontierWarnChars, frontierMaxTokens, doneMaxChars, debug, mainFork, ...(mainForkEffort !== undefined ? { mainForkEffort } : {}), errors };
 }

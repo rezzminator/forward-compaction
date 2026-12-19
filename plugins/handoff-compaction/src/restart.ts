@@ -8,7 +8,8 @@ import type { CacheTtl } from './cache-ttl';
 import { STATE_FILE, type FileProblem, type Fs, type PartyFiles } from './disk';
 import { FactsJournal, journalPending, type Healed } from './ledger-journal';
 import { addEntry, putBack, restorePrompts, restoreSkills, type EntryInput, type Ledger, type PartyKey } from './ledger';
-import { ledgerRestore, promptReplies, replyFinder, seqAfter, transcriptEntries, transcriptFacts, transcriptOf, type PromptReply, type TranscriptRun } from './ledger-rebuild';
+import { isWithdrawn, ledgerRestore, promptReplies, replyFinder, withdrawnPrompts, seqAfter, transcriptEntries, transcriptFacts, transcriptOf, type PromptReply, type TranscriptRun } from './ledger-rebuild';
+import type { LookBackEntry } from './look-back';
 import type { Parties } from './parties';
 import type { AskPoint, UsageBreakdown } from './window';
 
@@ -87,22 +88,31 @@ export async function restartTranscript(run: TranscriptRun, configDir: string | 
   return file === undefined ? [] : transcriptFacts(await transcriptEntries(run, file), party, before);
 }
 
-/** Main's prompts with the transcript entry of the reply to each (ledger-rebuild.ts `promptReplies`); none when it has no transcript yet. A read that fails is thrown. */
-export async function restartReplies(run: TranscriptRun, configDir: string | undefined, session: string): Promise<PromptReply[]> {
+/** Main's transcript rows; none when it has no transcript yet. A read that fails is thrown. */
+async function restartEntries(run: TranscriptRun, configDir: string | undefined, session: string): Promise<LookBackEntry[]> {
   if (configDir === undefined) return [];
   const file = await transcriptOf(run, configDir, session);
-  return file === undefined ? [] : promptReplies(await transcriptEntries(run, file));
+  return file === undefined ? [] : transcriptEntries(run, file);
 }
+
+/** Main's prompts with the transcript entry of the reply to each (ledger-rebuild.ts `promptReplies`); none when it has no transcript yet. A read that fails is thrown. */
+export async function restartReplies(run: TranscriptRun, configDir: string | undefined, session: string): Promise<PromptReply[]> {
+  return promptReplies(await restartEntries(run, configDir, session));
+}
+
+/** What `restartReplyOf` answers: a prompt's reply; `withdrawn` whether the user pulled the prompt back before it was delivered (ledger-rebuild.ts `withdrawnPrompts`). */
+export type ReplyOf = ((e: { at: number; text: string }) => { line: number; text: string } | undefined) & { withdrawn: (e: { at: number; text: string }) => boolean };
 
 /**
  * Main's reply to a prompt of the ledger, as the transcript entry look_back fetches it by and its words; none for a prompt without a
  * reply, and none for `passed`, the reply a call hands over, which is delivered after the install. A transcript that cannot be read is
  * `failed` with its error and leaves every line out: the install goes on.
  */
-export async function restartReplyOf(run: TranscriptRun, configDir: string | undefined, session: string, passed: string | undefined, failed: (error: unknown) => void): Promise<((e: { at: number; text: string }) => { line: number; text: string } | undefined) | undefined> {
+export async function restartReplyOf(run: TranscriptRun, configDir: string | undefined, session: string, passed: string | undefined, failed: (error: unknown) => void): Promise<ReplyOf | undefined> {
   try {
-    const find = replyFinder(await restartReplies(run, configDir, session));
-    return (e) => { const r = find(e); return r === undefined || r.reply.trim() === passed?.trim() ? undefined : { line: r.line, text: r.reply }; };
+    const entries = await restartEntries(run, configDir, session), find = replyFinder(promptReplies(entries)), pulled = withdrawnPrompts(entries);
+    const replyOf = (e: { at: number; text: string }) => { const r = find(e); return r === undefined || r.reply.trim() === passed?.trim() ? undefined : { line: r.line, text: r.reply }; };
+    return Object.assign(replyOf, { withdrawn: (e: { at: number; text: string }) => isWithdrawn(pulled, e) });
   } catch (error) { failed(error); return undefined; }
 }
 

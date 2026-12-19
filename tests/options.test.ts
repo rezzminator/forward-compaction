@@ -55,7 +55,7 @@ describe('resolveOptions', () => {
     expect(resolveOptions()).toEqual({
       main: { ceiling: { percent: 60 }, nudgeStart: { percent: 15 }, nudgeEvery: { percent: 5 }, finishStart: { tokens: 100_000 } },
       subagent: { ceiling: { percent: 80 }, nudgeStart: { tokens: 165_000 }, nudgeEvery: { tokens: 65_000 } },
-      ceilingNative: false, ignoreModels: ['haiku'], ignoreCeiling: { tokens: 250_000 }, keepSkills: [], subagentCallCompacts: [], frontierWarnChars: 12_000, doneMaxChars: 12_000, debug: true, mainFork: false, errors: [],
+      ceilingNative: false, ignoreModels: ['haiku'], ignoreCeiling: { tokens: 250_000 }, keepSkills: [], subagentCallCompacts: [], frontierWarnChars: 12_000, frontierMaxTokens: 25_000, doneMaxChars: 12_000, debug: true, mainFork: false, errors: [],
     });
   });
 
@@ -78,6 +78,7 @@ describe('resolveOptions', () => {
       keepSkills: 'HANDOFF_COMPACTION_KEEP_SKILLS',
       subagentCallCompacts: 'HANDOFF_COMPACTION_SUBAGENT_CALL_COMPACTS',
       frontierWarnChars: 'HANDOFF_COMPACTION_FRONTIER_WARN_CHARS',
+      frontierMaxTokens: 'HANDOFF_COMPACTION_FRONTIER_MAX_TOKENS',
       doneMaxChars: 'HANDOFF_COMPACTION_DONE_MAX_CHARS',
       debug: 'HANDOFF_COMPACTION_DEBUG',
       mainFork: 'HANDOFF_COMPACTION_MAIN_FORK',
@@ -143,6 +144,10 @@ describe('resolveOptions', () => {
     ['frontierWarnChars', 'HANDOFF_COMPACTION_FRONTIER_WARN_CHARS', '15k', 15_000, []],
     ['frontierWarnChars', 'HANDOFF_COMPACTION_FRONTIER_WARN_CHARS', '10%', 12_000, ['handoff-compaction: env HANDOFF_COMPACTION_FRONTIER_WARN_CHARS is invalid (a character count, not a percentage: "10%"); using the default 12000']],
     ['frontierWarnChars', 'HANDOFF_COMPACTION_FRONTIER_WARN_CHARS', 'lots', 12_000, ['handoff-compaction: env HANDOFF_COMPACTION_FRONTIER_WARN_CHARS is invalid (not an integer, a k/m value or a percentage: "lots"); using the default 12000']],
+    ['frontierMaxTokens', 'HANDOFF_COMPACTION_FRONTIER_MAX_TOKENS', '40k', 40_000, []],
+    ['frontierMaxTokens', 'HANDOFF_COMPACTION_FRONTIER_MAX_TOKENS', '0', 0, []],
+    ['frontierMaxTokens', 'HANDOFF_COMPACTION_FRONTIER_MAX_TOKENS', '10%', 25_000, ['handoff-compaction: env HANDOFF_COMPACTION_FRONTIER_MAX_TOKENS is invalid (a token count, not a percentage: "10%"); using the default 25000']],
+    ['frontierMaxTokens', 'HANDOFF_COMPACTION_FRONTIER_MAX_TOKENS', '-1', 25_000, ['handoff-compaction: env HANDOFF_COMPACTION_FRONTIER_MAX_TOKENS is invalid (not an integer, a k/m value or a percentage: "-1"); using the default 25000']],
     ['doneMaxChars', 'HANDOFF_COMPACTION_DONE_MAX_CHARS', '8000', 8_000, []],
     ['doneMaxChars', 'HANDOFF_COMPACTION_DONE_MAX_CHARS', '20k', 20_000, []],
     ['doneMaxChars', 'HANDOFF_COMPACTION_DONE_MAX_CHARS', '10%', 12_000, ['handoff-compaction: env HANDOFF_COMPACTION_DONE_MAX_CHARS is invalid (a character count, not a percentage: "10%"); using the default 12000']],

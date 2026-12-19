@@ -126,6 +126,36 @@ export function promptReplies(entries: readonly LookBackEntry[]): PromptReply[] 
   return users.flatMap(({ fact }, i) => { const r = last.get(i); return r === undefined || fact.kind !== 'user' ? [] : [{ at: fact.at, text: fact.text, line: r.line, reply: r.text }]; });
 }
 
+/** A prompt of main's queue the user pulled back into the prompt bar before it was delivered: its words and the span of time its recorded fact can carry. */
+export type Withdrawn = { text: string; from: number; to: number };
+
+/** How early before its queue row the hooks may have stamped a prompt's fact (the transcript's row is written after the hook ran). */
+const QUEUE_SKEW_MS = 5_000;
+
+/**
+ * Each `popAll` queue operation of the transcript, which follows a pull-back into the prompt bar, with the span from its prompt's
+ * newest earlier `enqueue` of the same words (less the hooks' skew) to the pull-back. `remove` and `dequeue` also follow a normal
+ * delivery, so they never withdraw. A prompt with no enqueue before it is skipped.
+ */
+export function withdrawnPrompts(entries: readonly LookBackEntry[]): Withdrawn[] {
+  const enqueued = new Map<string, number>();
+  const out: Withdrawn[] = [];
+  for (const e of entries) {
+    const r = e.record;
+    if (r?.type !== 'queue-operation' || typeof r.content !== 'string' || e.at === undefined) continue;
+    if (r.operation === 'enqueue') enqueued.set(r.content, e.at);
+    else if (r.operation === 'popAll') {
+      const from = enqueued.get(r.content);
+      if (from !== undefined) out.push({ text: r.content, from: from - QUEUE_SKEW_MS, to: e.at });
+      enqueued.delete(r.content);
+    }
+  }
+  return out;
+}
+
+/** Whether a recorded prompt is one the user pulled back: its words equal a withdrawn prompt's and it was recorded within that prompt's span. */
+export const isWithdrawn = (withdrawn: readonly Withdrawn[], e: { at: number; text: string }): boolean => withdrawn.some((w) => w.text === e.text && e.at >= w.from && e.at <= w.to);
+
 /** The reply entry of a recorded prompt: the transcript prompt of the same words nearest its time; none when two are equally near. */
 export function replyFinder(replies: readonly PromptReply[]): (e: { at: number; text: string }) => PromptReply | undefined {
   return (e) => {

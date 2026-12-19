@@ -1,6 +1,7 @@
 import type { Parties } from './parties';
 import { storageDir } from './storage';
 import { frontierSize, type Held } from './lists';
+import { REWRITE_NOTICE_ARGS } from './frontier-rewrite-text';
 
 /** The tool's name as the installed copy registered it; a `-dev` copy's differs. */
 export const DEFAULT_TOOL = 'mcp__handoff-compaction__handoff_compaction';
@@ -56,11 +57,13 @@ export type NudgeInput = {
   held?: boolean;
   /** The party's ceiling in tokens; the last notice names it, others never. */
   ceiling?: number;
+  /** The party's frontier is over-sized (frontier-rewrite.ts `oversized`): `tool` is frontier_rewrite's name, and the call is asked for whole (`REWRITE_NOTICE_ARGS`); false when absent. */
+  rewrite?: boolean;
 };
 
 /** What a frontier call sends and where each kind of material goes, the same words in every notice of a cycle: a party holding a frontier sends its changes, with the upkeep its lists need, one holding none its first; storage names its folder when the party has one, so the model writes a file there once and lists it by name. */
-const args = (held: boolean, storage?: string): string =>
-  `${held ? 'with only what changed since your last frontier, by item number: remove what is finished, lifted or wrong, edit what changed, add what is new' : 'with objective, next and what the rest of the work needs added to orders, decisions, done, remaining and findings'}; what only a later step reads goes in storage, and so does every brief you sent an agent, whole, and any command recipe or result table you may need again word for word (${storage === undefined ? 'its value in storage.add' : `write it as a .md file in ${storage}/, then storage.add its name and description`}); load_files only what the next step reads, a long file by its line range`;
+const args = (held: boolean, storage?: string, rewrite = false): string =>
+  `${rewrite ? REWRITE_NOTICE_ARGS : held ? 'with only what changed since your last frontier, by item number: remove what is finished, lifted or wrong, edit what changed, add what is new' : 'with objective, next and what the rest of the work needs added to orders, decisions, done, remaining and findings'}; what only a later step reads goes in storage, and so does every brief you sent an agent, whole, and any command recipe or result table you may need again word for word (${storage === undefined ? 'its value in storage.add' : `write it as a .md file in ${storage}/, then storage.add its name and description`}); load_files only what the next step reads, a long file by its line range`;
 
 /** The first notices leave the timing to the party, so they close on its exception: main's on the end of the whole work, a sub-agent's on when it may skip, its call before a final report being its brief's to ask. Later notices carry none. */
 const FINISH_RULE = 'If the whole work finishes first, call it with the final report passed as reply, the finished steps removed from remaining, what the next turn needs added to done and findings, and next naming what follows the report: the call delivers the report as your final message and ends the turn.';
@@ -88,10 +91,10 @@ const missingTool = (tool: string): string => `Only if ${tool} is missing from y
  * than the one before. The last one before the ceiling says what the plugin does next and alone names the
  * ceiling; none names the window or shows a list: a party holding a frontier still has its wake's numbered lists in its context.
  */
-export function nudgeText({ tokens, tool = DEFAULT_TOOL, party = 'main', notice = 1, last = false, storage, held = false, ceiling }: NudgeInput): string {
-  const size = k(tokens), call = `${tool} ${args(held, storage)}`, count = Math.max(1, Math.floor(notice));
+export function nudgeText({ tokens, tool = DEFAULT_TOOL, party = 'main', notice = 1, last = false, storage, held = false, ceiling, rewrite = false }: NudgeInput): string {
+  const size = k(tokens), call = `${tool} ${args(held, storage, rewrite)}`, count = Math.max(1, Math.floor(notice));
   const said = last
-    ? `context ${size}${ceiling === undefined ? '' : `, the plugin's limit ${k(ceiling)}`}. Last notice: call ${tool} now, before your next reply or tool call; a reply you have ready goes in it as reply. Without it the plugin compacts this context itself${ceiling === undefined ? '' : ` at ${k(ceiling)}`}, with no frontier from you: you wake on its recorded facts alone, and every finding, edit and open question you have not stored is gone. Send it ${args(held, storage)}.`
+    ? `context ${size}${ceiling === undefined ? '' : `, the plugin's limit ${k(ceiling)}`}. Last notice: call ${tool} now, before your next reply or tool call; a reply you have ready goes in it as reply. Without it the plugin compacts this context itself${ceiling === undefined ? '' : ` at ${k(ceiling)}`}, with no frontier from you: you wake on its recorded facts alone, and every finding, edit and open question you have not stored is gone. Send it ${args(held, storage, rewrite)}.`
     : [nudgeBody(count, size, call), ...(count > SKIP_RULES.length ? [] : [party === 'main' ? FINISH_RULE : SKIP_RULES[count - 1]])].join(' ');
   return `handoff-compaction: ${said} ${missingTool(tool)}`;
 }
@@ -148,14 +151,15 @@ export type Notice = {
  * level, worded by its count since the party's last compaction, the last one before the ceiling as the last notice.
  * With no nudge due, a party with a finish start reads the finish notice, once; an ignored model reads neither.
  */
-export function noticeFor(parties: Parties, key: string, tokens: number | undefined, marks: NoticeMarks | undefined, ignore: readonly string[], tool?: string): Notice {
+export function noticeFor(parties: Parties, key: string, tokens: number | undefined, marks: NoticeMarks | undefined, ignore: readonly string[], forwardTool?: string, rewriteTool?: string): Notice {
+  const rewrite = rewriteTool !== undefined && parties.get(key).oversized === true, tool = rewrite ? rewriteTool : forwardTool; // over-sized, every notice names frontier_rewrite in place of handoff_compaction
   if (tokens === undefined || marks === undefined) return { level: 0, withheld: tokens === undefined ? 'no-reading' : 'window-unknown' };
   const start = nudgeStart(parties.get(key).held?.floor ?? tokens, marks);
   const level = nudgeLevel(tokens, start, marks.every), ignored = parties.ignored(key, ignore) !== undefined;
   const withheld = level === 0 ? 'below-start' : ignored ? 'ignored-model' : !parties.nudgeDue(key, level, tokens, nudgeMarks(marks)) ? 'not-due' : undefined;
   if (withheld === undefined) {
     const { nudges: notice, files, held } = parties.get(key), last = lastNudge(tokens, marks.every, marks.ceiling);
-    return { level, sent: { row: { event: 'nudge', party: key, level, notice, last, tokens, start, every: marks.every }, text: nudgeText({ tokens, tool, party: key === 'main' ? 'main' : 'subagent', notice, last, held: holds(held), ceiling: marks.ceiling, ...(files !== undefined ? { storage: storageDir(files) } : {}) }) } };
+    return { level, sent: { row: { event: 'nudge', party: key, level, notice, last, tokens, start, every: marks.every }, text: nudgeText({ tokens, tool, party: key === 'main' ? 'main' : 'subagent', notice, last, held: holds(held), ceiling: marks.ceiling, ...(rewrite ? { rewrite } : {}), ...(files !== undefined ? { storage: storageDir(files) } : {}) }) } };
   }
   if (ignored || marks.finish === undefined || !parties.finishDue(key, tokens, marks.finish, marks.every)) return { level, withheld };
   return { level, withheld, sent: { row: { event: 'finish-notice', party: key, tokens, start: marks.finish }, text: finishText({ tokens, tool }) } };
